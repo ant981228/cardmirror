@@ -389,10 +389,23 @@ class Host {
   readonly stats: Stats = { forwarded: 0, hostAdded: 0, hostRefused: 0, undoRequests: 0 };
 
   constructor(
-    doc: PMNode,
+    /** A document to start from, or a live editor state to take over
+     *  (its undo history, comments and locks come along). */
+    from: PMNode | EditorState,
     readonly config: Config = DEFAULT_CONFIG,
   ) {
-    this.state = EditorState.create({ doc, plugins: documentPlugins() });
+    this.state =
+      from instanceof EditorState
+        ? from.reconfigure({ plugins: documentPlugins() })
+        : EditorState.create({ doc: from, plugins: documentPlugins() });
+  }
+
+  /** A view taking over a live editor state: it keeps what a view
+   *  mirrors (comments, locks, selection) and sheds the rest. */
+  attachFrom(live: EditorState): Follower {
+    const f = new Follower(this, this.followers.length, live, this.config);
+    this.followers.push(f);
+    return f;
   }
 
   attach(): Follower {
@@ -455,10 +468,13 @@ class Follower implements Editor {
   constructor(
     private readonly host: Host,
     readonly id: number,
-    doc: PMNode,
+    from: PMNode | EditorState,
     private readonly config: Config,
   ) {
-    this.state = EditorState.create({ doc, plugins: viewPlugins(config) });
+    this.state =
+      from instanceof EditorState
+        ? from.reconfigure({ plugins: viewPlugins(config) })
+        : EditorState.create({ doc: from, plugins: viewPlugins(config) });
   }
 
   dispatch(tr: Transaction): void {
@@ -1094,5 +1110,176 @@ describe('document/view split prototype — tables, live views, AI edit locks', 
     const r = sweep({ followerTables: false, atomic: false, guard: true }, SEEDS, OPS_PER_SEED);
     report('guard, NO tables in views', r);
     expect(r.total).toBeGreaterThan(0);
+  });
+});
+
+// ── Switching: one editor ⇄ host with followers, on a live document ──
+
+/** An editor that changes shape mid-session. It starts as ONE ordinary
+ *  editor (every plugin in it, as the app runs today). `split()` hands
+ *  its live state to a host and two follower views; `join()` folds the
+ *  host back into one ordinary editor. Undo history, comment threads
+ *  and AI locks must survive both. */
+class SwitchingEditor implements Editor {
+  private single: PlainEditor | null;
+  private host: Host | null = null;
+  private active = 0;
+  switches = 0;
+  constructor(
+    doc: PMNode,
+    private readonly config: Config,
+  ) {
+    this.single = new PlainEditor(doc);
+  }
+  get isSplit(): boolean {
+    return this.host !== null;
+  }
+  private get current(): Editor {
+    return this.single ?? this.host!.followers[this.active]!;
+  }
+  /** In split mode: which of the two views the next action comes from. */
+  use(view: number): void {
+    this.active = view;
+  }
+  get state(): EditorState {
+    return this.current.state;
+  }
+  dispatch(tr: Transaction): void {
+    this.current.dispatch(tr);
+  }
+  undo(): void {
+    this.current.undo();
+  }
+  redo(): void {
+    this.current.redo();
+  }
+  /** The authoritative state, whichever shape the editor is in. */
+  get authority(): EditorState {
+    return this.single ? this.single.state : this.host!.state;
+  }
+  split(): void {
+    if (!this.single) return;
+    const live = this.single.state;
+    this.host = new Host(live, this.config);
+    this.host.attachFrom(live);
+    this.host.attachFrom(live);
+    this.single = null;
+    this.active = 0;
+    this.switches++;
+  }
+  join(): void {
+    if (!this.host) return;
+    const merged = new PlainEditor(this.host.state.doc);
+    // The one remaining editor takes the host's state whole, and the
+    // selection of the view the user is in.
+    let state = this.host.state.reconfigure({ plugins: documentPlugins() });
+    const sel = this.host.followers[this.active]!.state.selection;
+    state = state.apply(
+      state.tr.setSelection(Selection.fromJSON(state.doc, sel.toJSON())).setMeta('addToHistory', false),
+    );
+    merged.state = state;
+    this.single = merged;
+    this.host = null;
+    this.switches++;
+  }
+  /** Problems visible right now (split mode only): a view out of step. */
+  drift(): string | null {
+    if (!this.host) return null;
+    for (const f of this.host.followers) {
+      if (!f.state.doc.eq(this.host.state.doc)) return `view ${f.id} document differs from the host`;
+      if (threadsOf(f.state) !== threadsOf(this.host.state)) return `view ${f.id} comment threads differ`;
+      if (locksOf(f.state) !== locksOf(this.host.state)) return `view ${f.id} AI locks differ`;
+    }
+    return null;
+  }
+}
+
+describe('document/view split prototype — switching shape on a live document', () => {
+  it('splitting into host + views and joining back, at random, changes nothing about the outcome', () => {
+    const findings: string[] = [];
+    let same = 0;
+    let switches = 0;
+    const config: Config = { followerTables: true, atomic: false, guard: true };
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const plain = run(seed, OPS_PER_SEED, 0, { extended: true });
+      resetDeterminism();
+      const rng = mulberry32(seed);
+      const when = mulberry32(seed * 104729 + 7);
+      const ed = new SwitchingEditor(genDoc(rng), config);
+      const ctx = newContext(true);
+      let stopped = false;
+      for (let op = 0; op < OPS_PER_SEED; op++) {
+        // Now and then, change shape between operations.
+        if (when() < 0.15) (ed.isSplit ? ed.join() : ed.split());
+        if (ed.isSplit) ed.use(when() < 0.5 ? 0 : 1);
+        else when();
+        try {
+          runOp(rng, ed, ctx);
+        } catch (err) {
+          // The plain editor stops at the same operations (rig artifacts).
+          if (plain.findings.length === 0) findings.push(`seed ${seed} op#${op} THREW: ${(err as Error).message}`);
+          stopped = true;
+          break;
+        }
+        const drift = ed.drift();
+        if (drift) {
+          findings.push(`seed ${seed} op#${op}: ${drift}`);
+          stopped = true;
+          break;
+        }
+        try {
+          ed.authority.doc.check();
+        } catch (err) {
+          if (plain.findings.length === 0) findings.push(`seed ${seed} op#${op}: invalid document ${(err as Error).message}`);
+          stopped = true;
+          break;
+        }
+      }
+      switches += ed.switches;
+      if (stopped || plain.findings.length > 0) continue;
+      const names = new Map<string, string>();
+      const canon = (text: string): string =>
+        text.replace(/"(\d+)"/g, (_m, id: string) => {
+          if (!names.has(id)) names.set(id, `g${names.size + 1}`);
+          return `"${names.get(id)!}"`;
+        });
+      const doc = canon(JSON.stringify(ed.authority.doc.toJSON()));
+      const threads = canon(threadsOf(ed.authority));
+      if (doc === plain.doc && threads === plain.threads && locksOf(ed.authority) === plain.locks) same++;
+      else findings.push(`seed ${seed}: ended differently from an editor that never switched`);
+    }
+    console.log(
+      `[prototype⇄] ${same}/${SEEDS} sessions end identical to an editor that never switched; ` +
+        `${switches} shape changes in all; ${findings.length} findings`,
+    );
+    expect(findings, findings.slice(0, 10).join('\n')).toEqual([]);
+    expect(switches).toBeGreaterThan(SEEDS);
+  });
+
+  it('undo reaches back across a split: an edit made as one editor is undone from a view', () => {
+    resetDeterminism();
+    const doc = n['doc']!.createChecked(null, [
+      n['card']!.createChecked(null, [
+        n['tag']!.create({ id: newHeadingId() }, schema.text('Tag')),
+        n['card_body']!.create(null, schema.text('Body')),
+      ]),
+    ]);
+    const ed = new SwitchingEditor(doc, DEFAULT_CONFIG);
+    ed.dispatch(ed.state.tr.insertText('!', 5)); // as one editor
+    expect(ed.authority.doc.textContent).toBe('Tag!Body');
+    ed.split();
+    ed.use(1);
+    ed.dispatch(ed.state.tr.insertText('?', 6)); // from the second view
+    expect(ed.authority.doc.textContent).toBe('Tag!?Body');
+    expect(ed.drift()).toBeNull();
+    ed.use(0);
+    ed.undo(); // undoes the view's edit
+    ed.undo(); // undoes the edit made BEFORE the split
+    expect(ed.authority.doc.eq(doc)).toBe(true);
+    expect(ed.drift()).toBeNull();
+    ed.join();
+    ed.redo();
+    ed.redo(); // redo after joining back
+    expect(ed.authority.doc.textContent).toBe('Tag!?Body');
   });
 });
