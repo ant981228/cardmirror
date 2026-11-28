@@ -129,6 +129,7 @@ describe('DocumentHost', () => {
   ]);
   const state = EditorState.create({ doc });
   const CHANGED = new Error('EMODIFIED');
+  const SLOW = new Error('slow');
 
   function fakePlatform(opts: { supported?: boolean; failWrite?: boolean } = {}) {
     const written: JournalEntry[] = [];
@@ -153,7 +154,7 @@ describe('DocumentHost', () => {
     snapshots: number;
     /** Next writes fail with these errors, in order. */
     failWith: unknown[];
-    keepBoth: Array<{ original: string; uid: string }>;
+    keepBoth: Array<{ original: string; uid: string; trigger: string }>;
     keepBothResult: boolean;
     saved: number;
     failures: unknown[];
@@ -194,6 +195,17 @@ describe('DocumentHost', () => {
             if (rig.failWith.length) throw rig.failWith.shift();
             rig.writes.push({ handle, bytes });
           },
+          writeInPlace: async (handle, bytes, _name, o) => {
+            if (rig.failWith.length) {
+              const next = rig.failWith.shift();
+              if (next === SLOW) return 'saveAs';
+              if (!(next === CHANGED && o?.force)) throw next;
+            }
+            rig.writes.push({ handle, bytes });
+            return 'done';
+          },
+          warnIfSlow: (work) => work,
+          docxOptions: () => ({ defaultFont: 'Calibri', generator: { application: 'T', version: '0' } }),
           isChangedOnDisk: (err) => err === CHANGED,
         },
         view: () => ({
@@ -206,8 +218,8 @@ describe('DocumentHost', () => {
           },
         }),
         autosaveEnabled: () => rig.enabled,
-        keepBoth: async (original, _bytes, uid) => {
-          rig.keepBoth.push({ original, uid });
+        keepBoth: async (original, _bytes, uid, trigger) => {
+          rig.keepBoth.push({ original, uid, trigger });
           return rig.keepBothResult;
         },
         onAutosaved: () => void rig.saved++,
@@ -364,7 +376,7 @@ describe('DocumentHost', () => {
     a.host.noteEdit();
     a.rig.failWith.push(CHANGED);
     await a.host.autosaveNow();
-    expect(a.rig.keepBoth).toEqual([{ original: '/tmp/File.cmir', uid: 'doc-1' }]);
+    expect(a.rig.keepBoth).toEqual([{ original: '/tmp/File.cmir', uid: 'doc-1', trigger: 'auto' }]);
     expect(a.rig.saved).toBe(1);
     expect(a.host.dirty).toBe(false);
 
@@ -433,5 +445,92 @@ describe('DocumentHost', () => {
     expect(host.dirty).toBe(true);
     expect(token()).toBe(true);
     expect(host.dirty).toBe(false);
+  });
+
+  describe('saveInPlace', () => {
+    it('writes the file, snapshots a version, marks the document clean and drops the journal', async () => {
+      const { deleted } = fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      expect(await host.saveInPlace({ docId: 'learn-id' })).toEqual({ kind: 'saved', keptBoth: false });
+      expect(rig.writes).toHaveLength(1);
+      expect(rig.snapshots).toBe(1);
+      expect(host.dirty).toBe(false);
+      await Promise.resolve();
+      expect(deleted).toEqual(['doc-1']);
+    });
+
+    it('works with autosave off and for a docx file', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost({ format: 'docx', handle: '/tmp/File.docx', filename: 'File.docx' });
+      rig.enabled = false;
+      expect((await host.saveInPlace({ docId: null })).kind).toBe('saved');
+      // A real .docx: a zip.
+      expect(Array.from(rig.writes[0]!.bytes.slice(0, 2))).toEqual([0x50, 0x4b]);
+    });
+
+    it('typing during the write leaves the document dirty, but the save still counts', async () => {
+      fakePlatform();
+      const { host } = makeHost();
+      host.noteEdit();
+      const saving = host.saveInPlace({ docId: null });
+      host.noteEdit();
+      expect((await saving).kind).toBe('saved');
+      expect(host.dirty).toBe(true);
+    });
+
+    it('changed on disk: keeps both as a MANUAL save and reports it', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      rig.failWith.push(CHANGED);
+      expect(await host.saveInPlace({ docId: null })).toEqual({ kind: 'saved', keptBoth: true });
+      expect(rig.keepBoth).toEqual([{ original: '/tmp/File.cmir', uid: 'doc-1', trigger: 'manual' }]);
+      expect(host.dirty).toBe(false);
+    });
+
+    it('changed on disk and no copy could be written: reports that, document stays dirty', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      rig.keepBothResult = false;
+      rig.failWith.push(CHANGED);
+      expect(await host.saveInPlace({ docId: null })).toEqual({ kind: 'copy-failed' });
+      expect(host.dirty).toBe(true);
+    });
+
+    it('force overwrites a changed file: no copy, no version snapshot', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      rig.failWith.push(CHANGED);
+      expect(await host.saveInPlace({ docId: null, force: true })).toEqual({ kind: 'saved', keptBoth: false });
+      expect(rig.keepBoth).toHaveLength(0);
+      expect(rig.snapshots).toBe(0);
+      expect(rig.writes).toHaveLength(1);
+    });
+
+    it('hands back any other failure without throwing, and the user taking Save As from a hung write', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      const gone = new Error('ENOENT');
+      rig.failWith.push(gone);
+      expect(await host.saveInPlace({ docId: null })).toEqual({ kind: 'failed', error: gone });
+      rig.failWith.push(SLOW);
+      expect(await host.saveInPlace({ docId: null })).toEqual({ kind: 'wants-save-as' });
+      expect(host.dirty).toBe(true);
+      const none = makeHost({ handle: null });
+      expect((await none.host.saveInPlace({ docId: null })).kind).toBe('failed');
+    });
+
+    it('a recovered draft stops being one once saved', async () => {
+      fakePlatform();
+      const staleness = await import('../../src/editor/journal-staleness.js');
+      const { host } = makeHost({ uid: 'recovered-2' });
+      staleness.markRecoveredDraft('recovered-2', '2026-01-01T00:00:00Z');
+      await host.saveInPlace({ docId: null });
+      expect(staleness.autosaveBlockedForRecoveredDraft('recovered-2')).toBe(false);
+    });
   });
 });

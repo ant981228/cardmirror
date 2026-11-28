@@ -800,6 +800,14 @@ module globals and three-pane kept on each `DocRecord`:
   `documentIo` (`document-io.ts`) so the host stays DOM-free. One
   difference: three-pane autosave now drops orphaned comment threads
   before writing, as every other save already did.
+- Save in place is split: `DocumentHost.saveInPlace({ docId, force })`
+  does the file work and returns a `SaveOutcome` (`saved`,
+  `wants-save-as`, `copy-failed`, `failed`); `runSaveFlowInner` and the
+  pill's "Keep my changes" act on it and own every dialog.
+  `working-copy.ts` (`serializeWorkingCopy`) is the one serializer for
+  Save and autosave. One difference: taking the slow-save warning's
+  Save As during a forced overwrite now opens Save As; it used to be
+  ignored and the document marked saved.
 - Whole-app tests: `tests/app/_harness.ts` boots `src/editor/index.ts`
   against `index.html` in jsdom on a fake desktop bridge with an
   in-memory disk; `tests/app/*.test.ts` cover save, journal, close

@@ -1107,6 +1107,7 @@ let multiDocSendToRecipient: (() => void) | null = null;
  *  to let Save-As read the focused pane's name and propagate the
  *  user's rename back into the chip. */
 let multiDocGetFocusedFilename: (() => string | null) | null = null;
+let multiDocGetFocusedHost: (() => DocumentHost | null) | null = null;
 let multiDocSetFocusedFilename: ((name: string) => void) | null = null;
 /** All-slots filename accessor. Used by `updateWindowTitle` so the
  *  OS window title in multi-pane mode shows EVERY open slot's
@@ -1228,6 +1229,8 @@ export function enableMultiDocMode(opts: {
   sendToStarred?: () => void;
   sendToRecipient?: () => void;
   getFocusedFilename?: () => string | null;
+  /** The focused pane's document host, or null when no pane holds a doc. */
+  getFocusedHost?: () => DocumentHost | null;
   setFocusedFilename?: (name: string) => void;
   getFocusedFile?: () => {
     filename: string;
@@ -1308,6 +1311,7 @@ export function enableMultiDocMode(opts: {
   multiDocGetFocusedFilename = opts.getFocusedFilename ?? null;
   multiDocSetFocusedFilename = opts.setFocusedFilename ?? null;
   multiDocGetFocusedFile = opts.getFocusedFile ?? null;
+  multiDocGetFocusedHost = opts.getFocusedHost ?? null;
   multiDocSetFocusedFile = opts.setFocusedFile ?? null;
   multiDocSetFileForUid = opts.setFileForUid ?? null;
   multiDocSetFocusedDocId = opts.setFocusedDocId ?? null;
@@ -8075,6 +8079,14 @@ function activeFile(): { filename: string | null; handle: unknown | null; format
   return { filename: singleDocHost.filename, handle: singleDocHost.handle, format: singleDocHost.format };
 }
 
+/** The active document's host — the focused pane's in three-pane, the
+ *  single-doc host otherwise. Null in three-pane with no document
+ *  focused. */
+function activeDocumentHost(): DocumentHost | null {
+  if (multiDocActive) return multiDocGetFocusedHost?.() ?? null;
+  return singleDocHost;
+}
+
 /** Apply a save result back into the active file's record — chip
  *  label, in-place-save handle, and format all update together. */
 function commitSaveResult(filename: string, handle: unknown | null, format: 'cmir' | 'docx'): void {
@@ -8833,7 +8845,7 @@ export async function runSaveFlow(): Promise<boolean> {
 /** Write `bytes` as a conflicted copy beside `file.handle`, switch the
  *  active document to the copy, announce it. False when the copy could
  *  not be written (then the caller reports a failed save). */
-async function keepBothForActiveFile(
+export async function keepBothForActiveFile(
   file: { handle: string; filename: string | null; format: 'cmir' | 'docx' },
   bytes: Uint8Array,
   /** Session uid of the doc the bytes came from, captured by the caller
@@ -8885,19 +8897,20 @@ async function saveActiveAsConflictedCopy(): Promise<void> {
 async function saveActiveForcingDisk(): Promise<void> {
   const file = activeFile();
   if (typeof file.handle !== 'string' || !file.handle || !file.format) return;
-  const docId = ensureActiveDocId();
-  const commitClean = captureActiveDocCleanToken();
-  const bytes = await serializeActiveForSave(file.format, docId);
-  try {
-    await awaitWithSaveWatchdog(getHost().saveExisting(file.handle, bytes, { force: true }), file.filename, {
-      escalate: true,
-    });
-  } catch (err) {
+  const docHost = activeDocumentHost();
+  if (!docHost) return;
+  const outcome = await docHost.saveInPlace({ docId: ensureActiveDocId(), force: true });
+  if (outcome.kind === 'failed') {
+    const err = outcome.error;
     void alertDialog(`Save failed: ${fileLockedMessage(err) ?? (err instanceof Error ? err.message : String(err))}`);
     return;
   }
-  noteSavedInPlace(file.handle);
-  commitClean();
+  // The write hung and the user took the watchdog's Save As offer.
+  if (outcome.kind === 'wants-save-as') {
+    void runSaveAsFlow();
+    return;
+  }
+  if (outcome.kind !== 'saved') return;
   flashSaveSuccess();
   reportAutosaveSuccess();
 }
@@ -8986,8 +8999,6 @@ function ensureDiskBadge(): void {
 
 async function runSaveFlowInner(): Promise<boolean> {
   const file = activeFile();
-  // Captured before any await: a keep-both copy commits to THIS doc.
-  const saveUid = activeDocIdentity().sessionUid;
   if (!file.handle || !file.format || !getHost().supportsInPlaceSave) {
     return runSaveAsFlow();
   }
@@ -9023,63 +9034,18 @@ async function runSaveFlowInner(): Promise<boolean> {
   // Saving in place to a .docx flattens live views / linked copies — confirm
   // first. This also covers the close/quit save prompts, which route here.
   if (file.format === 'docx' && !(await confirmDocxDropsLiveLinks())) return false;
-  try {
-    // Ensure a stable docId (minting + rekeying pre-save annotations on
-    // first save), keyed to the focused doc in either layout.
-    const docId = ensureActiveDocId();
-    // Capture the clean token BEFORE serializing: edits that land from
-    // here on are not in the written bytes and must keep the doc dirty.
-    const commitClean = captureActiveDocCleanToken();
-    // warnIfSlow: a pre-write hang (serialize) is invisible to the
-    // write watchdog below — surface it instead of ambering silently.
-    const bytes = await warnIfSlow(
-      serializeForSave(
-        file.format,
-        {
-          // Silent saves preserve everything by default — the
-          // user-facing toggles only fire from the Save-As dialog.
-          includeComments: true,
-          includeAnalytics: true,
-          includeUndertags: true,
-          readMode: false,
-          workingCopy: true,
-        },
-        docId,
-      ),
-      file.filename,
-    );
-    // Version-history snapshot BEFORE the disk write is awaited: a save
-    // whose destination folder hangs (cloud-sync placeholder) still
-    // leaves a recoverable version in app data. Fire-and-forget.
-    maybeSnapshotVersion(docId, bytes, 'manual');
-    try {
-      // Watchdog: a write that HANGS (cloud-sync placeholder hydration
-      // stalling — the silent-save field case) warns at 10s and offers
-      // Save As at 30s; real errors propagate to the handling below.
-      if (
-        (await awaitWithSaveWatchdog(getHost().saveExisting(file.handle, bytes), file.filename, {
-          escalate: true,
-        })) === 'saveAs'
-      ) {
-        return runSaveAsFlow();
-      }
-      noteSavedInPlace(typeof file.handle === 'string' ? file.handle : '');
-    } catch (err) {
-      // The file changed on disk since this window's baseline — another
-      // program, device, or sync service (Dropbox syncing down another
-      // machine's edit is the field case) wrote the path while this doc
-      // was open — or this window holds no baseline for it. Blindly
-      // writing would destroy that version WITHOUT even producing a
-      // Dropbox conflicted copy, so keep both: the in-memory document
-      // becomes a conflicted copy beside the original and this window
-      // switches to the copy. No dialog; the chip + badge say so.
-      if (!isFileChangedOnDiskError(err) || typeof file.handle !== 'string') throw err;
-      if (!(await keepBothForActiveFile({ handle: file.handle, filename: file.filename, format: file.format }, bytes, saveUid))) {
-        return false;
-      }
-    }
-    // Written to its file — no longer a stale-recovery-overwrite candidate.
-    clearRecoveredDraftMark(activeUid);
+  // The file work is the document's (DocumentHost.saveInPlace); what to
+  // show and where to go next is decided here.
+  const docHost = activeDocumentHost();
+  if (!docHost) return false;
+  // Ensure a stable docId (minting + rekeying pre-save annotations on
+  // first save), keyed to the focused doc in either layout.
+  const docId = ensureActiveDocId();
+  const outcome = await docHost.saveInPlace({ docId });
+  if (outcome.kind === 'wants-save-as') return runSaveAsFlow();
+  // Changed on disk and the conflicted copy failed too — already announced.
+  if (outcome.kind === 'copy-failed') return false;
+  if (outcome.kind === 'saved') {
     if (docId) {
       // The active file may now be the conflicted copy — register that.
       const saved = activeFile();
@@ -9092,13 +9058,11 @@ async function runSaveFlowInner(): Promise<boolean> {
     }
     flashSaveSuccess();
     markNonPristineStarter();
-    // Marks clean + drops the journal ONLY if no edits landed while
-    // the serialize/write was in flight — later keystrokes are not in
-    // the written bytes, so they must keep the doc dirty.
-    commitClean();
     reportAutosaveSuccess();
     return true;
-  } catch (err) {
+  }
+  {
+    const err = outcome.error;
     console.error('Save failed:', err);
     // The file's LOCATION refused the write (web host, after its own
     // refresh-and-retry): Chromium can deterministically reject swap-file

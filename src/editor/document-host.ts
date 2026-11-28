@@ -13,6 +13,8 @@
  *   - the crash-recovery journal: the debounced write, the write
  *     itself, and deleting the entry;
  *   - autosave: the debounce, the write chain and the save itself;
+ *   - Save in place: the file work, reported as a `SaveOutcome` for
+ *     the window to act on (it owns every dialog);
  *   - the unsaved-changes flag, the edit generation, and the clean
  *     token a save commits through;
  *
@@ -27,11 +29,16 @@
 
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { serializeNativeAsync } from '../index.js';
-import { gcOrphanThreads, getCommentsState } from './comments-plugin.js';
+import { getCommentsState } from './comments-plugin.js';
 import type { DocumentIo } from './document-io.js';
 import { getHost } from './host/index.js';
-import { autosaveBlockedForRecoveredDraft, recoveredDraftJournalSavedAt } from './journal-staleness.js';
+import {
+  autosaveBlockedForRecoveredDraft,
+  clearRecoveredDraftMark,
+  recoveredDraftJournalSavedAt,
+} from './journal-staleness.js';
 import { captureCleanToken } from './save-clean-token.js';
+import { serializeWorkingCopy } from './working-copy.js';
 
 /** Journal debounce: this long after the last doc-changing edit. */
 export const JOURNAL_DELAY_MS = 3000;
@@ -151,12 +158,18 @@ export interface DocumentHostDeps {
   view(): { state: EditorState; dispatch: (tr: Transaction) => void } | null;
   /** Whether autosave is switched on for this document right now. */
   autosaveEnabled(): boolean;
-  /** The file changed on disk under an autosave: write `bytes` as a
+  /** The file changed on disk under a save: write `bytes` as a
    *  conflicted copy beside `originalHandle` and switch the document
    *  (whose session uid was `uid` when the save began) to the copy.
-   *  False when no copy could be made — the autosave then reports the
-   *  original refusal. */
-  keepBoth(originalHandle: string, bytes: Uint8Array, uid: string): Promise<boolean>;
+   *  `trigger` is who asked: a background autosave must stay silent; a
+   *  save the user asked for may announce a failure. False when no
+   *  copy could be made. */
+  keepBoth(
+    originalHandle: string,
+    bytes: Uint8Array,
+    uid: string,
+    trigger: 'auto' | 'manual',
+  ): Promise<boolean>;
   /** An autosave landed (flash the buttons, clear any failure state). */
   onAutosaved(): void;
   /** An autosave attempt failed. */
@@ -164,6 +177,22 @@ export interface DocumentHostDeps {
   /** An autosave attempt threw before it could handle its own errors. */
   onAutosaveCrash(err: unknown): void;
 }
+
+/** What a Save in place did. The document reports; the window decides
+ *  what to show and what to do next. */
+export type SaveOutcome =
+  /** Written. `keptBoth`: the file had changed on disk, so the bytes
+   *  went to a conflicted copy beside it and the document now edits
+   *  that copy. */
+  | { kind: 'saved'; keptBoth: boolean }
+  /** The write hung and the user took the watchdog's Save As offer. */
+  | { kind: 'wants-save-as' }
+  /** The file had changed on disk and the conflicted copy could not be
+   *  written either. Already announced by `keepBoth`. */
+  | { kind: 'copy-failed' }
+  /** The write failed; `error` says how (file gone, folder refused the
+   *  write, locked, …). Nothing was announced. */
+  | { kind: 'failed'; error: unknown };
 
 export class DocumentHost implements DocIdentity {
   // Identity. Plain fields for now: the shells still run their own
@@ -341,17 +370,10 @@ export class DocumentHost implements DocIdentity {
       // Capture before serializing — keystrokes during the write are
       // not in the saved bytes and must keep the doc dirty + journaled.
       const commitClean = this.captureCleanToken();
-      // The same bytes a manual Save writes: threads whose anchor is
-      // gone are dropped first, and the doc's identity is preserved (a
-      // saved .cmir already has one; without it the write would strip
-      // it).
-      gcOrphanThreads(view);
-      const state = view.state;
-      const threads = Array.from(getCommentsState(state).threads.values());
-      const bytes = await serializeNativeAsync(state.doc, {
-        ...(threads.length ? { threads } : {}),
-        ...(this.docId ? { docId: this.docId } : {}),
-      });
+      // The same bytes a manual Save writes (see working-copy.ts); the
+      // doc's identity is preserved — a saved .cmir already has one, and
+      // without it the write would strip it.
+      const bytes = await serializeWorkingCopy(view, 'cmir', this.docId, io.docxOptions);
       io.snapshotVersion(this.docId, bytes, 'auto');
       try {
         await io.writeInPlaceQuietly(handle, bytes, name);
@@ -360,12 +382,74 @@ export class DocumentHost implements DocIdentity {
         // the write is non-destructive, and a paused autosave would
         // leave edits unsaved for as long as the user failed to notice.
         if (!io.isChangedOnDisk(err) || typeof handle !== 'string') throw err;
-        if (!(await deps.keepBoth(handle, bytes, uid))) throw err;
+        if (!(await deps.keepBoth(handle, bytes, uid, 'auto'))) throw err;
       }
       commitClean();
       deps.onAutosaved();
     } catch (err) {
       deps.onAutosaveFailure(err);
+    }
+  }
+
+  /** Save the document to its own file, as the user asked — the file
+   *  work of the Save command. The caller has already established that
+   *  there IS a file to write (`handle` and `format` set, the platform
+   *  can write in place, permission granted) and asked whatever it
+   *  needed to ask first. Shows nothing itself beyond the slow-save
+   *  watchdog; never throws.
+   *
+   *  `docId` is the identity to embed (minted by the caller on a first
+   *  save). `force` overwrites a file that changed on disk — the
+   *  user's explicit "keep my changes". */
+  async saveInPlace(opts: { docId: string | null; force?: boolean }): Promise<SaveOutcome> {
+    const { deps } = this;
+    const { io } = deps;
+    const view = deps.view();
+    const { handle, format, filename } = this;
+    if (!view || handle == null || !format) {
+      return { kind: 'failed', error: new Error('This document has no file to save to.') };
+    }
+    // Captured before any await: a keep-both copy commits to THIS doc.
+    const uid = this.uid;
+    try {
+      // Capture the clean token BEFORE serializing: edits that land
+      // from here on are not in the written bytes and must keep the doc
+      // dirty.
+      const commitClean = this.captureCleanToken();
+      // A pre-write hang (serialize) is invisible to the write
+      // watchdog — surface it instead of waiting silently.
+      const bytes = await io.warnIfSlow(
+        serializeWorkingCopy(view, format, opts.docId, io.docxOptions),
+        filename,
+      );
+      // Version-history snapshot BEFORE the disk write is awaited: a
+      // save whose destination folder hangs (cloud-sync placeholder)
+      // still leaves a recoverable version in app data.
+      if (!opts.force) io.snapshotVersion(opts.docId, bytes, 'manual');
+      let keptBoth = false;
+      try {
+        const result = await io.writeInPlace(handle, bytes, filename, opts.force ? { force: true } : undefined);
+        if (result === 'saveAs') return { kind: 'wants-save-as' };
+      } catch (err) {
+        // The file changed on disk since this window's baseline —
+        // another program, device, or sync service wrote the path while
+        // this doc was open — or this window holds no baseline for it.
+        // Blindly writing would destroy that version, so keep both: the
+        // in-memory document becomes a conflicted copy beside the
+        // original and the document switches to the copy.
+        if (!io.isChangedOnDisk(err) || typeof handle !== 'string') throw err;
+        if (!(await deps.keepBoth(handle, bytes, uid, 'manual'))) return { kind: 'copy-failed' };
+        keptBoth = true;
+      }
+      // Written to a file — no longer a stale-recovery-overwrite
+      // candidate.
+      if (!opts.force) clearRecoveredDraftMark(uid);
+      // Marks clean + drops the journal ONLY if no edits landed while
+      // the serialize/write was in flight.
+      commitClean();
+      return { kind: 'saved', keptBoth };
+    } catch (err) {
+      return { kind: 'failed', error: err };
     }
   }
 

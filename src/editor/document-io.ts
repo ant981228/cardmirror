@@ -8,10 +8,13 @@
  */
 
 import { getHost } from './host/index.js';
-import { awaitWithSaveWatchdog } from './save-watchdog.js';
+import { awaitWithSaveWatchdog, warnIfSlow } from './save-watchdog.js';
 import { noteSavedInPlace } from './disk-conflict.js';
 import { maybeSnapshotVersion, type SnapshotTrigger } from './version-history.js';
 import { isFileChangedOnDiskError } from './error-surface.js';
+import { settings } from './settings.js';
+import { appVersion } from './install-info.js';
+import type { WorkingCopyDocxOptions } from './working-copy.js';
 
 export interface DocumentIo {
   /** Whether this platform can write a file in place at all. */
@@ -25,6 +28,22 @@ export interface DocumentIo {
    *  the 10s chip still turns a hung write on a stalled sync folder
    *  into feedback instead of silence). */
   writeInPlaceQuietly(handle: unknown, bytes: Uint8Array, displayName: string): Promise<void>;
+  /** Write `bytes` to `handle` as a save the user ASKED for: under the
+   *  full watchdog — a write that hangs (cloud-sync placeholder
+   *  hydration stalling) warns at 10s and at 30s offers Save As.
+   *  Resolves 'saveAs' when the user took that offer. `force` writes
+   *  over a file that changed on disk. */
+  writeInPlace(
+    handle: unknown,
+    bytes: Uint8Array,
+    filename: string | null,
+    opts?: { force?: boolean },
+  ): Promise<'done' | 'saveAs'>;
+  /** Surface a slow step that precedes the write (serializing a big
+   *  document) instead of waiting on it silently. */
+  warnIfSlow<T>(work: Promise<T>, filename: string | null): Promise<T>;
+  /** What a `.docx` working file is written with. */
+  docxOptions(): WorkingCopyDocxOptions;
   /** The write was refused because the file changed on disk under us
    *  (or this window holds no baseline for it). */
   isChangedOnDisk(err: unknown): boolean;
@@ -39,5 +58,19 @@ export const documentIo: DocumentIo = {
     });
     if (typeof handle === 'string') noteSavedInPlace(handle);
   },
+  async writeInPlace(handle, bytes, filename, opts) {
+    const result = await awaitWithSaveWatchdog(
+      getHost().saveExisting(handle, bytes, opts?.force ? { force: true } : undefined),
+      filename,
+      { escalate: true },
+    );
+    if (result === 'done' && typeof handle === 'string') noteSavedInPlace(handle);
+    return result;
+  },
+  warnIfSlow: (work, filename) => warnIfSlow(work, filename),
+  docxOptions: () => ({
+    defaultFont: settings.get('bodyFont'),
+    generator: { application: 'CardMirror', version: appVersion },
+  }),
   isChangedOnDisk: (err) => isFileChangedOnDiskError(err),
 };

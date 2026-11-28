@@ -110,4 +110,21 @@ describe('three-pane save flows (whole app, fake disk)', () => {
     expect(app.textOnDisk(RENAMED)).toBe('TagBody text one two three four five six');
     expect(app.textOnDisk(COPY)).toBe('TagBody text one two three four');
   });
+
+  it('a manual Save refused because the file changed on disk keeps both, with no dialog', async () => {
+    app.disk.changedOnDisk.add(RENAMED);
+    app.type(' seven');
+    expect(await app.mod.runSaveFlow()).toBe(true);
+    await app.settle();
+    const copy = '/docs/Renamed (conflicted copy).cmir';
+    expect(app.textOnDisk(RENAMED)).toBe('TagBody text one two three four five six');
+    expect(app.textOnDisk(copy)).toBe('TagBody text one two three four five six seven');
+    expect(app.disk.registered.has(copy)).toBe(true);
+    expect(app.dialog()).toBeNull();
+    expect(await closeAsks()).toBe(false);
+    // Later saves go to the copy.
+    app.type(' eight');
+    expect(await app.mod.runSaveFlow()).toBe(true);
+    expect(app.textOnDisk(copy)).toBe('TagBody text one two three four five six seven eight');
+  });
 });

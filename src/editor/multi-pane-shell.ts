@@ -129,6 +129,7 @@ import {
   reportAutosaveFailure,
   reportAutosaveSuccess,
   flashSaveSuccess,
+  keepBothForActiveFile,
   refreshWindowTitle,
   commentsColumn,
   getCommentsColumnEl,
@@ -2341,6 +2342,11 @@ class MultiPaneShell {
   /** The filename currently shown in the focused pane's chip, or
    *  null when no pane is focused. Used by Save-As to prefill
    *  with the active doc's name. */
+  /** The focused pane's visible document host; null when it holds none. */
+  getFocusedHost(): DocumentHost | null {
+    return this.focusedSlot?.visible?.host ?? null;
+  }
+
   getFocusedFilename(): string | null {
     return this.focusedSlot?.visible?.host.displayName ?? null;
   }
@@ -3773,7 +3779,17 @@ function buildDocRecord(
         io: documentIo,
         view: () => record.view,
         autosaveEnabled: () => record.autosaveEnabled,
-        keepBoth: (original, bytes) => keepBothForRecord(record, original, bytes),
+        // A save the user asked for commits through the same path as
+        // Save As (title, recents, session title) and announces a failed
+        // copy; a background autosave adopts the copy quietly.
+        keepBoth: (original, bytes, uid, trigger) =>
+          trigger === 'manual'
+            ? keepBothForActiveFile(
+                { handle: original, filename: record.host.filename, format: record.host.format ?? 'cmir' },
+                bytes,
+                uid,
+              )
+            : keepBothForRecord(record, original, bytes),
         onAutosaved: () => {
           // The same flash a single-pane autosave gives — but the ribbon
           // buttons are shared, so only for the document they speak for.
@@ -3877,6 +3893,7 @@ export function mountMultiPaneShell(): void {
     getFocusedFilename: () => shell!.getFocusedFilename(),
     setFocusedFilename: (name) => shell!.setFocusedFilename(name),
     getFocusedFile: () => shell!.getFocusedFile(),
+    getFocusedHost: () => shell!.getFocusedHost(),
     setFocusedFile: (f) => shell!.setFocusedFile(f),
     setFileForUid: (uid, f) => shell!.setFileForUid(uid, f),
     setFocusedDocId: (id) => shell!.setFocusedDocId(id),

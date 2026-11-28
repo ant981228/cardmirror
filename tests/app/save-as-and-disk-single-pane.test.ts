@@ -118,4 +118,18 @@ describe('single-pane Save As and disk flows (whole app, fake disk)', () => {
     expect(await closeAsks()).toBe(false);
     expect(app.textOnDisk(RESCUED)).toBe('TagTheir text');
   });
+
+  it('"Keep my changes" overwrites a file that changed on disk, with no conflicted copy', async () => {
+    app.type(' mine');
+    app.disk.files.set(RESCUED, cmirBytes(sampleDoc('Their newer text')));
+    app.disk.changedOnDisk.add(RESCUED);
+    app.emit('onDiskChanged', { path: RESCUED, mtimeMs: 3, size: 1 });
+    await app.settle();
+    document.querySelector<HTMLElement>('.pmd-disk-bar')!.click();
+    await app.until(() => app.dialog() !== null, 'the disk-conflict choices');
+    app.clickDialog('Keep my changes');
+    await app.until(() => app.textOnDisk(RESCUED) === 'TagTheir text mine', 'the overwrite');
+    expect([...app.disk.files.keys()].some((p) => p.includes('conflicted copy'))).toBe(false);
+    expect(await closeAsks()).toBe(false);
+  });
 });

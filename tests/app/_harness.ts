@@ -165,7 +165,14 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
     statFile: async (path: string) =>
       disk.files.has(path) ? { mtimeMs: 1, size: disk.files.get(path)!.byteLength } : null,
     readFileAtPath: async (path: string) =>
-      disk.files.has(path) ? { name: basename(path), bytes: disk.files.get(path)!, handle: path } : null,
+      disk.files.has(path)
+        ? {
+            name: basename(path),
+            bytes: disk.files.get(path)!,
+            handle: path,
+            format: path.endsWith('.docx') ? 'docx' : 'cmir',
+          }
+        : null,
     openPathCheck: async () => ({ takenByOther: false }),
     openPathRegister: async (path: string) => {
       disk.registered.add(path);
