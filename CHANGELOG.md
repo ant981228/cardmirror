@@ -55,6 +55,19 @@ see `DETAILED_CHANGELOG.md`.
   font on your computer, with suggestions as you type. If the font is
   not found, CardMirror says so and shows a fallback. Thanks to Shreeram
   (@shreerammodi)!
+- **Companion apps can send edits back** *(desktop)*. An app that took
+  lines from your document over the local bridge (ebb, for one) could
+  already jump you back to them. It can now also update the text of a
+  line it took, add a new line right after one, and keep track of the
+  heading lines it inserts so it can update those later. These changes
+  arrive quietly: no window is raised, nothing scrolls, your cursor does
+  not move, and Undo reverses them like your own edits. **The body of a
+  card is never touched**: only pockets, hats, blocks, tags, analytics,
+  undertags and cites can be changed this way, and formatting on the
+  part of a line that did not change is kept. The same per-app
+  permission under Settings → Plugins → External apps governs it, and
+  the permission prompt now says so; an app you already allowed can do
+  this without being asked again. Thanks to Shreeram (@shreerammodi)!
 
 ### Fixed
 
@@ -64,6 +77,11 @@ see `DETAILED_CHANGELOG.md`.
   counted as two words, inflating word counts and read times. It now
   counts as one. Partly highlighted words (the U and S of "United
   States") still count each highlighted piece. Thanks to @Jaydewg!
+- **Jumping from a companion app to an undertag or a cite lands on that
+  line.** It used to land on the card's tag. If the line has since been
+  reworded and can no longer be found, the jump goes to its card instead
+  of failing.
+
 
 ## 1.17.2 — 2026-11-01
 
