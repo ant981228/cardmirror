@@ -10,7 +10,7 @@
  *   - It is SILENT. No `scrollIntoView`, no selection change, no
  *     stored marks, no focus. A settled keystroke in another app must
  *     never move this reader's caret or viewport, so the write goes in
- *     as one bare content replacement and nothing else.
+ *     as one bare content change and nothing else.
  *
  *   - It re-mints the token. This is not decoration: the stored
  *     descriptor QUOTES the old text (`learn-anchor.ts`), so the
@@ -50,11 +50,57 @@ export interface ExternalReplaceOpts {
   text: string;
 }
 
+/** Length of the longest common prefix of `a` and `b`, never ending
+ *  between the two halves of a surrogate pair. */
+function commonPrefix(a: string, b: string): number {
+  const max = Math.min(a.length, b.length);
+  let n = 0;
+  while (n < max && a.charCodeAt(n) === b.charCodeAt(n)) n++;
+  if (n > 0 && n < a.length) {
+    const c = a.charCodeAt(n - 1);
+    if (c >= 0xd800 && c <= 0xdbff) n--; // high surrogate left dangling
+  }
+  return n;
+}
+
+/** Length of the longest common suffix of `a` and `b`, never starting
+ *  between the two halves of a surrogate pair. */
+function commonSuffix(a: string, b: string): number {
+  const max = Math.min(a.length, b.length);
+  let n = 0;
+  while (n < max && a.charCodeAt(a.length - 1 - n) === b.charCodeAt(b.length - 1 - n)) n++;
+  if (n > 0 && n < a.length) {
+    const c = a.charCodeAt(a.length - n);
+    if (c >= 0xdc00 && c <= 0xdfff) n--; // low surrogate left dangling
+  }
+  return n;
+}
+
 /**
- * Replace `[from, to)` with a single text node. Returns `null` for input
- * this primitive refuses: empty text (an external app never deletes
- * document text), a newline (see `ExternalReplaceOpts.text`), or a range
- * outside `state.doc`.
+ * Make the content of `[from, to)` read `text`, changing as little as
+ * possible. Returns `null` for input this primitive refuses: empty text
+ * (an external app never deletes document text), a newline (see
+ * `ExternalReplaceOpts.text`), or a range outside `state.doc`.
+ *
+ * Only the span that actually differs is replaced: the text the line
+ * and `text` share at the start and at the end is left alone. An
+ * outside app sends plain text, so swapping the whole line would strip
+ * every mark the caller never meant to touch - a highlighted phrase in
+ * a tag, a comment, a link, and above all the styled/unstyled split of
+ * a cite line, where one inherited mark would turn the whole line into
+ * cite text. Typing in the middle of a line doesn't do that, and
+ * neither does this.
+ *
+ * The comparison is over the line's TEXT, with each character mapped
+ * back to its document position, so an inline non-text node (an image,
+ * a footnote reference) is simply stepped over: it survives unless the
+ * text on both sides of it changed.
+ *
+ * Text that is inserted takes the marks typing there would: the marks
+ * of the first character it replaces when it replaces something, else
+ * the marks at that position - in both cases minus marks the schema
+ * declares non-inclusive (a link, a comment range, the pilcrow marker),
+ * which were drawn over an exact run and not over what comes next.
  */
 export function buildExternalReplaceTransaction(
   state: EditorState,
@@ -64,18 +110,47 @@ export function buildExternalReplaceTransaction(
   if (text === '' || /[\r\n]/.test(text)) return null;
   if (from < 0 || to < from || to > state.doc.content.size) return null;
 
-  // Carry the styling of the run the range starts on, so replacing a
-  // highlighted or underlined tag doesn't hand back plain text. Marks the
-  // schema declares non-inclusive (a link, a comment range, the pilcrow
-  // marker) are dropped on purpose: they were drawn over that exact run,
-  // not over whatever text an outside app sends next.
-  const at = state.doc.resolve(from).nodeAfter;
-  const marks = at ? at.marks.filter((m) => m.type.spec.inclusive !== false) : [];
+  // The line's text, and where each of its characters sits in the doc.
+  let old = '';
+  const posOf: number[] = [];
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isText) return !node.isInline; // descend to the inline level, skip inline nodes
+    const t = node.text ?? '';
+    const lo = Math.max(0, from - pos);
+    const hi = Math.min(t.length, to - pos);
+    for (let k = lo; k < hi; k++) posOf.push(pos + k);
+    old += t.slice(lo, hi);
+    return false;
+  });
+  const prefix = commonPrefix(old, text);
+  // The shared end may not reach back into what the shared start already
+  // claimed: "aa" -> "aaa" shares two characters, not four.
+  let suffix = Math.min(commonSuffix(old, text), old.length - prefix, text.length - prefix);
+  if (suffix > 0) {
+    const c = text.charCodeAt(text.length - suffix);
+    if (c >= 0xdc00 && c <= 0xdfff) suffix--; // the cap split a surrogate pair
+  }
+  const middle = text.slice(prefix, text.length - suffix);
+  // Document positions of the changed span: just after the last shared
+  // leading character, to the first shared trailing character.
+  const a = prefix > 0 ? posOf[prefix - 1]! + 1 : from;
+  let b = suffix > 0 ? posOf[old.length - suffix]! : to;
+  // Nothing of the old text is being removed: a pure insertion. Any
+  // inline node sitting between `a` and `b` stays - insert before it.
+  if (prefix + suffix === old.length) b = a;
 
   // No `scrollIntoView`, no `setSelection`, no `setStoredMarks`: an
   // external write must leave the local caret and viewport exactly where
   // the reader left them.
-  return state.tr.replaceWith(from, to, state.schema.text(text, marks));
+  const tr = state.tr;
+  if (middle === '') {
+    if (b > a) tr.delete(a, b);
+    return tr; // identical text: an empty transaction, nothing to change
+  }
+  const $a = state.doc.resolve(a);
+  const source = b > a ? ($a.nodeAfter?.marks ?? []) : $a.marks();
+  const marks = source.filter((m) => m.type.spec.inclusive !== false);
+  return tr.replaceWith(a, b, state.schema.text(middle, marks));
 }
 
 /** Textblock types an outside app may write into, or beside: exactly
@@ -144,9 +219,17 @@ export function replaceTokenInView(
   if (tr.docChanged && view.state.doc === before) {
     return { ok: false, error: 'doc-readonly' };
   }
-  // The replacement is one text node, so it spans `from .. from + length`
-  // in the doc that just landed. Re-anchor there; see the header on why
-  // the caller has to keep this token.
+  // Re-anchor over the line as it now stands in the doc that just
+  // landed - its whole content, read back rather than computed, since
+  // an inline node that survived the edit is part of it. See the header
+  // on why the caller has to keep this token.
+  const $line = view.state.doc.resolve(range.from);
+  // The id the landed heading actually carries. A token that found its
+  // heading by text (the id it carried is gone) comes back with the
+  // right one, so the next call resolves by id again.
+  const landedId = namesAHeading
+    ? ((target.attrs['id'] as string | null | undefined) ?? payload.headingId)
+    : null;
   return {
     ok: true,
     source: mintSourceToken({
@@ -155,11 +238,9 @@ export function replaceTokenInView(
       // A heading names itself and is its own scope. Anything else names no
       // heading: the governing heading is scope only, so a legacy token that
       // carried it as a target comes back corrected rather than promoted.
-      headingId: namesAHeading ? payload.headingId : null,
-      scopeId: namesAHeading
-        ? payload.headingId
-        : (payload.scopeId ?? payload.headingId),
-      anchor: buildDescriptor(view.state.doc, range.from, range.from + text.length),
+      headingId: landedId,
+      scopeId: namesAHeading ? landedId : (payload.scopeId ?? payload.headingId),
+      anchor: buildDescriptor(view.state.doc, $line.start(), $line.end()),
     }),
   };
 }

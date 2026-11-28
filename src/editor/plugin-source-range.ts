@@ -101,6 +101,27 @@ export function resolveSourceRange(
   return null;
 }
 
+/**
+ * Where a JUMP may land when `resolveSourceRange` finds nothing: the
+ * start of the heading the item lives under - `scopeId`, or for a token
+ * minted before the target/scope split, the governing heading it carries
+ * in `headingId`. The line was reworded and its quote no longer matches,
+ * but the card is still there, and taking the reader to the card beats
+ * telling them the source is gone.
+ *
+ * For `/jump` ONLY. The write routes must never use it: an approximate
+ * answer is fine for where to look and wrong for what to overwrite.
+ */
+export function resolveSourceFallbackHeading(
+  doc: PMNode,
+  payload: SourcePayload,
+): { pos: number; id: string } | null {
+  const id = payload.scopeId ?? payload.headingId;
+  if (!id) return null;
+  const entry = collectHeadings(doc, { skipCite: true }).find((h) => h.id === id);
+  return entry ? { pos: entry.pos + 1, id } : null;
+}
+
 /** The textblock content range a descriptor resolves to, or null. `limit`
  *  confines the hit to one heading's section. */
 function anchorRange(

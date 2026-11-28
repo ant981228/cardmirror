@@ -605,6 +605,34 @@ export async function broadcastJump(
   return { ok: false, error: 'doc-not-open', ...(docTitle ? { docTitle } : {}) };
 }
 
+/**
+ * Put a WRITE to the doc windows one at a time, stopping at the first
+ * window that holds the token's document (any answer other than
+ * `not-mine`). Returns every ack collected, for the callers' precedence
+ * rules.
+ *
+ * `/jump` asks every window at once, which is harmless: two windows
+ * moving their caret is two carets moved. A write is different. If the
+ * same document is ever open in two windows that mirror each other, both
+ * would apply it - two copies of an inserted line, or a line rewritten
+ * twice over - so exactly one window may be asked to write. Asking in
+ * turn guarantees that whatever the windows hold. The cost is latency
+ * only: a non-holder answers `not-mine` at once, so a round is a few
+ * IPC hops, and only a window that never answers costs a full ack
+ * timeout.
+ */
+async function askWindowsInTurn<A extends { ok: boolean; error?: string }>(
+  ask: (win: BrowserWindow) => Promise<A>,
+): Promise<A[]> {
+  const acks: A[] = [];
+  for (const win of tokenBroadcastWindows()) {
+    const ack = await ask(win);
+    acks.push(ack);
+    if (ack.ok || ack.error !== 'not-mine') break;
+  }
+  return acks;
+}
+
 /** A replace carries one line of a card, never a document. The body cap
  *  stops a runaway client from streaming megabytes into a route that can
  *  only ever apply a single line; the text cap states the same bound on
@@ -641,8 +669,9 @@ function dispatchReplaceTo(
   });
 }
 
-/** Ask each window in turn to rewrite the token's own text; the first ok
- *  wins and carries back the fresh token its renderer minted.
+/** Ask each window in turn (`askWindowsInTurn`) to rewrite the token's
+ *  own text; the first holder answers for all, and an ok carries back
+ *  the fresh token its renderer minted.
  *
  *  Unlike broadcastJump, the winning window is deliberately NOT
  *  restored, shown or focused, and nothing scrolls. ebb calls this on
@@ -653,9 +682,7 @@ async function broadcastReplace(
   source: string,
   text: string,
 ): Promise<{ ok: boolean; error?: string; docTitle?: string; source?: string }> {
-  const acks = await Promise.all(
-    tokenBroadcastWindows().map((win) => dispatchReplaceTo(win, source, text)),
-  );
+  const acks = await askWindowsInTurn((win) => dispatchReplaceTo(win, source, text));
   const winner = acks.find((a) => a.ok);
   if (winner) {
     if (typeof winner.source === 'string' && winner.source) {
@@ -738,9 +765,7 @@ async function broadcastInsertAfter(
   source: string,
   text: string,
 ): Promise<{ ok: boolean; error?: string; docTitle?: string; source?: string }> {
-  const acks = await Promise.all(
-    tokenBroadcastWindows().map((win) => dispatchInsertAfterTo(win, source, text)),
-  );
+  const acks = await askWindowsInTurn((win) => dispatchInsertAfterTo(win, source, text));
   const winner = acks.find((a) => a.ok);
   if (winner) {
     if (typeof winner.source === 'string' && winner.source) {

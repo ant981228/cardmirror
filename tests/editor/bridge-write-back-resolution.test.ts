@@ -141,7 +141,7 @@ describe('bridge write-back: which line a token names', () => {
     expect(view.state.selection.$head.parent.type.name).toBe('undertag');
   });
 
-  it('/jump honours scope like /replace when the line is gone from its own card', () => {
+  it('/jump honours scope when the line is gone from its own card: it lands on that card, never the duplicate', () => {
     const a = newHeadingId();
     const b = newHeadingId();
     const view = makeView([card(a), card(b)]);
@@ -151,7 +151,13 @@ describe('bridge write-back: which line a token names', () => {
     view.dispatch(view.state.tr.delete(from - 1, from + UNDERTAG_TEXT.length + 1));
     const payload = parseSourceToken(token)!;
     expect(resolveSourceRange(view.state.doc, payload)).toBeNull(); // /replace: not-found
-    expect(resolveJumpInView(view, payload)).toBe(false); // /jump must agree
+    // /jump does not write, so it may be approximate: it takes the reader
+    // to card A's own tag. What it must never do is land in card B, whose
+    // line merely reads the same.
+    expect(resolveJumpInView(view, payload)).toBe(true);
+    const $head = view.state.selection.$head;
+    expect($head.parent.type.name).toBe('tag');
+    expect($head.parent.attrs['id']).toBe(a);
   });
 
   it('a doc-level undertag after a card resolves through its own /extract token', () => {

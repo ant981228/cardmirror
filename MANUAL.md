@@ -3586,7 +3586,9 @@ all**. Under the default policy, an app too old to identify itself is
 turned away and CardMirror tells you to update it. An update to a
 card arrives quietly - it changes the text in place without raising a
 window or moving your cursor - and Undo reverses it like any edit of
-your own. It can only reach a tag, analytic, undertag or cite: the
+your own. Only the words that changed are replaced, so highlighting,
+links and comments on the rest of the line stay put. It can only reach
+a pocket, hat, block, tag, analytic, undertag or cite: the
 body of a card is never rewritten from outside, the same way its
 quoted text is never what a companion app is given in the first
 place. Like Verbatim Flow, this section works regardless of the

@@ -756,8 +756,17 @@ Error responses:
 | Error | HTTP status | Meaning | Extra field |
 | --- | --- | --- | --- |
 | `doc-not-open` | 200 | The token's document is not open in any window. | `docTitle` - show "open `<docTitle>` first". |
-| `not-found` | 200 | The document is open, but the heading and the text anchor both failed to resolve. | none |
+| `not-found` | 200 | The document is open, but neither the line nor the heading it lives under could be found. | none |
 | `bad-request` | 400 | The body is not JSON, `source` is missing, or the token does not parse. | none |
+
+A jump is allowed to be approximate. When the line a token names can no
+longer be found - the user reworded an undertag or a cite - but the
+heading it lives under is still there, `/jump` lands on that heading and
+answers `ok`. Taking the reader to the card beats telling them the
+source is gone. **Only `/jump` does this**: `/replace` and
+`/insert-after` answer `not-found` for the same token, because an
+approximate answer is fine for where to look and wrong for what to
+overwrite.
 
 Example `doc-not-open` response:
 
@@ -811,13 +820,19 @@ leave the document through `/extract`, so a token naming one can only
 come from an anchor that drifted onto body text, and applying that edit
 would corrupt evidence rather than update your item.
 
-Marks carry, approximately. The replacement takes the styling of the
-run the replaced range starts on, so a highlighted or underlined tag
-does not come back as plain text. That is an approximation and not a
-promise: the new text has no correspondence to the old, so nothing is
-guaranteed about which words inside the block keep partial
-formatting, and marks anchored to that exact run rather than to the
-block - a link, a comment range - are dropped on purpose.
+Only what differs is changed. CardMirror compares `text` with the
+line's current text and replaces just the span between their shared
+start and shared end, so everything the edit did not touch keeps its
+formatting: a highlighted phrase, a link, a comment, and the
+styled/unstyled split of a cite line. Sending the line back unchanged
+is a no-op that still answers `ok` with a fresh token. Inserted text
+takes the marks that typing at that spot would - the marks of the first
+character it replaces, or those at the insertion point - except marks
+anchored to an exact run (a link, a comment range), which never extend
+onto new text. An inline non-text node in the line (an image, a
+footnote reference) is stepped over and survives unless the text on
+both sides of it changed. Send the whole line every time, as before;
+the comparison is CardMirror's job, not the caller's.
 
 The write goes in as one transaction, so the user undoes it with a
 single Cmd-Z, and a co-editing session receives it as one step.
@@ -920,9 +935,9 @@ adds. Send structure through `/insert`, which has roles for it.
 line feed is `bad-request`, not a node split, and empty or
 whitespace-only `text` is rejected, so this route can never remove or
 reshape anything. The text arrives unstyled. That is the one place it
-deliberately differs from `/replace`, which carries the styling of the
-run it overwrites: here there is no run to inherit from, and dressing
-new text in a neighbour's marks would be a guess about intent.
+deliberately differs from `/replace`, which keeps the formatting of the
+text it leaves alone: here there is no existing text to keep, and
+dressing new text in a neighbour's marks would be a guess about intent.
 
 **Card bodies are never written beside.** The anchor must be one of the
 kinds `/extract` emits: pockets, hats, blocks, tags, analytics,
@@ -943,7 +958,7 @@ Error responses:
 
 | Error | HTTP status | Meaning | Extra field |
 | --- | --- | --- | --- |
-| `doc-not-open` | 200 | Every window answered, and none of them holds the token's document. | `docTitle` - show "open `<docTitle>` first". |
+| `doc-not-open` | 200 | No window holds the token's document. Windows are asked one at a time and the first that holds it is the only one that writes. | `docTitle` - show "open `<docTitle>` first". |
 | `not-found` | 200 | The document is open, but the token no longer resolves, so there is no line to add after. | none |
 | `doc-readonly` | 200 | The document is open in a read-only view, or in read mode. | none |
 | `body-text` | 200 | The token resolves to a card body or a loose paragraph; see above. | `docTitle` |

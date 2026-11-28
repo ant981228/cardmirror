@@ -667,9 +667,13 @@ describe('fast-paste-bridge', () => {
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
       await new Promise((r) => setTimeout(r, 20));
-      for (const s of replaceSent()) {
-        fireReplaceAck({ requestId: s.payload.requestId, ok: false, error: 'not-mine' });
-      }
+      // Windows are asked one at a time: the second is only sent the
+      // request once the first has answered not-mine.
+      expect(replaceSent()).toHaveLength(1);
+      fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(replaceSent()).toHaveLength(2);
+      fireReplaceAck({ requestId: replaceSent()[1]!.payload.requestId, ok: false, error: 'not-mine' });
       const r = await replaced;
       expect(r.status).toBe(200);
       expect(r.json).toEqual({ ok: false, error: 'doc-not-open', docTitle: 'AT Cap K.docx' });
@@ -694,25 +698,38 @@ describe('fast-paste-bridge', () => {
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
       await new Promise((r) => setTimeout(r, 20));
-      const sent = replaceSent();
-      fireReplaceAck({ requestId: sent[0]!.payload.requestId, ok: false, error: 'not-mine' });
-      fireReplaceAck({ requestId: sent[1]!.payload.requestId, ok: false, error: 'doc-readonly' });
+      fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
+      await new Promise((r) => setTimeout(r, 20));
+      fireReplaceAck({ requestId: replaceSent()[1]!.payload.requestId, ok: false, error: 'doc-readonly' });
       expect((await replaced).json).toEqual({ ok: false, error: 'doc-readonly' });
     });
 
-    it('body-text beats another window not-found', async () => {
-      // A window that holds the doc and refuses the target has answered
-      // about that target; another window's not-found is the absence of
-      // an answer, and a caller told "not-found" would re-anchor and try
-      // again against card body text forever.
+    it('the first window that holds the doc answers for all: no second window is asked to write', async () => {
+      // If one document is ever open in two windows that mirror each
+      // other, asking both would apply the rewrite twice. Windows are
+      // asked in turn and the round stops at the first holder, whatever
+      // it answers.
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
       await new Promise((r) => setTimeout(r, 20));
-      const sent = replaceSent();
-      fireReplaceAck({ requestId: sent[0]!.payload.requestId, ok: false, error: 'not-found' });
-      fireReplaceAck({ requestId: sent[1]!.payload.requestId, ok: false, error: 'body-text' });
+      expect(replaceSent()).toHaveLength(1);
+      fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: true, source: token + 'x' });
+      expect((await replaced).json).toEqual({ ok: true, source: token + 'x' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(replaceSent()).toHaveLength(1);
+    });
+
+    it('a holder that refuses also ends the round', async () => {
+      // body-text / not-found / doc-readonly are answers ABOUT the doc
+      // from a window that holds it; no other window is consulted.
+      setMockAllWindows([makeMockWindow(), makeMockWindow()]);
+      const ep = bridge.getRunningEndpoint()!;
+      const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
+      await new Promise((r) => setTimeout(r, 20));
+      fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'body-text' });
       expect((await replaced).json).toEqual({ ok: false, error: 'body-text' });
+      expect(replaceSent()).toHaveLength(1);
     });
 
     it('an ok ack with no fresh token is internal, never a bare success', async () => {
@@ -860,9 +877,11 @@ describe('fast-paste-bridge', () => {
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
       await new Promise((r) => setTimeout(r, 20));
-      for (const s of insertAfterSent()) {
-        fireInsertAfterAck({ requestId: s.payload.requestId, ok: false, error: 'not-mine' });
-      }
+      expect(insertAfterSent()).toHaveLength(1);
+      fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(insertAfterSent()).toHaveLength(2);
+      fireInsertAfterAck({ requestId: insertAfterSent()[1]!.payload.requestId, ok: false, error: 'not-mine' });
       const r = await added;
       expect(r.status).toBe(200);
       expect(r.json).toEqual({ ok: false, error: 'doc-not-open', docTitle: 'AT Cap K.docx' });
@@ -892,18 +911,32 @@ describe('fast-paste-bridge', () => {
       expect(r.json).toEqual({ ok: false, error: 'internal' });
     });
 
-    it("an internal ack outranks another window's not-found", async () => {
-      // internal means the line may have landed unnamed; not-found means
-      // nothing happened and invites a retry. Reporting the retryable
-      // one would put a second copy of the line in the document.
+    it('the line is added by exactly one window: a holder ends the round', async () => {
+      // Two windows mirroring one document must not each add the line.
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
       await new Promise((r) => setTimeout(r, 20));
-      const sent = insertAfterSent();
-      fireInsertAfterAck({ requestId: sent[0]!.payload.requestId, ok: false, error: 'not-found' });
-      fireInsertAfterAck({ requestId: sent[1]!.payload.requestId, ok: false, error: 'internal' });
+      expect(insertAfterSent()).toHaveLength(1);
+      fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: true, source: token + 'x' });
+      expect((await added).json).toEqual({ ok: true, source: token + 'x' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(insertAfterSent()).toHaveLength(1);
+    });
+
+    it('an internal ack after a not-mine is internal, and ends the round', async () => {
+      // internal means the line may have landed unnamed; reporting a
+      // retryable code instead would put a second copy in the document,
+      // and so would asking another window.
+      setMockAllWindows([makeMockWindow(), makeMockWindow(), makeMockWindow()]);
+      const ep = bridge.getRunningEndpoint()!;
+      const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
+      await new Promise((r) => setTimeout(r, 20));
+      fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
+      await new Promise((r) => setTimeout(r, 20));
+      fireInsertAfterAck({ requestId: insertAfterSent()[1]!.payload.requestId, ok: false, error: 'internal' });
       expect((await added).json).toEqual({ ok: false, error: 'internal' });
+      expect(insertAfterSent()).toHaveLength(2);
     });
 
     it('answers internal, not doc-not-open, when no window ever acks', async () => {

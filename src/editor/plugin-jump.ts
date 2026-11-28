@@ -5,7 +5,7 @@
  */
 import type { EditorView } from 'prosemirror-view';
 import { TextSelection } from 'prosemirror-state';
-import { resolveSourceRange } from './plugin-source-range.js';
+import { resolveSourceFallbackHeading, resolveSourceRange } from './plugin-source-range.js';
 import { parseSourceToken, type SourcePayload } from './plugin-source-token.js';
 import { scrollToHeadingId } from './precise-scroll.js';
 import type { JumpResult } from './plugin-api.js';
@@ -14,7 +14,15 @@ export function resolveJumpInView(view: EditorView, payload: SourcePayload): boo
   // The same resolution /replace and /insert-after use, so a jump always
   // lands on the line those routes would write.
   const range = resolveSourceRange(view.state.doc, payload);
-  if (!range) return false;
+  if (!range) {
+    // The line itself can't be found (reworded since the token was
+    // minted). Land on its card rather than fail: see
+    // `resolveSourceFallbackHeading`.
+    const near = resolveSourceFallbackHeading(view.state.doc, payload);
+    if (!near) return false;
+    select(view, near.pos, near.id);
+    return true;
+  }
   const id = view.state.doc.resolve(range.from).parent.attrs['id'];
   select(view, range.from, payload.headingId && id === payload.headingId ? id : undefined);
   return true;

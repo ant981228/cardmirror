@@ -305,6 +305,55 @@ version history, the status segments — goes through `countRange`.
 partial piece as a word.
 
 **Tests.** Seven added by the PR in `tests/editor/word-count.test.ts`.
+### Bridge write-back (PR #120): what changed on merge
+
+The five entries below are Shreeram's (@shreerammodi), as submitted. Four
+things were changed when the PR was merged; where an entry below disagrees
+with this section, this section is current.
+
+**`/replace` changes only what differs.** As submitted it swapped the whole
+line for one text node carrying the first run's marks. On a cite line that
+turned the entire line into cite text ("**Smith 24** — Professor…" with
+"p. 5" changed to "p. 6" came back wholly cite-styled, which also changes
+what counts as read-aloud text); on a tag it dropped a highlighted phrase,
+a link or a comment the edit never touched. `buildExternalReplaceTransaction`
+now maps the line's text to document positions, finds the shared start and
+shared end with the new text (never overlapping, never splitting a
+surrogate pair), and replaces only the span between. Inserted text takes
+the marks typing there would, minus non-inclusive ones. Identical text is
+an empty transaction that still answers `ok` and re-mints. Inline non-text
+nodes are stepped over. The re-mint anchors over the line as it landed
+(read back, not `from + text.length`) and names a heading by the id the
+landed node actually carries, so a heading found by text resolves by id
+next time. Tests: `tests/editor/external-replace-minimal.test.ts`.
+
+**`/jump` falls back to the card.** The shared resolver made a jump to a
+reworded undertag or cite answer `not-found`; before the PR it landed on
+the card's tag (for the wrong reason, but usefully). `resolveJumpInView`
+now tries `resolveSourceFallbackHeading` - the token's `scopeId`, or a
+legacy token's `headingId` - when the line itself can't be found. Jump
+only: the write routes still answer `not-found`, and a test pins that a
+write is never redirected to the tag.
+
+**Writes go to one window.** `/replace` and `/insert-after` asked every
+window at once, like `/jump`. That is harmless today, because one document
+is open in one window, and wrong the day two windows can mirror the same
+document: both would apply the write. `askWindowsInTurn` asks windows one
+at a time and stops at the first that holds the document, whatever it
+answers. `/jump` still asks all at once. The multi-window bridge tests
+were rewritten for this.
+
+**The consent prompt says what it now covers.** "…wants to insert content
+into your documents and update lines it has taken from them", and Always
+Allow reads "insert content, update or add to lines it took, and jump to
+sources". Existing Always Allow grants carry over without a new prompt -
+a deliberate choice, not an oversight.
+
+**User-facing changelog.** The PR's four `CHANGELOG.md` entries were
+replaced by one Added and one Fixed entry. Its "Fixed: an edit no longer
+overwrites the card's tag" described a write that never shipped; the
+shipped symptom was the jump landing on the tag.
+
 ### Added: `POST /replace` - edit push-back from a flowing app
 
 The bridge could hand an item out and steer the user back to it
