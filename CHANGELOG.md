@@ -71,6 +71,11 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **Undo no longer removes the wrong text in a document with a live
+  view.** After you undid an edit to a live view's source, the next
+  Undo could delete a different character further down the document, or
+  stop working. The same could happen with Redo. Undo and Redo now land
+  on the right text.
 - **The "unread" red is written only into Send Docs, Read Docs and Marked
   Docs saved as Word files.** With "Turn text after a mark red" on, a
   Save As to Word wrote the red into the file as real red text, while

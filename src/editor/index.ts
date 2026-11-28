@@ -11,7 +11,8 @@ import { EditorState, Plugin, Selection, TextSelection, type Command } from 'pro
 import { serializeRangesForClipboard, serializeNodesForClipboard } from './clipboard-slice.js';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { history, redo, undo, redoDepth } from 'prosemirror-history';
+import { redo, undo, redoDepth } from 'prosemirror-history';
+import { editorHistory } from './history-plugin.js';
 import { repeatLastActionPlugin, repeatLastAction, noteCommandRun, type RepeatKey } from './repeat-last-action.js';
 import { applyNumberingExport, exportFreezesNumbering, type NumberingExportMode } from './numbering-bake.js';
 import { collectCardsWithMatchingCite } from './copy-matching-cite.js';
@@ -5761,7 +5762,7 @@ export function buildEditorPlugins(targetUid?: string | null): Plugin[] {
     // (the CRDT undo manager reverts only this peer's edits, which
     // prosemirror-history cannot guarantee once remote transactions
     // interleave); outside a session, the plain history stack as always.
-    ...(collabPluginSourceFor(targetUid)?.ownsUndo() ? [] : [history()]),
+    ...(collabPluginSourceFor(targetUid)?.ownsUndo() ? [] : [editorHistory()]),
     // Tag/analytic boundary editing rules (ARCHITECTURE.md §14.3).
     // These run before baseKeymap so they get first crack at
     // Backspace / Delete / Enter when the cursor is in a tag.

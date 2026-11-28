@@ -843,6 +843,33 @@ module globals and three-pane kept on each `DocRecord`:
   `tests/app/unread-red-on-save.test.ts` (every Save As button to both
   formats, and a Save after a full Save As).
 
+### Fixed: undo acted on stale positions after a plugin appended to an undo
+
+- **Cause.** prosemirror-history files a transaction appended to an
+  undo into the redo branch but does not add its position maps to the
+  undo branch (and the reverse for redo). Any normalizer that changes
+  document size right after an undo therefore left every older undo
+  step pointing at pre-change positions. The live-view re-derive
+  (`self-transclusion-plugin.ts`) does this on every undo that touches
+  a view's source. Symptoms: the next undo deleted a neighbouring
+  character below the view, or threw `Position N out of range` inside
+  the library, after which Undo did nothing.
+- **Fix.** `src/editor/history-plugin.ts` exports `editorHistory()`,
+  which wraps `history()` and, for a doc-changing transaction whose
+  root (`appendedTransaction`) is an undo or redo, adds the
+  transaction's maps to the other branch with the library's own
+  `addMaps`. `buildEditorPlugins` uses it in place of `history()`.
+  It relies on the history state's internal shape; a guard test fails
+  if an upgrade changes that, and the wrapper falls back to plain
+  library behavior when the shape is not what it expects.
+- **Found by** the document/view prototype rig's extended sweep (5 of
+  300 seeds threw in a plain editor); reduced to "type in the source,
+  undo, undo".
+- Tests: `tests/editor/history-plugin.test.ts` (the field shape, a
+  check that the plain library still has the bug, every mix of edits /
+  undo / redo up to length 5, the internals guard),
+  `tests/app/undo-live-view.test.ts` (the real Undo command).
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)
