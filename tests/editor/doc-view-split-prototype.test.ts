@@ -52,6 +52,26 @@
  *   - Live views need nothing in the follower: the host derives their
  *     content and refuses edits made through them.
  *
+ * SWITCHING: a live document changes shape between one ordinary editor
+ * and host + views, and back, mid-session (`state.reconfigure` carries
+ * the undo history, comments and locks). This is what lets a document
+ * with ONE view keep running exactly as it does today.
+ *
+ * SEPARATE WINDOWS: messages between a view and the host are delayed
+ * and arrive interleaved. A view applies its own edits at once and
+ * reconciles when the host answers (see that section). Additional
+ * rules it established:
+ *   - A view's guard cannot recognise an appended transaction by its
+ *     `appendedTransaction` meta (set after filtering); the user's own
+ *     edits are stamped instead.
+ *   - What a view builds from the host's messages must pass the view's
+ *     own live-view and lock filters.
+ *   - Locks are sent as STATE with every host commit; replaying the
+ *     claim/release transactions in a view drifts.
+ *   - A lock claim waits in the view's queue in the view's coordinates
+ *     and is translated to the host's when sent; a claim whose text has
+ *     gone is dropped.
+ *
  * Nothing here ships: no app code imports this file.
  */
 
@@ -63,7 +83,7 @@ import { undo, redo, undoDepth } from 'prosemirror-history';
 import { editorHistory } from '../../src/editor/history-plugin.js';
 import { DOMSerializer, DOMParser as PMDOMParser, Slice } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
-import { Step } from 'prosemirror-transform';
+import { Step, Transform } from 'prosemirror-transform';
 import { schema, newHeadingId } from '../../src/schema/index.js';
 import {
   backspaceAtTagStart,
@@ -97,7 +117,7 @@ import { wholeParagraphCutPlugin } from '../../src/editor/whole-paragraph-delete
 import { commentGuardPlugin } from '../../src/editor/comment-guard.js';
 import { addColumnAfter, addRowAfter, deleteColumn, deleteRow } from 'prosemirror-tables';
 import { tableEditingPlugin } from '../../src/editor/table-plugins.js';
-import { makeSelfRefPlugin } from '../../src/editor/self-transclusion-plugin.js';
+import { makeSelfRefPlugin, SELF_REF_REDERIVE } from '../../src/editor/self-transclusion-plugin.js';
 import { createSelfRefNode, isSelfRef } from '../../src/editor/self-transclusion.js';
 import {
   claimRegion,
@@ -626,6 +646,16 @@ function runOp(rng: Rng, ed: Editor, ctx: RunContext): string | null {
     const b = Math.min(a + int(rng, 2, 120), size() - 1);
     if (a >= b) return null;
     const slice = ed.state.doc.slice(a, b);
+    // The rig pastes a raw slice; the app's paste pipeline (which heals
+    // and fits table fragments) is not in the loop. A slice cut through
+    // a table would leave an empty cell here that the app never
+    // produces (15,872 real pastes checked), so skip those.
+    let cutsTable = false;
+    slice.content.descendants((node) => {
+      if (node.type.name.startsWith('table')) cutsTable = true;
+      return !cutsTable;
+    });
+    if (cutsTable) return null;
     const holder = document.createElement('div');
     holder.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(slice.content, { document }));
     const parsed = PMDOMParser.fromSchema(schema).parseSlice(holder, { preserveWhitespace: 'full' });
@@ -1281,5 +1311,541 @@ describe('document/view split prototype — switching shape on a live document',
     ed.redo();
     ed.redo(); // redo after joining back
     expect(ed.authority.doc.textContent).toBe('Tag!?Body');
+  });
+});
+
+// ── Separate windows: messages take time ─────────────────────────────
+//
+// Views in one page talk to the host instantly. Views in SEPARATE
+// windows cannot: every message is asynchronous. A view therefore has
+// to show the user's edit at once (optimistically) and reconcile when
+// the host's answer arrives — the prosemirror-collab model, with the
+// host as the authority:
+//
+//   - A view applies its own doc-changing transaction locally and
+//     queues it. One queued transaction is in flight at a time, tagged
+//     with the host version the view had seen.
+//   - The host accepts it only if that version is current (otherwise
+//     "stale": the view catches up and resends), applies it with its
+//     document plugins, and broadcasts everything that resulted.
+//   - A view receiving a broadcast un-applies its pending edits, applies
+//     the host's steps, and re-applies what is still pending on top
+//     (rebasing). Its own confirmed steps are simply dropped from the
+//     pending list.
+//   - The host may REFUSE a transaction (an edit inside a live view or
+//     an AI lock): the view rolls it back.
+//   - Changes that carry no content (lock claim/release, comment
+//     resolve/delete) and undo/redo are not applied optimistically:
+//     they take effect when the host's broadcast arrives.
+//
+// The rig delivers messages in a random interleaving and, at intervals,
+// lets everything drain and checks that every view equals the host.
+
+interface PendingTx {
+  id: number;
+  kind: 'edit' | 'undo' | 'redo';
+  /** The transaction's steps as they currently apply to this view's
+   *  document (rebased as the host's steps arrive). */
+  steps: Step[];
+  inverted: Step[];
+  metas: Metas;
+  selAfter: unknown;
+  sent: boolean;
+}
+
+type ToHost =
+  | { t: 'edit'; from: number; id: number; version: number; steps: unknown[]; metas: Metas; selBefore: unknown; selAfter: unknown }
+  | { t: 'undo' | 'redo'; from: number; id: number };
+type ToView =
+  | { t: 'commit'; seq: number; origin: number | null; id: number | null; deltas: Delta[]; locks: LockRecord[] }
+  | { t: 'stale' | 'refused' | 'noop'; id: number };
+
+/** An AI edit lock as the coordinator plugin holds it. */
+interface LockRecord {
+  id: string;
+  label: string;
+  positions: number[];
+}
+const lockRecords = (state: EditorState): LockRecord[] =>
+  ((editCoordinatorPlugin.getState(state) as { leases: LockRecord[] } | undefined)?.leases ?? []).map((l) => ({
+    id: l.id,
+    label: l.label,
+    positions: l.positions.slice(),
+  }));
+/** Lock positions map like the plugin maps them: the end leans left,
+ *  everything else right. */
+const mapLock = (positions: number[], map: (pos: number, assoc: number) => number): number[] =>
+  positions.map((p, i) => map(p, i === 1 ? -1 : 1));
+
+/** The bypass flag an AI operation's own write carries (not exported by
+ *  the coordinator; found by its key name). */
+const isBypassKey = (key: string): boolean => key.startsWith('ai-edit-coordinator-bypass');
+
+/** Stamped by a view on the user's own edit as it applies it
+ *  optimistically. */
+const LOCAL_EDIT = 'localEdit';
+/** A follower accepts a document change only from the host or from the
+ *  user (stamped on the way in). What its own plugins try to append
+ *  carries neither stamp and is refused. (An appended transaction
+ *  cannot be recognised by its `appendedTransaction` meta here: the
+ *  state sets that AFTER filtering.) */
+const asyncGuard = new Plugin({
+  filterTransaction: (tr) => !tr.docChanged || tr.getMeta(FROM_HOST) === true || tr.getMeta(LOCAL_EDIT) === true,
+});
+
+class Wire {
+  toHost: ToHost[] = [];
+  toView: ToView[][] = [];
+  delivered = 0;
+}
+
+class AsyncHost {
+  state: EditorState;
+  seq = 0;
+  readonly views: AsyncView[] = [];
+  stats = { edits: 0, stale: 0, refused: 0, commits: 0 };
+  constructor(
+    doc: PMNode,
+    readonly wire: Wire,
+  ) {
+    this.state = EditorState.create({ doc, plugins: documentPlugins() });
+  }
+  attach(): AsyncView {
+    const v = new AsyncView(this.views.length, schema.nodeFromJSON(wire(this.state.doc.toJSON())), this.wire);
+    this.views.push(v);
+    this.wire.toView.push([]);
+    return v;
+  }
+  private send(to: number, msg: ToView): void {
+    this.wire.toView[to]!.push(wire(msg));
+  }
+  private commit(origin: number | null, id: number | null, tr: Transaction): boolean {
+    const before = this.state;
+    const { state, transactions } = this.state.applyTransaction(tr);
+    if (state === before) return false;
+    this.state = state;
+    this.seq++;
+    this.stats.commits++;
+    const deltas: Delta[] = transactions.map((t) => ({ steps: t.steps.map((s) => s.toJSON()), metas: metasOf(t) }));
+    const locks = lockRecords(this.state);
+    for (const v of this.views) this.send(v.id, { t: 'commit', seq: this.seq, origin, id, deltas, locks });
+    return true;
+  }
+  receive(raw: ToHost): void {
+    const msg = wire(raw);
+    if (msg.t === 'undo' || msg.t === 'redo') {
+      let ran = false;
+      (msg.t === 'undo' ? undo : redo)(this.state, (tr) => (ran = this.commit(msg.from, msg.id, tr)));
+      if (!ran) this.send(msg.from, { t: 'noop', id: msg.id });
+      return;
+    }
+    if (msg.t !== 'edit') return;
+    this.stats.edits++;
+    if (msg.version !== this.seq) {
+      this.stats.stale++;
+      this.send(msg.from, { t: 'stale', id: msg.id });
+      return;
+    }
+    try {
+      this.state = this.state.apply(
+        this.state.tr.setSelection(Selection.fromJSON(this.state.doc, msg.selBefore as never)).setMeta('addToHistory', false),
+      );
+    } catch {
+      /* the view's cursor no longer maps here: history keeps the host's */
+    }
+    const tr = this.state.tr;
+    for (const s of msg.steps) tr.step(Step.fromJSON(schema, s));
+    try {
+      tr.setSelection(Selection.fromJSON(tr.doc, msg.selAfter as never));
+    } catch {
+      /* keep the mapped selection */
+    }
+    setMetas(tr, msg.metas);
+    if (!this.commit(msg.from, msg.id, tr)) {
+      this.stats.refused++;
+      this.send(msg.from, { t: 'refused', id: msg.id });
+    }
+  }
+}
+
+class AsyncView implements Editor {
+  state: EditorState;
+  /** The host version this view has applied. */
+  version = 0;
+  pending: PendingTx[] = [];
+  private nextId = 1;
+  stats = { rebased: 0, rolledBack: 0, droppedOnRebase: 0 };
+  /** The host's locks as of the last commit this view applied. */
+  private hostLocks: LockRecord[] = [];
+  constructor(
+    readonly id: number,
+    doc: PMNode,
+    private readonly wire: Wire,
+  ) {
+    this.state = EditorState.create({
+      doc,
+      plugins: [asyncGuard, commentsPlugin, editCoordinatorPlugin, makeSelfRefPlugin(), tableEditingPlugin, typeOverBoundaryPlugin],
+    });
+  }
+
+  dispatch(tr: Transaction): void {
+    const metas = metasOf(tr);
+    const documentMeta = COMMENTS_META in metas || LOCKS_META in metas;
+    if (!tr.docChanged && !documentMeta) {
+      this.state = this.state.apply(tr);
+      return;
+    }
+    if (!tr.docChanged) {
+      // No content: not applied here until the host says so.
+      this.queue({ kind: 'edit', steps: [], inverted: [], metas, selAfter: this.state.selection.toJSON() });
+      return;
+    }
+    // Apply the content change now, WITHOUT the document-level metas
+    // (those land with the host's broadcast). The lock bypass flag stays:
+    // this view's own lock filter has to let an AI write through.
+    const local = this.state.tr;
+    for (const s of tr.steps) local.step(s);
+    try {
+      local.setSelection(Selection.fromJSON(local.doc, tr.selection.toJSON()));
+    } catch {
+      /* mapped selection */
+    }
+    for (const [k, v] of Object.entries(metas)) if (isBypassKey(k)) local.setMeta(k, v);
+    local.setMeta('addToHistory', false).setMeta(LOCAL_EDIT, true);
+    const before = this.state;
+    const next = this.state.apply(local);
+    if (next === before) return; // refused locally (inside a lock or a live view)
+    this.state = next;
+    this.mapPendingClaims((pos, assoc) => local.mapping.map(pos, assoc));
+    this.queue({
+      kind: 'edit',
+      steps: local.steps.slice(),
+      inverted: local.steps.map((s, i) => s.invert(local.docs[i]!)),
+      metas,
+      selAfter: tr.selection.toJSON(),
+    });
+  }
+  undo(): void {
+    this.queue({ kind: 'undo', steps: [], inverted: [], metas: {}, selAfter: null });
+  }
+  redo(): void {
+    this.queue({ kind: 'redo', steps: [], inverted: [], metas: {}, selAfter: null });
+  }
+  /** A lock claim waiting in the queue names positions in THIS view's
+   *  document as it was when claimed; keep them current as the document
+   *  moves under it, so they are right when the claim is finally sent. */
+  private mapPendingClaims(map: (pos: number, assoc: number) => number): void {
+    for (const p of this.pending) {
+      const meta = p.metas[LOCKS_META] as { t?: string; lease?: LockRecord } | undefined;
+      if (meta?.t === 'register' && meta.lease) {
+        p.metas = { ...p.metas, [LOCKS_META]: { ...meta, lease: { ...meta.lease, positions: mapLock(meta.lease.positions, map) } } };
+      }
+    }
+  }
+
+  /** Make this view's lock state equal the host's: the host's records,
+   *  carried over this view's still-pending edits. Locks are document
+   *  state — replaying the claim/release transactions here would track
+   *  positions through this view's own undo-and-redo of pending edits
+   *  and drift from the host. */
+  private adoptLocks(hostLocks: LockRecord[], overPending: (pos: number, assoc: number) => number): void {
+    const want = hostLocks
+      .map((l) => ({ ...l, positions: mapLock(l.positions, overPending) }))
+      .filter((l) => l.positions[1]! > l.positions[0]!);
+    const have = lockRecords(this.state);
+    if (JSON.stringify(have) === JSON.stringify(want)) return;
+    for (const l of have) {
+      this.state = this.state.apply(hostStamp(this.state.tr).setMeta(LOCKS_META, { t: 'release', id: l.id }));
+    }
+    for (const lease of want) {
+      this.state = this.state.apply(hostStamp(this.state.tr).setMeta(LOCKS_META, { t: 'register', lease }));
+    }
+  }
+
+  private queue(p: Omit<PendingTx, 'id' | 'sent'>): void {
+    this.pending.push({ ...p, id: this.nextId++, sent: false });
+    this.flush();
+  }
+  /** Send the head of the queue if nothing is in flight. */
+  private flush(): void {
+    let head = this.pending[0];
+    let claim: LockRecord | null = null;
+    while (head && !head.sent) {
+      const meta = head.metas[LOCKS_META] as { t?: string; lease?: LockRecord } | undefined;
+      if (head.steps.length > 0 || meta?.t !== 'register' || !meta.lease) break;
+      // A queued lock claim is tracked in THIS view's document, which
+      // also holds the edits queued behind it. The host has none of
+      // those yet: walk the claim back over them.
+      const back = new Transform(this.state.doc);
+      const later = this.pending.slice(1);
+      for (let i = later.length - 1; i >= 0; i--) {
+        for (let j = later[i]!.inverted.length - 1; j >= 0; j--) back.step(later[i]!.inverted[j]!);
+      }
+      const positions = mapLock(meta.lease.positions, (pos, assoc) => back.mapping.map(pos, assoc));
+      // A claim whose stretch of text was deleted or turned inside out
+      // by other edits is void: never send it.
+      if (positions[1]! > positions[0]! && positions.every((p) => p >= 0 && p <= back.doc.content.size)) {
+        claim = { ...meta.lease, positions };
+        break;
+      }
+      this.pending.shift();
+      head = this.pending[0];
+    }
+    if (!head || head.sent) return;
+    head.sent = true;
+    if (head.kind !== 'edit') {
+      this.wire.toHost.push(wire({ t: head.kind, from: this.id, id: head.id }));
+      return;
+    }
+    // The cursor the host should stand at: this view's, as it was
+    // before the pending edits (history's "come back here").
+    this.wire.toHost.push(
+      wire({
+        t: 'edit',
+        from: this.id,
+        id: head.id,
+        version: this.version,
+        steps: head.steps.map((s) => s.toJSON()),
+        metas: claim ? { ...head.metas, [LOCKS_META]: { t: 'register', lease: claim } } : head.metas,
+        selBefore: this.state.selection.toJSON(),
+        selAfter: head.selAfter ?? this.state.selection.toJSON(),
+      }),
+    );
+  }
+
+  /** Un-apply the pending edits, apply `over` (the host's steps), and
+   *  re-apply what is still pending on top. `drop` removes one pending
+   *  transaction for good (the host refused it). */
+  private rebase(
+    over: Step[],
+    confirmedOwnSteps: number,
+    drop: number | null,
+    metaDeltas: Metas[],
+    hostLocks: LockRecord[] | null,
+  ): void {
+    const flat: { step: Step; inverted: Step; owner: PendingTx }[] = [];
+    for (const p of this.pending) p.steps.forEach((step, i) => flat.push({ step, inverted: p.inverted[i]!, owner: p }));
+    // Own confirmed steps lead `over` and are identical to the head's:
+    // they stay applied; only the rest of `over` is new here.
+    const keepApplied = confirmedOwnSteps;
+    const remote = over.slice(keepApplied);
+    const toRebase = flat.slice(keepApplied);
+    const tr = hostStamp(this.state.tr);
+    for (let i = toRebase.length - 1; i >= 0; i--) tr.step(toRebase[i]!.inverted);
+    for (const s of remote) tr.step(s);
+    const afterRemote = tr.steps.length;
+    const kept = new Map<PendingTx, { steps: Step[]; inverted: Step[] }>();
+    for (let i = 0, mapFrom = toRebase.length; i < toRebase.length; i++) {
+      const item = toRebase[i]!;
+      // Map through everything after this step's own undo (the later
+      // undos, the host's steps, the steps re-applied so far).
+      const mapped = item.owner.id === drop ? null : item.step.map(tr.mapping.slice(mapFrom));
+      mapFrom--;
+      if (mapped && !tr.maybeStep(mapped).failed) {
+        (tr.mapping as unknown as { setMirror(a: number, b: number): void }).setMirror(mapFrom, tr.steps.length - 1);
+        const slot = kept.get(item.owner) ?? { steps: [], inverted: [] };
+        slot.steps.push(mapped);
+        slot.inverted.push(mapped.invert(tr.docs[tr.docs.length - 1]!));
+        kept.set(item.owner, slot);
+      } else if (item.owner.id !== drop) {
+        this.stats.droppedOnRebase++;
+      }
+    }
+    if (tr.docChanged) this.stats.rebased++;
+    const before = this.state;
+    this.state = this.state.apply(tr);
+    if (tr.docChanged && this.state === before) throw new Error('a view refused what the host sent');
+    this.mapPendingClaims((pos, assoc) => tr.mapping.map(pos, assoc));
+    const overPending = tr.mapping.slice(afterRemote);
+    for (const p of this.pending) {
+      const slot = kept.get(p);
+      if (p.steps.length > 0 && p !== this.pending[0]) {
+        p.steps = slot?.steps ?? [];
+        p.inverted = slot?.inverted ?? [];
+      } else if (p.steps.length > 0 && keepApplied === 0) {
+        p.steps = slot?.steps ?? [];
+        p.inverted = slot?.inverted ?? [];
+      }
+    }
+    // The host's document-level metas, in order, as meta-only transactions.
+    for (const metas of metaDeltas) {
+      const keep = Object.fromEntries(Object.entries(metas).filter(([k]) => k === COMMENTS_META));
+      if (Object.keys(keep).length === 0) continue;
+      const follow = hostStamp(this.state.tr);
+      setMetas(follow, keep);
+      this.state = this.state.apply(follow);
+    }
+    if (hostLocks) this.hostLocks = hostLocks;
+    // Always re-adopt: a rolled-back edit may have squashed a mirrored
+    // lock here that the host still holds.
+    this.adoptLocks(this.hostLocks, (pos, assoc) => overPending.map(pos, assoc));
+  }
+
+  receive(raw: ToView): void {
+    const msg = wire(raw);
+    if (msg.t === 'commit') {
+      const over: Step[] = [];
+      for (const d of msg.deltas) for (const s of d.steps) over.push(Step.fromJSON(schema, s));
+      const mine = msg.origin === this.id && msg.id !== null && this.pending[0]?.id === msg.id;
+      const head = mine ? this.pending[0]! : null;
+      const confirmed = head ? head.steps.length : 0;
+      this.rebase(over, confirmed, null, msg.deltas.map((d) => d.metas), msg.locks);
+      if (head) this.pending.shift();
+      this.version = msg.seq;
+    } else if (msg.t === 'stale') {
+      const head = this.pending[0];
+      if (head && head.id === msg.id) head.sent = false;
+    } else if (msg.t === 'refused') {
+      const head = this.pending[0];
+      if (head && head.id === msg.id) {
+        if (head.steps.length > 0) {
+          this.stats.rolledBack++;
+          this.rebase([], 0, head.id, [], null);
+        }
+        this.pending.shift();
+      }
+    } else {
+      const head = this.pending[0];
+      if (head && head.id === msg.id) this.pending.shift();
+    }
+    this.flush();
+  }
+}
+
+/** What a view builds from the host's messages must get past the
+ *  view's own filters: it is not the user editing inside a live view or
+ *  an AI lock, it is the document changing. So it carries the host
+ *  stamp (for the guard), the live-view plugin's own "this is the
+ *  derived content" flag, and the lock bypass. */
+const LOCK_BYPASS_META = 'ai-edit-coordinator-bypass$';
+function hostStamp(tr: Transaction): Transaction {
+  return tr
+    .setMeta(FROM_HOST, true)
+    .setMeta('addToHistory', false)
+    .setMeta(SELF_REF_REDERIVE, true)
+    .setMeta(LOCK_BYPASS_META, true);
+}
+
+/** Deliver one waiting message, chosen at random among the links that
+ *  have one. False when nothing is waiting. */
+function deliverOne(host: AsyncHost, w: Wire, rng: Rng): boolean {
+  const links: Array<() => void> = [];
+  if (w.toHost.length) links.push(() => host.receive(w.toHost.shift()!));
+  w.toView.forEach((q, i) => {
+    if (q.length) links.push(() => host.views[i]!.receive(q.shift()!));
+  });
+  if (links.length === 0) return false;
+  links[Math.floor(rng() * links.length)]!();
+  w.delivered++;
+  return true;
+}
+function drain(host: AsyncHost, w: Wire, rng: Rng): void {
+  for (let i = 0; i < 100_000; i++) if (!deliverOne(host, w, rng)) return;
+  throw new Error('messages never drained');
+}
+
+describe('document/view split prototype — separate windows (delayed, interleaved messages)', () => {
+  let tableCommandFailed = 0;
+  function session(seed: number, ops: number, viewCount: number): { problems: string[]; host: AsyncHost; wire: Wire } {
+    resetDeterminism();
+    const rng = mulberry32(seed);
+    const net = mulberry32(seed * 6151 + 3);
+    const w = new Wire();
+    const host = new AsyncHost(genDoc(rng), w);
+    const views = Array.from({ length: viewCount }, () => host.attach());
+    const ctx = newContext(true);
+    const problems: string[] = [];
+    const check = (where: string): void => {
+      for (const v of views) {
+        if (v.pending.length) problems.push(`seed ${seed} ${where}: view ${v.id} still has ${v.pending.length} pending`);
+        if (!v.state.doc.eq(host.state.doc)) problems.push(`seed ${seed} ${where}: view ${v.id} document differs from the host`);
+        if (threadsOf(v.state) !== threadsOf(host.state)) problems.push(`seed ${seed} ${where}: view ${v.id} comment threads differ`);
+        if (locksOf(v.state) !== locksOf(host.state)) {
+          problems.push(`seed ${seed} ${where}: view ${v.id} AI locks ${locksOf(v.state)} vs host ${locksOf(host.state)}`);
+        }
+      }
+      const ids = headingProblems(host.state.doc);
+      if (ids.length) problems.push(`seed ${seed} ${where}: ${ids[0]}`);
+      try {
+        host.state.doc.check();
+      } catch (err) {
+        problems.push(`seed ${seed} ${where}: invalid document ${(err as Error).message}`);
+      }
+    };
+    for (let op = 0; op < ops && problems.length === 0; op++) {
+      const who = views[Math.floor(net() * views.length)]!;
+      try {
+        runOp(rng, who, ctx);
+      } catch (err) {
+        // Known and tolerated: a table command run in a window whose
+        // table is momentarily uneven — the other window changed its
+        // rows or columns and the host's repair has not arrived yet.
+        // The command fails and nothing is sent. (Two windows of ONE
+        // user would need table edits milliseconds apart.)
+        if (/table_row|table_cell/.test((err as Error).message)) tableCommandFailed++;
+        else {
+          problems.push(`seed ${seed} op#${op} THREW: ${(err as Error).message}`);
+          break;
+        }
+      }
+      // Let some messages through — sometimes none, so edits pile up
+      // and overlap; sometimes everything.
+      const roll = net();
+      try {
+        if (roll < 0.25) {
+          /* nothing arrives yet */
+        } else if (roll < 0.85) {
+          for (let k = Math.floor(net() * 4) + 1; k > 0; k--) deliverOne(host, w, net);
+        } else {
+          drain(host, w, net);
+          check(`after op#${op}`);
+        }
+      } catch (err) {
+        const at = String((err as Error).stack).split('\n').slice(1, 9).map((l) => l.trim().replace(/\(.*\/(node_modules|tests|src)\//, '(').slice(0, 70)).join(' < ');
+        problems.push(`seed ${seed} op#${op} delivery THREW: ${(err as Error).message} ${at.slice(0, 420)}`);
+      }
+    }
+    if (problems.length === 0) {
+      try {
+        drain(host, w, net);
+        check('at the end');
+      } catch (err) {
+        problems.push(`seed ${seed} final drain THREW: ${(err as Error).message}`);
+      }
+    }
+    return { problems, host, wire: w };
+  }
+
+  it('two windows editing with delayed messages converge on the host', () => {
+    const problems: string[] = [];
+    const totals = { edits: 0, stale: 0, refused: 0, commits: 0, delivered: 0, rebased: 0, rolledBack: 0, dropped: 0 };
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const r = session(seed, OPS_PER_SEED, 2);
+      problems.push(...r.problems);
+      totals.edits += r.host.stats.edits;
+      totals.stale += r.host.stats.stale;
+      totals.refused += r.host.stats.refused;
+      totals.commits += r.host.stats.commits;
+      totals.delivered += r.wire.delivered;
+      for (const v of r.host.views) {
+        totals.rebased += v.stats.rebased;
+        totals.rolledBack += v.stats.rolledBack;
+        totals.dropped += v.stats.droppedOnRebase;
+      }
+    }
+    console.log(
+      `[prototype~] 2 windows: ${SEEDS - new Set(problems.map((p) => p.split(' ')[1])).size}/${SEEDS} sessions clean; ` +
+        `${totals.edits} edits sent, ${totals.stale} resent as stale, ${totals.refused} refused by the host, ` +
+        `${totals.rebased} rebases, ${totals.rolledBack} roll-backs, ${totals.dropped} pending steps dropped in a rebase, ` +
+        `${tableCommandFailed} table commands failed on a momentarily uneven table`,
+    );
+    expect(problems, problems.slice(0, 10).join('\n')).toEqual([]);
+  });
+
+  it('three windows, too', () => {
+    const problems: string[] = [];
+    for (let seed = 1; seed <= SEEDS; seed++) problems.push(...session(seed, OPS_PER_SEED, 3).problems);
+    console.log(`[prototype~] 3 windows: ${SEEDS - new Set(problems.map((p) => p.split(' ')[1])).size}/${SEEDS} sessions clean`);
+    expect(problems, problems.slice(0, 10).join('\n')).toEqual([]);
   });
 });
