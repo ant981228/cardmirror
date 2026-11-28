@@ -199,6 +199,24 @@ stylesheet structure (jsdom cannot resolve `var()`): tokens offered and
 left undefined, each context's publication, the single fallback chain in
 all five line rules, and band rules that never consult an override.
 
+### Added: `dragSelectsWholeWords` setting (single-click drag word snap is optional; PR #119)
+
+A single-click drag upgrades from character to word granularity once the
+pointer leaves the word the drag started in (Word's "automatically select
+entire word"), so a drag could not end mid-word without backing up toward
+the anchor. The new toggle (Settings → General → Editor behavior, on by
+default) gates that upgrade in `extendActiveEndTo`: when off, the dynamic
+(single-click) branch dispatches exactly `anchor.point..activePos`.
+Shift+click after a single click goes through the same branch, so it is
+exact too. Fixed-granularity anchors (double-click word drag, triple-click
+paragraph drag) and Ctrl/Cmd discontinuous selection are unchanged.
+
+Contributed by Shreeram (@shreerammodi). On merge the off path was made to
+reset the anchor's granularity, unit and head run the way the inside-the-
+first-word path does, so no word-mode state can outlive the gesture, and
+two tests were added: Shift+click exactness with the setting off, and a
+double-click drag still extending by word.
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)
