@@ -15,12 +15,15 @@
  *   - the autosave debounce and its write chain (the save itself is
  *     still supplied by the shell);
  *   - the unsaved-changes flag, the edit generation, and the clean
- *     token a save commits through.
+ *     token a save commits through;
  *
- * It reads the document's identity and content through `deps`, so the
- * shell stays the owner of those until they move here too. Single-pane
- * has ONE long-lived host whose identity changes as documents are
- * opened; three-pane has one per DocRecord.
+ *   - the document's identity: session uid, filename, file handle,
+ *     format and Learn docId.
+ *
+ * It reads the document's content through `deps`, so the shell stays
+ * the owner of that until it moves here too. Single-pane has ONE
+ * long-lived host, re-pointed at each document opened; three-pane has
+ * one per DocRecord.
  */
 
 import type { EditorState } from 'prosemirror-state';
@@ -116,22 +119,31 @@ export class PendingWrite {
   }
 }
 
-/** Who a document is, as the journal needs to know it. Read fresh on
- *  every use: in single-pane the same host serves whichever document
- *  is open. */
-export interface DocIdentitySnapshot {
-  /** Session uid — the journal slot. */
+/** Who a document is. */
+export interface DocIdentity {
+  /** Session-scoped uid. Keys the crash-recovery journal entry, so a
+   *  document edited but never saved is still recoverable after a hard
+   *  kill. */
   uid: string;
+  /** Display name: the file's name once it has one. Null for a
+   *  single-pane document that was never named. */
   filename: string | null;
-  /** Electron path string, browser FileSystemFileHandle, or null. */
+  /** Where the file lives: an Electron absolute path string, the
+   *  browser's FileSystemFileHandle, or null for a never-saved
+   *  document. Save writes here silently; without one, Save falls
+   *  through to Save As. */
   handle: unknown;
+  /** On-disk format — whether Save goes through the docx exporter or
+   *  the native serializer. Null until first saved. */
   format: 'cmir' | 'docx' | null;
-  /** Stable Learn-layer id, when the doc has one. */
+  /** Stable per-document id for the Learn annotation layer (SPEC
+   *  §3.1). Read from the file on open, minted on first save; null for
+   *  a never-saved document. Persisted by every save, autosave and
+   *  journal write. */
   docId: string | null;
 }
 
 export interface DocumentHostDeps {
-  identity(): DocIdentitySnapshot;
   /** The document's current editor state; null when no editor is
    *  mounted (nothing to journal). */
   state(): EditorState | null;
@@ -142,7 +154,16 @@ export interface DocumentHostDeps {
   onAutosaveCrash(err: unknown): void;
 }
 
-export class DocumentHost {
+export class DocumentHost implements DocIdentity {
+  // Identity. Plain fields for now: the shells still run their own
+  // side effects (path claims, titles, recents) when they change one.
+  // In single-pane the one host is re-pointed at each document opened.
+  uid: string;
+  filename: string | null;
+  handle: unknown;
+  format: 'cmir' | 'docx' | null;
+  docId: string | null;
+
   /** Crash-recovery journal write, debounced. */
   readonly journal: PendingWrite;
   /** Autosave attempt, debounced. */
@@ -151,7 +172,15 @@ export class DocumentHost {
   private isDirty = false;
   private generation = 0;
 
-  constructor(private readonly deps: DocumentHostDeps) {
+  constructor(
+    identity: DocIdentity,
+    private readonly deps: DocumentHostDeps,
+  ) {
+    this.uid = identity.uid;
+    this.filename = identity.filename;
+    this.handle = identity.handle;
+    this.format = identity.format;
+    this.docId = identity.docId;
     this.journal = new PendingWrite(
       JOURNAL_DELAY_MS,
       () => this.writeJournalNow(),
@@ -162,6 +191,11 @@ export class DocumentHost {
       () => deps.runAutosave(),
       (err) => deps.onAutosaveCrash(err),
     );
+  }
+
+  /** The name to show: the filename, or "Untitled" before it has one. */
+  get displayName(): string {
+    return this.filename ?? 'Untitled';
   }
 
   /** Whether the document has unsaved changes — true on any
@@ -234,7 +268,7 @@ export class DocumentHost {
     // switch landing inside the serialize would otherwise journal doc
     // A's content under doc B's uid / filename / handle, and an
     // in-place recovery save would write A into B's file (audit 8).
-    const { uid, filename, handle, format, docId } = this.deps.identity();
+    const { uid, handle, format, docId, displayName } = this;
     try {
       const bytes = await serializeNativeAsync(state.doc, {
         threads: Array.from(getCommentsState(state).threads.values()),
@@ -243,7 +277,7 @@ export class DocumentHost {
       // The doc was swapped out while we serialized: these bytes
       // belong to a session that is over, and its journal was cleared
       // by the switch.
-      if (uid !== this.deps.identity().uid) return true;
+      if (uid !== this.uid) return true;
       // A recovered-but-not-yet-saved draft carries its ORIGINAL
       // journal savedAt forward, so the stale-overwrite guard survives
       // relaunches and mode switches even though this write stamps
@@ -251,7 +285,7 @@ export class DocumentHost {
       const recoveredFrom = recoveredDraftJournalSavedAt(uid);
       await host.writeJournal({
         uid,
-        filename: filename ?? 'Untitled',
+        filename: displayName,
         // Kept as-is: Electron path string OR the browser's
         // FileSystemFileHandle (both survive the journal round-trip).
         handle,
@@ -274,7 +308,7 @@ export class DocumentHost {
     const host = getHost();
     if (!host.journalsSupported) return;
     try {
-      await host.deleteJournal(this.deps.identity().uid);
+      await host.deleteJournal(this.uid);
     } catch (err) {
       console.warn('Journal delete failed:', err);
     }

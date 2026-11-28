@@ -757,6 +757,45 @@ what the one-parameter types are standing in for.
 - Test: `tests/editor/paste-slice-heal.test.ts` pins the notice (doc
   unchanged, one entry after two attempts).
 
+### Fixed: autosave choice forgotten; no save flash in three-pane
+
+- **Button vs command.** The ribbon autosave button's click handler
+  flipped `autosaveEnabled` directly and never called
+  `setAutosaveForPath`; only the `toggleAutosave` ribbon command did.
+  Both now call `toggleAutosaveForActive()` (`index.ts`), which also
+  requests write permission when turning on.
+- **Reopen paths.** Two single-pane mount paths adopted a file without
+  restoring its per-path choice: the spawn payload (a document arriving
+  from another window or a layout switch) and journal recovery. Both
+  now set `autosaveEnabled` from `isAutosaveOnForPath`, as ordinary
+  open does. A recovered draft still cannot autosave before its first
+  manual save (`autosaveBlockedForRecoveredDraft`).
+- **Flash.** `runAutosaveForRecord` (`multi-pane-shell.ts`) calls
+  `flashSaveSuccess()` when the saved record is the focused pane's
+  visible document (`Slot.isActive`). Background panes do not flash the
+  shared buttons.
+
+### Internal: DocumentHost (groundwork for multiple views of a document)
+
+No behavior change intended. `src/editor/document-host.ts` is now the
+single owner of document-lifecycle state that single-pane kept in
+module globals and three-pane kept on each `DocRecord`:
+
+- `PendingWrite`: debounce with a max wait and an ordered, never
+  rejecting run chain (`schedule`, `cancel`, `flush`, `settled`).
+- `DocumentHost`: identity (`uid`, `filename`, `handle`, `format`,
+  `docId`, `displayName`), the dirty flag and edit generation
+  (`noteEdit`, `resetClean`, `setDirty`, `captureCleanToken`), the
+  journal (`journal`, `writeJournalNow`, `clearJournal`) and the
+  autosave debounce (`autosave`; the write is still the shell's).
+- Single-pane has one long-lived `singleDocHost`, re-pointed at each
+  document; the `currentDoc*` globals are gone. Three-pane has
+  `DocRecord.host`; the record's identity, dirty and timer fields are
+  gone.
+- One difference: an unexpected throw from a three-pane journal write
+  fired during page hide is now logged instead of swallowed.
+- Tests: `tests/editor/document-host.test.ts`.
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)

@@ -85,6 +85,14 @@ see `DETAILED_CHANGELOG.md`.
   cases copied content has no valid place to land at the cursor, and
   the paste did nothing with no explanation. A notice now tells you
   nothing was pasted and suggests pasting on a line of its own.
+- **Autosave stays on for a file when you turn it on with the ribbon
+  button.** The button turned autosave on for the session only, so it
+  was off again after reopening the file or switching between single
+  and three-pane layouts. It is now remembered for the file, as it was
+  when turned on by command.
+- **Three-pane autosave shows that it saved.** The save and autosave
+  buttons now flash when the focused document autosaves, as they do in
+  single-pane.
 
 
 ## 1.17.2 — 2026-11-01

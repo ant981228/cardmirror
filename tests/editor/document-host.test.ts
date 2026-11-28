@@ -14,7 +14,7 @@ import {
   JOURNAL_DELAY_MS,
   PENDING_WRITE_MAX_WAIT_MS,
   PendingWrite,
-  type DocIdentitySnapshot,
+  type DocIdentity,
 } from '../../src/editor/document-host.js';
 import * as hostModule from '../../src/editor/host/index.js';
 import type { JournalEntry } from '../../src/editor/host/types.js';
@@ -145,22 +145,24 @@ describe('DocumentHost', () => {
     return { written, deleted };
   }
 
-  function makeHost(over: Partial<DocIdentitySnapshot> = {}, runAutosave = vi.fn(async () => {})) {
-    const identity: DocIdentitySnapshot = {
-      uid: 'doc-1',
-      filename: 'File.cmir',
-      handle: '/tmp/File.cmir',
-      format: 'cmir',
-      docId: 'learn-id',
-      ...over,
-    };
+  function makeHost(over: Partial<DocIdentity> = {}, runAutosave = vi.fn(async () => {})) {
     const crashes: unknown[] = [];
-    const host = new DocumentHost({
-      identity: () => identity,
-      state: () => state,
-      runAutosave,
-      onAutosaveCrash: (err) => crashes.push(err),
-    });
+    const host = new DocumentHost(
+      {
+        uid: 'doc-1',
+        filename: 'File.cmir',
+        handle: '/tmp/File.cmir',
+        format: 'cmir',
+        docId: 'learn-id',
+        ...over,
+      },
+      {
+        state: () => state,
+        runAutosave,
+        onAutosaveCrash: (err) => crashes.push(err),
+      },
+    );
+    const identity = host; // identity lives on the host itself
     return { host, identity, runAutosave, crashes };
   }
 
@@ -207,6 +209,12 @@ describe('DocumentHost', () => {
     const { written } = fakePlatform({ supported: false });
     expect(await makeHost().host.writeJournalNow()).toBe(true);
     expect(written).toHaveLength(0);
+  });
+
+  it('displayName falls back to "Untitled"', () => {
+    fakePlatform();
+    expect(makeHost().host.displayName).toBe('File.cmir');
+    expect(makeHost({ filename: null }).host.displayName).toBe('Untitled');
   });
 
   it('clearJournal deletes the CURRENT identity\'s entry', async () => {
