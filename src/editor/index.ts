@@ -237,6 +237,7 @@ import { cardCutterPreviewPlugin, cardCutterFlagPlugin } from './card-cutter-pre
 import { italicCaretPlugin } from './italic-caret-plugin.js';
 import { absorbPlugin } from './absorb-plugin.js';
 import { DocumentHost } from './document-host.js';
+import { documentIo } from './document-io.js';
 import { containerIntegrityPlugin } from './container-integrity-plugin.js';
 import { citeClassifierPlugin } from './cite-classifier-plugin.js';
 import { namedStyleNormalizerPlugin } from './named-style-normalizer-plugin.js';
@@ -312,7 +313,6 @@ import {
   markRecoveredDraft,
   recoveredDraftJournalSavedAt,
   clearRecoveredDraftMark,
-  autosaveBlockedForRecoveredDraft,
 } from './journal-staleness.js';
 import {
   installDiskBadge,
@@ -6493,15 +6493,27 @@ export function releaseDocPath(handle: string): void {
  *
  *  — plus the unsaved-changes flag and the journal + autosave debounces,
  *  shared with the three-pane shell's per-record hosts. */
-const singleDocHost = new DocumentHost(
+const singleDocHost: DocumentHost = new DocumentHost(
   { uid: newSessionDocUid(), filename: null, handle: null, format: null, docId: null },
   {
-    state: () => view?.state ?? null,
-    runAutosave: () => runAutosaveAttempt(),
-    // runAutosaveAttempt handles its own write errors, but a throw from
-    // its guard lines (before its try) used to reject the chain — after
-    // which every later run silently skipped and autosave was dead for
-    // the session while its button stayed lit.
+    io: documentIo,
+    view: () => view ?? null,
+    autosaveEnabled: () => settings.get('autosaveEnabled'),
+    keepBoth: (originalHandle, bytes, uid) =>
+      keepBothForActiveFile(
+        { handle: originalHandle, filename: singleDocHost.filename, format: 'cmir' },
+        bytes,
+        uid,
+      ),
+    onAutosaved: () => {
+      flashSaveSuccess();
+      reportAutosaveSuccess();
+    },
+    onAutosaveFailure: (err) => reportAutosaveFailure(singleDocHost.displayName, err),
+    // An attempt handles its own write errors, but a throw from its
+    // guard lines used to reject the chain — after which every later
+    // run silently skipped and autosave was dead for the session while
+    // its button stayed lit. Those go here instead.
     onAutosaveCrash: (err) =>
       reportAutosaveFailure(singleDocHost.displayName, err, {
         promptConflict: () => void runSaveFlow(),
@@ -9258,63 +9270,6 @@ function captureActiveDocCleanToken(): () => boolean {
     if (token) return token;
   }
   return singleDocHost.captureCleanToken();
-}
-
-async function runAutosaveAttempt(): Promise<void> {
-  if (!settings.get('autosaveEnabled')) return;
-  const file = activeFile();
-  // Captured before any await: a keep-both copy commits to THIS doc.
-  const saveUid = activeDocIdentity().sessionUid;
-  // Autosave only saves `.cmir` files. The toDocx path is too
-  // expensive for background firing; users keep manual control
-  // over when docx files hit disk.
-  if (file.format !== 'cmir' || !file.handle) return;
-  if (!getHost().supportsInPlaceSave) return;
-  // A recovered draft may only be written by a MANUAL save until its first
-  // one lands — the stale-overwrite confirmation lives on the manual path,
-  // and an autosave here would silently do the exact overwrite it guards
-  // against.
-  if (autosaveBlockedForRecoveredDraft(activeDocIdentity().sessionUid)) return;
-  try {
-    // Capture before serializing — keystrokes during the write are not
-    // in the saved bytes and must keep the doc dirty + journaled.
-    const commitClean = captureActiveDocCleanToken();
-    const bytes = await serializeForSave(
-      'cmir',
-      {
-        includeComments: true,
-        includeAnalytics: true,
-        includeUndertags: true,
-        readMode: false,
-      },
-      // Preserve the doc's identity on autosave (a saved .cmir already
-      // has one; without this the autosave write would strip it).
-      activeSavedDocId(),
-    );
-    // Same pre-write snapshot as the manual save path (see there).
-    maybeSnapshotVersion(activeSavedDocId(), bytes, 'auto');
-    // Watchdog without the dialog — never a modal mid-typing; the
-    // 10s warning chip still converts a hung autosave into feedback.
-    try {
-      await awaitWithSaveWatchdog(getHost().saveExisting(file.handle, bytes), file.filename, {
-        escalate: false,
-      });
-      noteSavedInPlace(typeof file.handle === 'string' ? file.handle : '');
-    } catch (err) {
-      // Changed on disk under us: keep both, same as a manual save — the
-      // write is non-destructive now, and a paused autosave would leave
-      // edits unsaved for as long as the user failed to notice.
-      if (!isFileChangedOnDiskError(err) || typeof file.handle !== 'string') throw err;
-      if (!(await keepBothForActiveFile({ handle: file.handle, filename: file.filename, format: 'cmir' }, bytes, saveUid))) {
-        throw err;
-      }
-    }
-    flashSaveSuccess();
-    commitClean();
-    reportAutosaveSuccess();
-  } catch (err) {
-    reportAutosaveFailure(file.filename ?? 'Untitled', err);
-  }
 }
 
 // ─── Autosave button wiring ────────────────────────────────────────

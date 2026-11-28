@@ -27,9 +27,7 @@
  */
 
 import { EditorState, Selection, TextSelection } from 'prosemirror-state';
-import { isFileChangedOnDiskError } from './error-surface.js';
 import {
-  noteSavedInPlace,
   noteKeptCopy,
   noteReloaded,
   conflictedCopyUserName,
@@ -38,7 +36,7 @@ import { EditorView } from 'prosemirror-view';
 import { setViewDocPath } from './transclusion-doc-path.js';
 import { Node as PMNode } from 'prosemirror-model';
 import { schema, newHeadingId } from '../schema/index.js';
-import { parseNative, serializeNativeAsync, NativeDamagedError, NATIVE_FILE_EXTENSION } from '../index.js';
+import { parseNative, NativeDamagedError, NATIVE_FILE_EXTENSION } from '../index.js';
 import { openDocxOffThread } from './docx-open.js';
 import { settings } from './settings.js';
 import { MARK_UNREAD_TOGGLE } from './mark-unread-plugin.js';
@@ -46,8 +44,9 @@ import { PMD_READ_MODE_TOGGLE } from './read-mode-plugin.js';
 import { NUMBERING_REFRESH, numberingDisplaySig } from './numbering-plugin.js';
 import { getHost, getElectronHost, isSameOpenHandle, type OpenedFile } from './host/index.js';
 import { isFileOpenInAnotherWindow } from './window-coordination.js';
-import { getCommentsState, loadThreads, type Thread } from './comments-plugin.js';
+import { loadThreads, type Thread } from './comments-plugin.js';
 import { DocumentHost } from './document-host.js';
+import { documentIo } from './document-io.js';
 import { learnStore, type ShowInContextRequest } from './learn-store-host.js';
 import { resolveDescriptor, type AnchorDescriptor } from './learn-anchor.js';
 import { preciseScrollIntoView } from './precise-scroll.js';
@@ -221,69 +220,23 @@ function clearJournalForRecord(record: DocRecord): Promise<void> {
   return record.host.clearJournal();
 }
 
-/** Per-DocRecord autosave attempt. Like the single-doc
- *  `runAutosaveAttempt`, but bound to `record` instead of the
- *  module-level focused view — so edits in pane A flush to A's
- *  file even when focus has since moved to B. Same gates: opt-in
- *  per-record, .cmir + saved-once only, supportsInPlaceSave host. */
-async function runAutosaveForRecord(record: DocRecord): Promise<void> {
-  if (!record.autosaveEnabled) return;
-  if (record.host.format !== 'cmir') return;
-  // Any on-disk handle: an Electron path string OR the web edition's
-  // FileSystemFileHandle. The old string-only check made web three-pane
-  // autosave a silent no-op while the button showed it on (audit 16).
-  if (record.host.handle == null || record.host.handle === '') return;
-  const host = getHost();
-  if (!host.supportsInPlaceSave) return;
-  // A recovered draft may only be written by a MANUAL save until its first
-  // one lands — the stale-overwrite confirmation lives on the manual path,
-  // and `buildDocRecord` re-arms autosave from the per-path preference, so
-  // without this gate a stale draft opened for inspection would silently
-  // overwrite the newer file on the first keystroke.
-  if (autosaveBlockedForRecoveredDraft(record.host.uid)) return;
-  try {
-    // Capture before serializing — keystrokes during the write are not
-    // in the saved bytes and must keep the record dirty + journaled.
-    // A successful save also drops the journal, so a re-crash doesn't
-    // surface a recovery offer for a doc that's already on disk.
-    const commitClean = record.host.captureCleanToken();
-    const state = record.view.state;
-    const threads = Array.from(getCommentsState(state).threads.values());
-    const bytes = await serializeNativeAsync(state.doc, {
-      ...(threads.length ? { threads } : {}),
-      ...(record.host.docId ? { docId: record.host.docId } : {}),
-    });
-    // Same as the single-doc autosave: the pre-write version snapshot, and
-    // the watchdog without its dialog (the 10s chip still turns a hung write
-    // on a stalled sync folder into feedback instead of silence).
-    maybeSnapshotVersion(record.host.docId, bytes, 'auto');
-    try {
-      await awaitWithSaveWatchdog(host.saveExisting(record.host.handle, bytes), record.host.displayName, {
-        escalate: false,
-      });
-      if (typeof record.host.handle === 'string') noteSavedInPlace(record.host.handle);
-    } catch (err) {
-      // Changed on disk under us (or no baseline for this window): keep
-      // both — a conflicted copy beside the original, this record now
-      // editing the copy, the chip saying so. Never a pause or a dialog.
-      const electron = getElectronHost();
-      if (!isFileChangedOnDiskError(err) || !electron || typeof record.host.handle !== 'string') throw err;
-      const original = record.host.handle;
-      const copy = await electron.saveConflictedCopy(original, bytes, conflictedCopyUserName());
-      noteKeptCopy(copy.handle, original);
-      adoptFileForRecord(record, { filename: copy.name, handle: copy.handle, format: 'cmir' });
-      // No chip or toast: the pill's "Conflicted copy" state is the announcement.
-    }
-    // The same flash a single-pane autosave gives — but the ribbon
-    // buttons are shared, so only for the document they speak for. A
-    // background pane's save flashing them would read as the focused
-    // document having saved.
-    if (record.owner.isActive(record)) flashSaveSuccess();
-    commitClean();
-    reportAutosaveSuccess();
-  } catch (err) {
-    reportAutosaveFailure(record.host.displayName, err);
-  }
+/** The file changed on disk under `record`'s autosave: keep both — a
+ *  conflicted copy beside the original, this record now editing the
+ *  copy, the pill saying so. Never a pause or a dialog. False when
+ *  there is no desktop host to write the copy; a failed copy write
+ *  throws, and the autosave reports THAT error. */
+async function keepBothForRecord(
+  record: DocRecord,
+  original: string,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  const electron = getElectronHost();
+  if (!electron) return false;
+  const copy = await electron.saveConflictedCopy(original, bytes, conflictedCopyUserName());
+  noteKeptCopy(copy.handle, original);
+  adoptFileForRecord(record, { filename: copy.name, handle: copy.handle, format: 'cmir' });
+  // No chip or toast: the pill's "Conflicted copy" state is the announcement.
+  return true;
 }
 
 /** (Re-)arm the per-record autosave debounce. No-op when autosave
@@ -3817,8 +3770,19 @@ function buildDocRecord(
     host: new DocumentHost(
       { uid, filename, handle: opts.handle, format: opts.format, docId: opts.docId ?? null },
       {
-        state: () => record.view.state,
-        runAutosave: () => runAutosaveForRecord(record),
+        io: documentIo,
+        view: () => record.view,
+        autosaveEnabled: () => record.autosaveEnabled,
+        keepBoth: (original, bytes) => keepBothForRecord(record, original, bytes),
+        onAutosaved: () => {
+          // The same flash a single-pane autosave gives — but the ribbon
+          // buttons are shared, so only for the document they speak for.
+          // A background pane's save flashing them would read as the
+          // focused document having saved.
+          if (record.owner.isActive(record)) flashSaveSuccess();
+          reportAutosaveSuccess();
+        },
+        onAutosaveFailure: (err) => reportAutosaveFailure(record.host.displayName, err),
         // One guard-line throw must not kill this record's autosave for
         // the session (same as the single-doc host).
         onAutosaveCrash: (err) => reportAutosaveFailure(record.host.displayName, err),

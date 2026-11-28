@@ -128,6 +128,7 @@ describe('DocumentHost', () => {
     schema.nodes['paragraph']!.create(null, schema.text('hello')),
   ]);
   const state = EditorState.create({ doc });
+  const CHANGED = new Error('EMODIFIED');
 
   function fakePlatform(opts: { supported?: boolean; failWrite?: boolean } = {}) {
     const written: JournalEntry[] = [];
@@ -145,8 +146,37 @@ describe('DocumentHost', () => {
     return { written, deleted };
   }
 
-  function makeHost(over: Partial<DocIdentity> = {}, runAutosave = vi.fn(async () => {})) {
-    const crashes: unknown[] = [];
+  interface Rig {
+    enabled: boolean;
+    inPlace: boolean;
+    writes: Array<{ handle: unknown; bytes: Uint8Array }>;
+    snapshots: number;
+    /** Next writes fail with these errors, in order. */
+    failWith: unknown[];
+    keepBoth: Array<{ original: string; uid: string }>;
+    keepBothResult: boolean;
+    saved: number;
+    failures: unknown[];
+    crashes: unknown[];
+    gcDispatches: number;
+  }
+
+  function makeHost(over: Partial<DocIdentity> = {}, docState: EditorState = state) {
+    const rig: Rig = {
+      enabled: true,
+      inPlace: true,
+      writes: [],
+      snapshots: 0,
+      failWith: [],
+      keepBoth: [],
+      keepBothResult: true,
+      saved: 0,
+      failures: [],
+      crashes: [],
+      gcDispatches: 0,
+    };
+    let current = docState;
+    const crashes = rig.crashes;
     const host = new DocumentHost(
       {
         uid: 'doc-1',
@@ -157,13 +187,36 @@ describe('DocumentHost', () => {
         ...over,
       },
       {
-        state: () => state,
-        runAutosave,
-        onAutosaveCrash: (err) => crashes.push(err),
+        io: {
+          supportsInPlaceSave: () => rig.inPlace,
+          snapshotVersion: () => void rig.snapshots++,
+          writeInPlaceQuietly: async (handle, bytes) => {
+            if (rig.failWith.length) throw rig.failWith.shift();
+            rig.writes.push({ handle, bytes });
+          },
+          isChangedOnDisk: (err) => err === CHANGED,
+        },
+        view: () => ({
+          get state() {
+            return current;
+          },
+          dispatch: (tr) => {
+            rig.gcDispatches++;
+            current = current.apply(tr);
+          },
+        }),
+        autosaveEnabled: () => rig.enabled,
+        keepBoth: async (original, _bytes, uid) => {
+          rig.keepBoth.push({ original, uid });
+          return rig.keepBothResult;
+        },
+        onAutosaved: () => void rig.saved++,
+        onAutosaveFailure: (err) => void rig.failures.push(err),
+        onAutosaveCrash: (err) => void rig.crashes.push(err),
       },
     );
     const identity = host; // identity lives on the host itself
-    return { host, identity, runAutosave, crashes };
+    return { host, identity, rig, crashes };
   }
 
   it('writes the journal under the document identity, a debounce after the edit', async () => {
@@ -226,22 +279,109 @@ describe('DocumentHost', () => {
     expect(deleted).toEqual(['doc-1', 'doc-9']);
   });
 
-  it('autosave runs a debounce after the edit; a crash is reported and the next round still runs', async () => {
-    fakePlatform();
-    let n = 0;
-    const run = vi.fn(async () => {
-      if (++n === 1) throw new Error('guard line');
-    });
-    const { host, crashes } = makeHost({}, run);
+  it('autosave writes the document a debounce after the edit, marks it clean and drops the journal', async () => {
+    const { deleted } = fakePlatform();
+    const { host, rig } = makeHost();
+    host.noteEdit();
     host.autosave.schedule();
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS - 1);
+    expect(rig.writes).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
     await host.autosave.settled();
-    expect(crashes).toHaveLength(1);
-    host.autosave.schedule();
-    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
-    await host.autosave.settled();
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(rig.writes).toHaveLength(1);
+    expect(rig.writes[0]!.handle).toBe('/tmp/File.cmir');
+    expect(rig.writes[0]!.bytes.byteLength).toBeGreaterThan(0);
+    expect(rig.snapshots).toBe(1);
+    expect(rig.saved).toBe(1);
+    expect(host.dirty).toBe(false);
+    expect(deleted).toEqual(['doc-1']);
     expect(PENDING_WRITE_MAX_WAIT_MS).toBe(30_000);
+  });
+
+  it('autosave does nothing when off, for docx, without a file, or where in-place saves are unsupported', async () => {
+    fakePlatform();
+    const cases: Array<(r: ReturnType<typeof makeHost>) => void> = [
+      (r) => (r.rig.enabled = false),
+      (r) => (r.host.format = 'docx'),
+      (r) => (r.host.handle = null),
+      (r) => (r.host.handle = ''),
+      (r) => (r.rig.inPlace = false),
+    ];
+    for (const arrange of cases) {
+      const r = makeHost();
+      arrange(r);
+      r.host.noteEdit();
+      await r.host.autosaveNow();
+      expect(r.rig.writes).toHaveLength(0);
+      expect(r.rig.saved).toBe(0);
+      expect(r.rig.failures).toHaveLength(0);
+      expect(r.host.dirty).toBe(true);
+    }
+  });
+
+  it('a recovered draft is not autosaved until its first manual save', async () => {
+    fakePlatform();
+    const staleness = await import('../../src/editor/journal-staleness.js');
+    const { host, rig } = makeHost({ uid: 'recovered-1' });
+    staleness.markRecoveredDraft('recovered-1', '2026-01-01T00:00:00Z');
+    try {
+      await host.autosaveNow();
+      expect(rig.writes).toHaveLength(0);
+    } finally {
+      staleness.clearRecoveredDraftMark('recovered-1');
+    }
+    await host.autosaveNow();
+    expect(rig.writes).toHaveLength(1);
+  });
+
+  it('typing during the write keeps the document dirty', async () => {
+    fakePlatform();
+    const { host, rig } = makeHost();
+    host.noteEdit();
+    const saving = host.autosaveNow();
+    host.noteEdit(); // lands while serializing
+    await saving;
+    expect(rig.writes).toHaveLength(1);
+    expect(host.dirty).toBe(true);
+  });
+
+  it('a failed write is reported, and the document stays dirty', async () => {
+    fakePlatform();
+    const { host, rig } = makeHost();
+    host.noteEdit();
+    const boom = new Error('ENOENT');
+    rig.failWith.push(boom);
+    await host.autosaveNow();
+    expect(rig.failures).toEqual([boom]);
+    expect(rig.saved).toBe(0);
+    expect(host.dirty).toBe(true);
+    expect(rig.keepBoth).toHaveLength(0);
+  });
+
+  it('changed on disk: keeps both and counts as saved; if no copy can be made, reports the refusal', async () => {
+    fakePlatform();
+    const a = makeHost();
+    a.host.noteEdit();
+    a.rig.failWith.push(CHANGED);
+    await a.host.autosaveNow();
+    expect(a.rig.keepBoth).toEqual([{ original: '/tmp/File.cmir', uid: 'doc-1' }]);
+    expect(a.rig.saved).toBe(1);
+    expect(a.host.dirty).toBe(false);
+
+    const b = makeHost();
+    b.host.noteEdit();
+    b.rig.keepBothResult = false;
+    b.rig.failWith.push(CHANGED);
+    await b.host.autosaveNow();
+    expect(b.rig.failures).toEqual([CHANGED]);
+    expect(b.host.dirty).toBe(true);
+
+    // A browser file handle has no "beside it" to put a copy.
+    const c = makeHost({ handle: { kind: 'file' } });
+    c.rig.failWith.push(CHANGED);
+    await c.host.autosaveNow();
+    expect(c.rig.keepBoth).toHaveLength(0);
+    expect(c.rig.failures).toEqual([CHANGED]);
   });
 
   it('an edit marks the document dirty; a save that saw no later edit marks it clean and drops the journal', async () => {

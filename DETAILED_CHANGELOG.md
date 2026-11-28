@@ -794,6 +794,17 @@ module globals and three-pane kept on each `DocRecord`:
   gone.
 - One difference: an unexpected throw from a three-pane journal write
   fired during page hide is now logged instead of swallowed.
+- Autosave's write is `DocumentHost.autosaveNow()`; the shells supply
+  only whether it is on, how to adopt a conflicted copy, and what to
+  flash. File operations with UI side effects sit behind
+  `documentIo` (`document-io.ts`) so the host stays DOM-free. One
+  difference: three-pane autosave now drops orphaned comment threads
+  before writing, as every other save already did.
+- Whole-app tests: `tests/app/_harness.ts` boots `src/editor/index.ts`
+  against `index.html` in jsdom on a fake desktop bridge with an
+  in-memory disk; `tests/app/*.test.ts` cover save, journal, close
+  prompt, autosave, conflicted copy, Save As, a vanished file, reload
+  from disk and crash recovery in both layouts.
 - Tests: `tests/editor/document-host.test.ts`.
 
 ## 1.17.2 — 2026-11-01

@@ -12,8 +12,7 @@
  * So far it owns:
  *   - the crash-recovery journal: the debounced write, the write
  *     itself, and deleting the entry;
- *   - the autosave debounce and its write chain (the save itself is
- *     still supplied by the shell);
+ *   - autosave: the debounce, the write chain and the save itself;
  *   - the unsaved-changes flag, the edit generation, and the clean
  *     token a save commits through;
  *
@@ -26,11 +25,12 @@
  * one per DocRecord.
  */
 
-import type { EditorState } from 'prosemirror-state';
+import type { EditorState, Transaction } from 'prosemirror-state';
 import { serializeNativeAsync } from '../index.js';
-import { getCommentsState } from './comments-plugin.js';
+import { gcOrphanThreads, getCommentsState } from './comments-plugin.js';
+import type { DocumentIo } from './document-io.js';
 import { getHost } from './host/index.js';
-import { recoveredDraftJournalSavedAt } from './journal-staleness.js';
+import { autosaveBlockedForRecoveredDraft, recoveredDraftJournalSavedAt } from './journal-staleness.js';
 import { captureCleanToken } from './save-clean-token.js';
 
 /** Journal debounce: this long after the last doc-changing edit. */
@@ -144,13 +144,24 @@ export interface DocIdentity {
 }
 
 export interface DocumentHostDeps {
-  /** The document's current editor state; null when no editor is
-   *  mounted (nothing to journal). */
-  state(): EditorState | null;
-  /** The shell's autosave attempt for this document. Handles its own
-   *  write errors; a throw from its guard lines goes to
-   *  `onAutosaveCrash`. */
-  runAutosave(): Promise<void>;
+  io: DocumentIo;
+  /** The document's editor — its current state, and a dispatch for
+   *  the comment-thread tidy that precedes a save. Null when no editor
+   *  is mounted (nothing to journal or save). */
+  view(): { state: EditorState; dispatch: (tr: Transaction) => void } | null;
+  /** Whether autosave is switched on for this document right now. */
+  autosaveEnabled(): boolean;
+  /** The file changed on disk under an autosave: write `bytes` as a
+   *  conflicted copy beside `originalHandle` and switch the document
+   *  (whose session uid was `uid` when the save began) to the copy.
+   *  False when no copy could be made — the autosave then reports the
+   *  original refusal. */
+  keepBoth(originalHandle: string, bytes: Uint8Array, uid: string): Promise<boolean>;
+  /** An autosave landed (flash the buttons, clear any failure state). */
+  onAutosaved(): void;
+  /** An autosave attempt failed. */
+  onAutosaveFailure(err: unknown): void;
+  /** An autosave attempt threw before it could handle its own errors. */
   onAutosaveCrash(err: unknown): void;
 }
 
@@ -188,7 +199,7 @@ export class DocumentHost implements DocIdentity {
     );
     this.autosave = new PendingWrite(
       AUTOSAVE_DELAY_MS,
-      () => deps.runAutosave(),
+      () => this.autosaveNow(),
       (err) => deps.onAutosaveCrash(err),
     );
   }
@@ -260,7 +271,7 @@ export class DocumentHost implements DocIdentity {
    *  failed would silently not reopen (or reopen stale) after the
    *  reload. */
   async writeJournalNow(): Promise<boolean> {
-    const state = this.deps.state();
+    const state = this.deps.view()?.state;
     if (!state) return true;
     const host = getHost();
     if (!host.journalsSupported) return true;
@@ -298,6 +309,63 @@ export class DocumentHost implements DocIdentity {
     } catch (err) {
       console.warn('Journal write failed:', err);
       return false;
+    }
+  }
+
+  /** One autosave attempt: write the document to its file in the
+   *  background. Does nothing unless autosave is on, the document is a
+   *  saved `.cmir` (the docx exporter is too expensive to fire on a
+   *  timer — users keep manual control over when docx files hit disk)
+   *  and the platform can write in place. Reports its own failures. */
+  async autosaveNow(): Promise<void> {
+    const { deps } = this;
+    const { io } = deps;
+    if (!deps.autosaveEnabled()) return;
+    if (this.format !== 'cmir') return;
+    // Any on-disk handle: an Electron path string OR the web edition's
+    // FileSystemFileHandle.
+    const handle = this.handle;
+    if (handle == null || handle === '') return;
+    if (!io.supportsInPlaceSave()) return;
+    // A recovered draft may only be written by a MANUAL save until its
+    // first one lands — the stale-overwrite confirmation lives on the
+    // manual path, and an autosave here would silently do the exact
+    // overwrite it guards against.
+    if (autosaveBlockedForRecoveredDraft(this.uid)) return;
+    const view = deps.view();
+    if (!view) return;
+    // Captured before any await: a keep-both copy commits to THIS doc.
+    const uid = this.uid;
+    const name = this.displayName;
+    try {
+      // Capture before serializing — keystrokes during the write are
+      // not in the saved bytes and must keep the doc dirty + journaled.
+      const commitClean = this.captureCleanToken();
+      // The same bytes a manual Save writes: threads whose anchor is
+      // gone are dropped first, and the doc's identity is preserved (a
+      // saved .cmir already has one; without it the write would strip
+      // it).
+      gcOrphanThreads(view);
+      const state = view.state;
+      const threads = Array.from(getCommentsState(state).threads.values());
+      const bytes = await serializeNativeAsync(state.doc, {
+        ...(threads.length ? { threads } : {}),
+        ...(this.docId ? { docId: this.docId } : {}),
+      });
+      io.snapshotVersion(this.docId, bytes, 'auto');
+      try {
+        await io.writeInPlaceQuietly(handle, bytes, name);
+      } catch (err) {
+        // Changed on disk under us: keep both, same as a manual save —
+        // the write is non-destructive, and a paused autosave would
+        // leave edits unsaved for as long as the user failed to notice.
+        if (!io.isChangedOnDisk(err) || typeof handle !== 'string') throw err;
+        if (!(await deps.keepBoth(handle, bytes, uid))) throw err;
+      }
+      commitClean();
+      deps.onAutosaved();
+    } catch (err) {
+      deps.onAutosaveFailure(err);
     }
   }
 
