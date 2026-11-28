@@ -3062,6 +3062,10 @@ How things look. None of these change the file — only your view (see
   text the line stays black or white so it remains readable.
 - **Body font** — the editor's content font, including dyslexia-friendly
   options.
+  Not limited to the list: choose **Other font...** at the bottom to type
+  the name of any font installed on your computer (suggestions appear as
+  you type where the system can list them). If the name is not found, a
+  note says a fallback font will be shown. Display-only, like the rest.
 - **Line spacing** — the line-height multiplier, per paragraph type.
 - **Paragraph spacing** — blank space before and after each paragraph
   type, in points (distinct from line spacing, which is the gap between
@@ -3394,6 +3398,8 @@ remove one, **↺** to restore its default. A few window-level shortcuts
 - **Interface font** — the font for the app's interface (ribbon, dialogs,
   navigation, comments), separate from the body font; includes
   dyslexia-friendly options.
+  **Other font...** at the bottom of the list takes any installed font
+  name here too.
 
 **Plugins** — the Plugins tab has its own chapter: see
 [section 20](#20-plugins-experimental).

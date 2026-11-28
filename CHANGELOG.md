@@ -50,6 +50,11 @@ see `DETAILED_CHANGELOG.md`.
   turn it off and a drag selects exactly the characters you drag over.
   Double-click drags still extend word by word. Thanks to Shreeram
   (@shreerammodi)!
+- **Any installed font in the font pickers.** The Body font and
+  Interface font settings gain **Other font...**: type the name of any
+  font on your computer, with suggestions as you type. If the font is
+  not found, CardMirror says so and shows a fallback. Thanks to Shreeram
+  (@shreerammodi)!
 
 ## 1.17.2 — 2026-11-01
 

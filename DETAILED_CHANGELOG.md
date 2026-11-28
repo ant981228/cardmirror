@@ -217,6 +217,36 @@ first-word path does, so no word-mode state can outlive the gesture, and
 two tests were added: Shift+click exactness with the setting off, and a
 double-click drag still extending by word.
 
+### Added: "Other font..." in the body and UI font pickers (PR #121)
+
+**What.** Both pickers end with an **Other font...** option that reveals
+a text field for any family name. Contributed by Shreeram
+(@shreerammodi).
+
+**How.** `src/editor/custom-font-input.ts` owns the select's change
+handler for both pickers. Picking the sentinel option shows the field and,
+inside that same user gesture, calls `window.queryLocalFonts()` (Local
+Font Access API: Chromium and Electron) to fill a `<datalist>` with
+installed families, giving native typeahead without a custom combobox.
+Unsupported or denied resolves to no suggestions; the field still works.
+The typed name has quotes and commas stripped (as `sanitizeBodyFont` /
+`sanitizeUiFont` already do on load) and is checked with `isFontAvailable`
+to show a "not found; a fallback font will be shown" note.
+
+**Why it needed so little.** The setting already accepted any family name,
+and the pickers already render an off-list current value as a stand-alone
+option; only a way to *enter* one was missing. This supersedes the parked
+"hybrid picker with a searchable all-installed-fonts section" idea.
+
+**Desktop permission.** The desktop app sets no permission request
+handler, so Electron's default grants `local-fonts` without a prompt. The
+web build prompts once in Chromium.
+
+**Known cosmetic quirk.** After a name is typed, the settings subscriber
+repopulates the select, which then shows the typed font as its own entry
+while the text field stays visible with the same name. Harmless; the field
+hides when a listed font is picked.
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)
