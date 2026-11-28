@@ -70,8 +70,7 @@ import { previewMostRecentReceived } from './pairing/receive-pill-ui.js';
 import { sendViewToStarred } from './pairing/send-to-starred.js';
 import { sendViewToRecipient } from './pairing/send-to-recipient.js';
 import { installExternalConsent } from './external-consent-ui.js';
-import { maybeSnapshotVersion } from './version-history.js';
-import { awaitWithSaveWatchdog, warnIfSlow } from './save-watchdog.js';
+import { warnIfSlow } from './save-watchdog.js';
 import { installExternalInsertHost } from './external-insert-host.js';
 import { installExternalReplaceHost } from './external-replace-host.js';
 import { installExternalInsertAfterHost } from './external-insert-after-host.js';
@@ -319,7 +318,6 @@ import {
   refreshDiskBadge,
   noteDocRegistered,
   noteDiskChanged,
-  noteSavedInPlace,
   noteKeptCopy,
   noteReloaded,
   noteDocReleased,
@@ -1158,10 +1156,6 @@ let multiDocSetDocIdForUid: ((uid: string, docId: string) => void) | null = null
 let multiDocFindViewForDocId:
   | ((docId: string, opts?: { raise?: boolean }) => EditorView | null)
   | null = null;
-/** Crash-recovery hook: clear the focused pane's journal after a
- *  successful save in multi-doc mode. The shell knows the
- *  DocRecord's uid; the editor only knows it has a focused doc. */
-let multiDocCaptureFocusedCleanToken: (() => (() => boolean) | null) | null = null;
 /** Web unload hooks: any unsaved pane, and flush pending journals now. */
 let multiDocAnyDirty: (() => boolean) | null = null;
 let multiDocFlushJournals: (() => void) | null = null;
@@ -1267,12 +1261,6 @@ export function enableMultiDocMode(opts: {
   /** App-quit path: prompt to save every unsaved doc across all panes (without
    *  closing them). Returns false if the user cancels — the quit aborts. */
   promptSaveAllForQuit?: () => Promise<boolean>;
-  /** Called from single-doc save flows RIGHT BEFORE serializing so a
-   *  successful save can mark the focused DocRecord clean + drop its
-   *  journal — but only if no edits landed while the write was in
-   *  flight (see save-clean-token.ts). Returns null when no pane is
-   *  focused. */
-  captureFocusedCleanToken?: () => (() => boolean) | null;
   onRecoveredDoc?: (entry: {
     uid: string;
     filename: string;
@@ -1323,7 +1311,6 @@ export function enableMultiDocMode(opts: {
   multiDocCreateSessionDoc = opts.createSessionDoc ?? null;
   multiDocSetFilenameForUid = opts.setFilenameForUid ?? null;
   multiDocPromptSaveAllForQuit = opts.promptSaveAllForQuit ?? null;
-  multiDocCaptureFocusedCleanToken = opts.captureFocusedCleanToken ?? null;
   multiDocAnyDirty = opts.anyDirty ?? null;
   multiDocFlushJournals = opts.flushJournals ?? null;
   multiDocOnRecoveredDoc = opts.onRecoveredDoc ?? null;
@@ -6509,6 +6496,7 @@ const singleDocHost: DocumentHost = new DocumentHost(
         bytes,
         uid,
       ),
+    adoptFile: (uid, filename, handle, format) => commitSaveResultFor(uid, filename, handle, format),
     onAutosaved: () => {
       flashSaveSuccess();
       reportAutosaveSuccess();
@@ -8100,7 +8088,7 @@ function commitSaveResult(filename: string, handle: unknown | null, format: 'cmi
  *  pane B pane A's new file, and B's next save overwrote it. In single-doc
  *  mode a uid that no longer matches means the doc was swapped out; the
  *  write already happened, so only the identity update is skipped. */
-function commitSaveResultFor(uid: string, filename: string, handle: unknown | null, format: 'cmir' | 'docx'): void {
+export function commitSaveResultFor(uid: string, filename: string, handle: unknown | null, format: 'cmir' | 'docx'): void {
   if (multiDocActive) {
     if (multiDocSetFileForUid) multiDocSetFileForUid(uid, { filename, handle, format });
     else multiDocSetFocusedFile?.({ filename, handle, format });
@@ -8286,9 +8274,9 @@ async function serializeForSave(
      *  remove. Omitted → freeze when the export drops numbered content
      *  (analytics / read mode / marked cards), else keep. */
     numbering?: NumberingExportMode;
-    /** The write is the user's own working file (Save in place, a
-     *  conflicted copy of it), not an export made for someone else. */
-    workingCopy?: boolean;
+    /** The save is a Send Doc, Read Doc or Marked Doc: a copy made for
+     *  someone else. Only these carry the unread red (to Word). */
+    presetCopy?: boolean;
   },
   /** Stable doc identity to embed (`.cmir` field / `.docx` docProps).
    *  Omitted for derived/lossy exports, which stay clean (no identity). */
@@ -8308,12 +8296,11 @@ async function serializeForSave(
     includeUndertags: opts.includeUndertags,
     readMode: opts.readMode,
     markedCardsOnly: opts.markedCardsOnly ?? false,
-    // Exports to Word only — never the user's working file, in either
-    // format (see bakesUnreadRedOnSave: baked red is read back as marker
-    // text and deleted with the marker).
+    // Only a Send Doc / Read Doc / Marked Doc saved to Word (see
+    // bakesUnreadRedOnSave).
     markUnreadAfterMarker: bakesUnreadRedOnSave(
       format,
-      opts.workingCopy === true,
+      opts.presetCopy === true,
       settings.get('markUnreadAfterMarker'),
     ),
   });
@@ -8465,79 +8452,102 @@ async function runSaveAsFlowInner(): Promise<boolean> {
     !choice.includeAiThreads &&
     !choice.markedCardsOnly &&
     choice.numbering === 'keep';
-  try {
-    // A full Save As is a distinct logical doc → fork a new docId (the
-    // original file keeps its own). Derived/lossy exports get no docId
-    // (clean copies). Works in both layouts via the focused-doc identity.
-    const forkDocId = isFullSave ? crypto.randomUUID() : undefined;
-    // Before serializing, same as runSaveFlowInner — mid-write edits
-    // must keep the doc dirty. Only consumed on the full-save path.
-    const commitClean = captureActiveDocCleanToken();
-    // Same pre-write watchdog as the in-place save: a hung serialize
-    // here suppressed even the OS file picker (field case 2026-08-29).
-    const bytes = await warnIfSlow(
-      serializeForSave(
-        choice.format,
-        {
-          includeComments: choice.includeComments,
-          includeAnalytics: choice.includeAnalytics,
-          includeUndertags: choice.includeUndertags,
-          readMode: choice.readMode,
-          includeNotes: choice.includeNotes,
-          includeAiThreads: choice.includeAiThreads,
-          markedCardsOnly: choice.markedCardsOnly,
-          numbering: choice.numbering,
-        },
-        forkDocId,
-      ),
-      choice.filename,
+  // A full Save As is a distinct logical doc → fork a new docId (the
+  // original file keeps its own). Derived/lossy exports get no docId
+  // (clean copies). Works in both layouts via the focused-doc identity.
+  const forkDocId = isFullSave ? crypto.randomUUID() : undefined;
+  const serialize = (): Promise<Uint8Array> =>
+    serializeForSave(
+      choice.format,
+      {
+        includeComments: choice.includeComments,
+        includeAnalytics: choice.includeAnalytics,
+        includeUndertags: choice.includeUndertags,
+        readMode: choice.readMode,
+        includeNotes: choice.includeNotes,
+        includeAiThreads: choice.includeAiThreads,
+        markedCardsOnly: choice.markedCardsOnly,
+        numbering: choice.numbering,
+        presetCopy: choice.presetCopy !== null,
+      },
+      forkDocId,
     );
-    const result = await getHost().saveAs(choice.filename, bytes, {
-      filters: saveFiltersForFormat(choice.format),
-      // Open the dialog next to the doc's current path (or, after a
-      // rename/move broke it, the nearest surviving parent folder).
-      ...(typeof file.handle === 'string' && file.handle ? { nearPath: file.handle } : {}),
-    });
-    if (!result) return false;
-    if (isFullSave) {
-      // Did this doc have a real on-disk original? (file.handle is the
-      // PRE-save handle.) A never-saved doc has no original to preserve,
-      // so its annotations MOVE to the new file rather than copy —
-      // otherwise an in-doc flashcard's minted docId would linger as a
-      // phantom "Untitled" group.
-      const hadOnDiskOriginal = file.handle != null;
-      commitSaveResultFor(sessionUid, result.name, result.handle ?? null, choice.format);
-      if (forkDocId) {
-        if (srcDocId && hadOnDiskOriginal) {
-          // Real file → fork: the original keeps its cards; the copy
-          // follows the new file.
-          learnStore.copyDocAnnotations(srcDocId, forkDocId);
-        } else if (srcDocId) {
-          // Never-saved doc whose docId was minted by an in-doc
-          // flashcard: move it, don't copy.
-          learnStore.rekeyDoc(srcDocId, forkDocId);
-        } else {
-          // Never-saved + never-minted: annotations are still under the
-          // session uid.
-          learnStore.rekeyDoc(sessionUid, forkDocId);
-        }
-        setDocIdFor(sessionUid, forkDocId);
-        learnStore.registerDoc({
-          docId: forkDocId,
-          path: typeof result.handle === 'string' ? result.handle : null,
-          name: result.name,
-          format: choice.format,
-        });
-      }
-      // Successful save — mark clean + drop the now-redundant journal,
-      // unless edits landed while the write was in flight.
-      commitClean();
-    } else {
-      // Derived export: still surface the new file in recents so it's
-      // reachable, but don't touch the working doc's identity / state.
+  const filters = saveFiltersForFormat(choice.format);
+  const failed = (err: unknown): false => {
+    console.error('Save failed:', err);
+    const lockedMsg = fileLockedMessage(err);
+    void alertDialog(`Save failed: ${lockedMsg ?? (err instanceof Error ? err.message : err)}`);
+    return false;
+  };
+
+  if (!isFullSave) {
+    // Derived export: a separate file made FROM the document. The
+    // document's identity, dirty state and journal are untouched, so
+    // this is not the document host's business.
+    try {
+      // Same pre-write watchdog as the in-place save: a hung serialize
+      // here suppressed even the OS file picker (field case 2026-08-29).
+      const bytes = await warnIfSlow(serialize(), choice.filename);
+      const result = await getHost().saveAs(choice.filename, bytes, {
+        filters,
+        // Open the dialog next to the doc's current path (or, after a
+        // rename/move broke it, the nearest surviving parent folder).
+        ...(typeof file.handle === 'string' && file.handle ? { nearPath: file.handle } : {}),
+      });
+      if (!result) return false;
+      // Still surface the new file in recents so it's reachable.
       recordRecent({
         handle: typeof result.handle === 'string' ? result.handle : null,
         filename: result.name,
+        format: choice.format,
+      });
+      flashSaveSuccess();
+      markNonPristineStarter();
+      return true;
+    } catch (err) {
+      return failed(err);
+    }
+  }
+
+  // Full save: the document moves to the new file. The file work is the
+  // document's (DocumentHost.saveAsNewFile); the bookkeeping that
+  // follows it — the flashcard layer's ids — is done here.
+  const docHost = activeDocumentHost();
+  if (!docHost) return false;
+  // Did this doc have a real on-disk original? (file.handle is the
+  // PRE-save handle.) A never-saved doc has no original to preserve,
+  // so its annotations MOVE to the new file rather than copy —
+  // otherwise an in-doc flashcard's minted docId would linger as a
+  // phantom "Untitled" group.
+  const hadOnDiskOriginal = file.handle != null;
+  const outcome = await docHost.saveAsNewFile({
+    suggestedName: choice.filename,
+    format: choice.format,
+    filters,
+    serialize,
+  });
+  if (outcome.kind === 'cancelled') return false;
+  if (outcome.kind === 'failed') return failed(outcome.error);
+  try {
+    if (forkDocId) {
+      if (srcDocId && hadOnDiskOriginal) {
+        // Real file → fork: the original keeps its cards; the copy
+        // follows the new file.
+        learnStore.copyDocAnnotations(srcDocId, forkDocId);
+      } else if (srcDocId) {
+        // Never-saved doc whose docId was minted by an in-doc
+        // flashcard: move it, don't copy.
+        learnStore.rekeyDoc(srcDocId, forkDocId);
+      } else {
+        // Never-saved + never-minted: annotations are still under the
+        // session uid.
+        learnStore.rekeyDoc(sessionUid, forkDocId);
+      }
+      setDocIdFor(sessionUid, forkDocId);
+      learnStore.registerDoc({
+        docId: forkDocId,
+        path: typeof outcome.handle === 'string' ? outcome.handle : null,
+        name: outcome.name,
         format: choice.format,
       });
     }
@@ -8545,10 +8555,7 @@ async function runSaveAsFlowInner(): Promise<boolean> {
     markNonPristineStarter();
     return true;
   } catch (err) {
-    console.error('Save failed:', err);
-    const lockedMsg = fileLockedMessage(err);
-    void alertDialog(`Save failed: ${lockedMsg ?? (err instanceof Error ? err.message : err)}`);
-    return false;
+    return failed(err);
   }
 }
 
@@ -8605,7 +8612,7 @@ async function runSilentExportFlow(spec: SilentExportSpec): Promise<boolean> {
 
   try {
     // Lossy export → no docId embedded (stays a clean copy).
-    const bytes = await serializeForSave(format, spec.exportOptions);
+    const bytes = await serializeForSave(format, { ...spec.exportOptions, presetCopy: true });
 
     const electron = getElectronHost();
     let result: { name: string; handle?: unknown } | null = null;
@@ -8740,6 +8747,7 @@ export async function runSaveMarkedCardsFlow(): Promise<boolean> {
       readMode: false,
       markedCardsOnly: true,
       numbering: settings.get('markedDocNumbering'),
+      presetCopy: true,
     });
 
     const electron = getElectronHost();
@@ -8869,26 +8877,13 @@ export async function keepBothForActiveFile(
   }
 }
 
-/** Serialize the active document the way Save does. */
-async function serializeActiveForSave(format: 'cmir' | 'docx', docId: string | null): Promise<Uint8Array> {
-  return serializeForSave(
-    format,
-    { includeComments: true, includeAnalytics: true, includeUndertags: true, readMode: false, workingCopy: true },
-    docId ?? undefined,
-  );
-}
-
 /** Badge action: "Keep mine as a copy" without a prior refused save. */
 async function saveActiveAsConflictedCopy(): Promise<void> {
   const file = activeFile();
-  // Captured before any await: a keep-both copy commits to THIS doc.
-  const saveUid = activeDocIdentity().sessionUid;
   if (typeof file.handle !== 'string' || !file.handle || !file.format) return;
-  const docId = ensureActiveDocId();
-  const commitClean = captureActiveDocCleanToken();
-  const bytes = await serializeActiveForSave(file.format, docId);
-  if (!(await keepBothForActiveFile({ handle: file.handle, filename: file.filename, format: file.format }, bytes, saveUid))) return;
-  commitClean();
+  const docHost = activeDocumentHost();
+  if (!docHost) return;
+  if (!(await docHost.saveAsConflictedCopy({ docId: ensureActiveDocId() }))) return;
   flashSaveSuccess();
   reportAutosaveSuccess();
 }
@@ -9220,20 +9215,6 @@ function runJournalWrite(): Promise<boolean> {
  *  doc). Best-effort; logs failures silently. */
 function clearCurrentJournal(): Promise<void> {
   return singleDocHost.clearJournal();
-}
-
-/** Layout-aware clean token for the active doc — capture it RIGHT
- *  BEFORE serializing a save; call the returned fn after the write
- *  lands to mark the doc clean + drop its crash-recovery journal,
- *  which it only does when no edits arrived while the save was in
- *  flight (see save-clean-token.ts). Multi-pane: the focused
- *  DocRecord via the shell hook; single-doc: the module globals. */
-function captureActiveDocCleanToken(): () => boolean {
-  if (multiDocActive && multiDocCaptureFocusedCleanToken) {
-    const token = multiDocCaptureFocusedCleanToken();
-    if (token) return token;
-  }
-  return singleDocHost.captureCleanToken();
 }
 
 // ─── Autosave button wiring ────────────────────────────────────────

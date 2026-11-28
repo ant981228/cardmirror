@@ -132,4 +132,21 @@ describe('single-pane Save As and disk flows (whole app, fake disk)', () => {
     expect([...app.disk.files.keys()].some((p) => p.includes('conflicted copy'))).toBe(false);
     expect(await closeAsks()).toBe(false);
   });
+
+  it('"Keep both" writes my version as a conflicted copy, leaves theirs alone, and moves the window to the copy', async () => {
+    app.type(' again');
+    app.disk.files.set(RESCUED, cmirBytes(sampleDoc('Theirs once more')));
+    app.disk.changedOnDisk.add(RESCUED);
+    app.emit('onDiskChanged', { path: RESCUED, mtimeMs: 4, size: 1 });
+    await app.settle();
+    document.querySelector<HTMLElement>('.pmd-disk-bar')!.click();
+    await app.until(() => app.dialog() !== null, 'the disk-conflict choices');
+    app.clickDialog('Keep both');
+    const copy = '/elsewhere/Rescued (conflicted copy).cmir';
+    await app.until(() => app.disk.files.has(copy), 'the conflicted copy');
+    expect(app.textOnDisk(copy)).toBe('TagTheir text mine again');
+    expect(app.textOnDisk(RESCUED)).toBe('TagTheirs once more');
+    await app.until(() => document.title.includes('conflicted copy'), 'the window to move to the copy');
+    expect(await closeAsks()).toBe(false);
+  });
 });

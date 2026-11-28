@@ -71,6 +71,12 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **The "unread" red is written only into Send Docs, Read Docs and Marked
+  Docs saved as Word files.** With "Turn text after a mark red" on, a
+  Save As to Word wrote the red into the file as real red text, while
+  an ordinary Save to the same file did not. Now Save, Save As and
+  Save Custom never write it; only the three copies made for someone
+  else do. Files already saved with the red in them keep it.
 - **Word counts no longer double-count a word whose formatting changes
   partway through.** A word with an underline that ended mid-word, a
   highlight that changed color mid-word, or half in the cite style

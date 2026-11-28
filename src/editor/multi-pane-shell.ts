@@ -78,10 +78,6 @@ import {
 import { liveContainerSegment, orderWordCountSegments, primaryReadSegment, remainingReadSegment } from './live-read-time.js';
 import { openWordCount } from './word-count-ui.js';
 import { isAutosaveOnForPath, setAutosaveForPath } from './autosave-prefs-store.js';
-import {
-  autosaveBlockedForRecoveredDraft,
-  recoveredDraftJournalSavedAt,
-} from './journal-staleness.js';
 import { isUntouchedBlank, makeBlankDoc } from './blank-doc.js';
 import { opensAsBlank, blankDocumentBytes } from './empty-open.js';
 import { homeScreen } from './home-screen.js';
@@ -130,6 +126,7 @@ import {
   reportAutosaveSuccess,
   flashSaveSuccess,
   keepBothForActiveFile,
+  commitSaveResultFor,
   refreshWindowTitle,
   commentsColumn,
   getCommentsColumnEl,
@@ -150,8 +147,6 @@ import {
 import { icon, setIcon } from './icons';
 import { formatSpeechFilename } from './speech-filename.js';
 import { pushOverlay, popOverlay, isTopOverlay } from './overlay-stack.js';
-import { maybeSnapshotVersion } from './version-history.js';
-import { awaitWithSaveWatchdog } from './save-watchdog.js';
 
 type SlotId = 'slot1' | 'slot2' | 'slot3';
 const SLOT_IDS: SlotId[] = ['slot1', 'slot2', 'slot3'];
@@ -2328,16 +2323,6 @@ class MultiPaneShell {
     }
   }
 
-  /** Clean token for the focused pane — captured by the single-doc
-   *  save flows right before they serialize, committed after the write
-   *  lands. Pins the RECORD as well as the generation, so a save that
-   *  completes after focus moved to another pane can't clear the wrong
-   *  doc's dirty flag. Null when no pane is focused. */
-  captureFocusedCleanToken(): (() => boolean) | null {
-    const rec = this.focusedSlot?.visible;
-    if (!rec) return null;
-    return rec.host.captureCleanToken();
-  }
 
   /** The filename currently shown in the focused pane's chip, or
    *  null when no pane is focused. Used by Save-As to prefill
@@ -3790,6 +3775,7 @@ function buildDocRecord(
                 uid,
               )
             : keepBothForRecord(record, original, bytes),
+        adoptFile: (uid, filename, handle, format) => commitSaveResultFor(uid, filename, handle, format),
         onAutosaved: () => {
           // The same flash a single-pane autosave gives — but the ribbon
           // buttons are shared, so only for the document they speak for.
@@ -3882,7 +3868,6 @@ export function mountMultiPaneShell(): void {
     toggleAutosave: () => shell!.toggleFocusedAutosave(),
     zoomFocusedBy: (delta) => shell!.zoomFocusedBy(delta),
     zoomFocusedReset: () => shell!.zoomFocusedReset(),
-    captureFocusedCleanToken: () => shell!.captureFocusedCleanToken(),
     newSpeechDocument: () => { void shell!.createNewSpeechDocument(); },
     markActiveAsSpeech: () => shell!.markFocusedAsSpeech(),
     sendToSpeechAtCursor: () => shell!.sendToSpeech(false),

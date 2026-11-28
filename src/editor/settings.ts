@@ -3488,7 +3488,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'markUnreadAfterMarker',
     label: 'Turn text after a mark red',
     description:
-      "When on, all card body text after a mark turns red, which visually denotes portions you didn't read. This is bounded per card, and is preserved in exported versions of the document. Its color follows the reading-marker Style color.",
+      "When on, all card body text after a mark turns red, which visually denotes portions you didn't read. This is bounded per card. The red is written into Send Docs, Read Docs and Marked Docs saved as Word files; your own document and other saves do not carry it. Its color follows the reading-marker Style color.",
     kind: 'toggle',
     category: 'appearance',
     section: 'Document typography',

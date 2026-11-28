@@ -156,6 +156,9 @@ describe('DocumentHost', () => {
     failWith: unknown[];
     keepBoth: Array<{ original: string; uid: string; trigger: string }>;
     keepBothResult: boolean;
+    /** Where the Save dialog lands; null = cancelled. */
+    pick: string | null;
+    adopted: Array<{ uid: string; filename: string; handle: unknown; format: string }>;
     saved: number;
     failures: unknown[];
     crashes: unknown[];
@@ -171,6 +174,8 @@ describe('DocumentHost', () => {
       failWith: [],
       keepBoth: [],
       keepBothResult: true,
+      pick: null,
+      adopted: [],
       saved: 0,
       failures: [],
       crashes: [],
@@ -204,6 +209,12 @@ describe('DocumentHost', () => {
             rig.writes.push({ handle, bytes });
             return 'done';
           },
+          saveAs: async (_name, bytes) => {
+            if (rig.failWith.length) throw rig.failWith.shift();
+            if (rig.pick === null) return null;
+            rig.writes.push({ handle: rig.pick, bytes });
+            return { name: rig.pick.slice(rig.pick.lastIndexOf('/') + 1), handle: rig.pick };
+          },
           warnIfSlow: (work) => work,
           docxOptions: () => ({ defaultFont: 'Calibri', generator: { application: 'T', version: '0' } }),
           isChangedOnDisk: (err) => err === CHANGED,
@@ -222,6 +233,7 @@ describe('DocumentHost', () => {
           rig.keepBoth.push({ original, uid, trigger });
           return rig.keepBothResult;
         },
+        adoptFile: (uid, filename, handle, format) => void rig.adopted.push({ uid, filename, handle, format }),
         onAutosaved: () => void rig.saved++,
         onAutosaveFailure: (err) => void rig.failures.push(err),
         onAutosaveCrash: (err) => void rig.crashes.push(err),
@@ -531,6 +543,78 @@ describe('DocumentHost', () => {
       staleness.markRecoveredDraft('recovered-2', '2026-01-01T00:00:00Z');
       await host.saveInPlace({ docId: null });
       expect(staleness.autosaveBlockedForRecoveredDraft('recovered-2')).toBe(false);
+    });
+  });
+
+  describe('saveAsNewFile', () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const ask = (host: DocumentHost) =>
+      host.saveAsNewFile({ suggestedName: 'New', format: 'cmir', filters: [], serialize: async () => bytes });
+
+    it('writes where the user picked, moves the document there, and marks it clean', async () => {
+      const { deleted } = fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      rig.pick = '/tmp/New.cmir';
+      expect(await ask(host)).toEqual({ kind: 'saved', name: 'New.cmir', handle: '/tmp/New.cmir' });
+      expect(rig.writes).toEqual([{ handle: '/tmp/New.cmir', bytes }]);
+      expect(rig.adopted).toEqual([{ uid: 'doc-1', filename: 'New.cmir', handle: '/tmp/New.cmir', format: 'cmir' }]);
+      expect(host.dirty).toBe(false);
+      await Promise.resolve();
+      expect(deleted).toEqual(['doc-1']);
+    });
+
+    it('a cancelled Save dialog changes nothing', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      expect(await ask(host)).toEqual({ kind: 'cancelled' });
+      expect(rig.adopted).toHaveLength(0);
+      expect(host.dirty).toBe(true);
+    });
+
+    it('a failed write is handed back, and the document stays where it was', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      const boom = new Error('EACCES');
+      rig.pick = '/tmp/New.cmir';
+      rig.failWith.push(boom);
+      expect(await ask(host)).toEqual({ kind: 'failed', error: boom });
+      expect(rig.adopted).toHaveLength(0);
+      expect(host.dirty).toBe(true);
+    });
+
+    it('typing while the Save dialog is up keeps the document dirty in its new file', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      rig.pick = '/tmp/New.cmir';
+      const saving = ask(host);
+      host.noteEdit();
+      expect((await saving).kind).toBe('saved');
+      expect(host.dirty).toBe(true);
+    });
+  });
+
+  describe('saveAsConflictedCopy', () => {
+    it('writes a copy through keepBoth without trying the original, and marks clean', async () => {
+      fakePlatform();
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      expect(await host.saveAsConflictedCopy({ docId: null })).toBe(true);
+      expect(rig.writes).toHaveLength(0);
+      expect(rig.keepBoth).toEqual([{ original: '/tmp/File.cmir', uid: 'doc-1', trigger: 'manual' }]);
+      expect(host.dirty).toBe(false);
+    });
+
+    it('is refused for a document with no file, or when the copy cannot be written', async () => {
+      fakePlatform();
+      expect(await makeHost({ handle: null }).host.saveAsConflictedCopy({ docId: null })).toBe(false);
+      const { host, rig } = makeHost();
+      host.noteEdit();
+      rig.keepBothResult = false;
+      expect(await host.saveAsConflictedCopy({ docId: null })).toBe(false);
+      expect(host.dirty).toBe(true);
     });
   });
 });

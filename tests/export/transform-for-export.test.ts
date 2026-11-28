@@ -403,15 +403,16 @@ describe('the unread red is never baked into a working file', () => {
   const marker = (s: string) =>
     schema.text(s, [schema.marks['font_color']!.create({ color: 'FF0000', role: 'marker' })]);
 
-  it('only an export to Word bakes it', () => {
-    expect(bakesUnreadRedOnSave('docx', false, true), 'Save As → Word').toBe(true);
-    expect(bakesUnreadRedOnSave('cmir', false, true), 'Save As → .cmir').toBe(false);
-    expect(bakesUnreadRedOnSave('cmir', true, true), 'Save / autosave of a .cmir').toBe(false);
-    expect(bakesUnreadRedOnSave('docx', true, true), 'Save in place over a .docx working file').toBe(false);
-    expect(bakesUnreadRedOnSave('docx', false, false), 'setting off').toBe(false);
+  it('only a Send Doc, Read Doc or Marked Doc saved to Word bakes it', () => {
+    // (format, is one of the three preset copies, setting)
+    expect(bakesUnreadRedOnSave('docx', true, true), 'preset copy → Word').toBe(true);
+    expect(bakesUnreadRedOnSave('cmir', true, true), 'preset copy → .cmir').toBe(false);
+    expect(bakesUnreadRedOnSave('docx', false, true), 'Save, full Save As, Save Custom → Word').toBe(false);
+    expect(bakesUnreadRedOnSave('cmir', false, true), 'Save, autosave, Save As → .cmir').toBe(false);
+    expect(bakesUnreadRedOnSave('docx', true, false), 'setting off').toBe(false);
   });
 
-  it('and if it were: the baked red stays plain red on reopen, so toggling the marker off removes only the marker', () => {
+  it('a file with the red baked in reopens with it as plain red, so toggling the marker off removes only the marker', () => {
     // What a file saved with the red baked in looks like on reopen — the
     // export has no role attr for the body red, and load-time normalization
     // keeps it that way (the role lands on `Marked h:mm` and nowhere else).

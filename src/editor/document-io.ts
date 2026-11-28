@@ -39,6 +39,15 @@ export interface DocumentIo {
     filename: string | null,
     opts?: { force?: boolean },
   ): Promise<'done' | 'saveAs'>;
+  /** Ask the user where to put a new file and write `bytes` there (the
+   *  platform's Save dialog and the write are one operation). Null
+   *  when the user cancelled. `nearPath` opens the dialog beside that
+   *  path. */
+  saveAs(
+    suggestedName: string,
+    bytes: Uint8Array,
+    opts: { filters: { name: string; extensions: string[] }[]; nearPath?: string },
+  ): Promise<{ name: string; handle: unknown } | null>;
   /** Surface a slow step that precedes the write (serializing a big
    *  document) instead of waiting on it silently. */
   warnIfSlow<T>(work: Promise<T>, filename: string | null): Promise<T>;
@@ -66,6 +75,10 @@ export const documentIo: DocumentIo = {
     );
     if (result === 'done' && typeof handle === 'string') noteSavedInPlace(handle);
     return result;
+  },
+  async saveAs(suggestedName, bytes, opts) {
+    const result = await getHost().saveAs(suggestedName, bytes, opts);
+    return result ? { name: result.name, handle: result.handle ?? null } : null;
   },
   warnIfSlow: (work, filename) => warnIfSlow(work, filename),
   docxOptions: () => ({

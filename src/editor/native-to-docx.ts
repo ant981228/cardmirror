@@ -22,7 +22,8 @@ export async function nativeBytesToDocx(
   opts: {
     bodyFont: string;
     /** The "mark unread after marker" setting; only consulted to confirm
-     *  it does NOT bake (working copy). Passed so the rule lives in one place. */
+     *  it does NOT bake (not a preset copy). Passed so the rule lives in
+     *  one place. */
     markUnreadAfterMarker: boolean;
     generator?: { application: string; version: string };
   },
@@ -34,7 +35,7 @@ export async function nativeBytesToDocx(
     includeUndertags: true,
     readMode: false,
     markedCardsOnly: false,
-    markUnreadAfterMarker: bakesUnreadRedOnSave('docx', true, opts.markUnreadAfterMarker),
+    markUnreadAfterMarker: bakesUnreadRedOnSave('docx', false, opts.markUnreadAfterMarker),
   });
   const docxNode = flattenSelfRefs(exportDoc, newHeadingId);
   return toDocx(docxNode, {

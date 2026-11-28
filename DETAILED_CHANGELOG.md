@@ -808,12 +808,40 @@ module globals and three-pane kept on each `DocRecord`:
   Save and autosave. One difference: taking the slow-save warning's
   Save As during a forced overwrite now opens Save As; it used to be
   ignored and the document marked saved.
+- Save As is split the same way: a full save goes through
+  `DocumentHost.saveAsNewFile()` (`SaveAsOutcome`), which shows the
+  platform Save dialog, writes, moves the document to the new file
+  (`deps.adoptFile`) and marks it clean; the window then does the Learn
+  store's id bookkeeping. A derived export (anything that drops
+  content) stays in the window: the document does not move. The pill's
+  "Keep both" is `DocumentHost.saveAsConflictedCopy()`. Reload from
+  disk is left for the stage where the host holds the document.
 - Whole-app tests: `tests/app/_harness.ts` boots `src/editor/index.ts`
   against `index.html` in jsdom on a fake desktop bridge with an
   in-memory disk; `tests/app/*.test.ts` cover save, journal, close
   prompt, autosave, conflicted copy, Save As, a vanished file, reload
   from disk and crash recovery in both layouts.
 - Tests: `tests/editor/document-host.test.ts`.
+
+### Changed: unread red is baked only into Word Send / Read / Marked Docs
+
+- `bakesUnreadRedOnSave(format, presetCopy, setting)` now returns
+  `setting && format === 'docx' && presetCopy`. Its second argument
+  used to be `workingCopy` (negative): everything not flagged as a
+  working copy baked, which included a full Save As (As-Is) and Save
+  Custom to Word. A full Save As makes the new file the document's own,
+  so it disagreed with an in-place Save of the same file.
+- `SaveAsResult.presetCopy` (`'sendDoc' | 'readDoc' | 'markedDoc' |
+  null`) carries which preset button was pressed; `serializeForSave`
+  takes `presetCopy`. The three silent preset flows pass it as true.
+  Recovery and Bulk Convert (`nativeBytesToDocx`) still never bake.
+- The rule's comment no longer claims baked red is deleted with the
+  marker; that stopped being true when markers became a role
+  (`ac1778a4`).
+- The setting's description says where the red is written.
+- Tests: `tests/export/transform-for-export.test.ts` (the rule),
+  `tests/app/unread-red-on-save.test.ts` (every Save As button to both
+  formats, and a Save after a full Save As).
 
 ## 1.17.2 — 2026-11-01
 

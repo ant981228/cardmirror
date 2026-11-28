@@ -170,6 +170,10 @@ export interface DocumentHostDeps {
     uid: string,
     trigger: 'auto' | 'manual',
   ): Promise<boolean>;
+  /** The document (session uid `uid` when the save began) now lives in
+   *  a different file: update its identity and everything hanging off
+   *  it — path claim, title, recents, a live session's title. */
+  adoptFile(uid: string, filename: string, handle: unknown, format: 'cmir' | 'docx'): void;
   /** An autosave landed (flash the buttons, clear any failure state). */
   onAutosaved(): void;
   /** An autosave attempt failed. */
@@ -192,6 +196,14 @@ export type SaveOutcome =
   | { kind: 'copy-failed' }
   /** The write failed; `error` says how (file gone, folder refused the
    *  write, locked, …). Nothing was announced. */
+  | { kind: 'failed'; error: unknown };
+
+/** What a Save As did. */
+export type SaveAsOutcome =
+  /** Written to the new file, and the document now lives there. */
+  | { kind: 'saved'; name: string; handle: unknown }
+  /** The user backed out of the Save dialog. Nothing was written. */
+  | { kind: 'cancelled' }
   | { kind: 'failed'; error: unknown };
 
 export class DocumentHost implements DocIdentity {
@@ -451,6 +463,66 @@ export class DocumentHost implements DocIdentity {
     } catch (err) {
       return { kind: 'failed', error: err };
     }
+  }
+
+  /** Save the document to a NEW file the user picks, and move the
+   *  document there — the file work of a full Save As. (An export that
+   *  drops content is not this: the document keeps its own file, so it
+   *  never comes through here.) The window has already collected the
+   *  name, format and options; `serialize` produces the bytes for that
+   *  choice. Shows the platform's Save dialog and nothing else; never
+   *  throws. */
+  async saveAsNewFile(opts: {
+    suggestedName: string;
+    format: 'cmir' | 'docx';
+    filters: { name: string; extensions: string[] }[];
+    serialize(): Promise<Uint8Array>;
+  }): Promise<SaveAsOutcome> {
+    const { deps } = this;
+    const { io } = deps;
+    // The doc this save is FOR, fixed now: the result commits to it by
+    // uid, whatever happens while the dialog is up.
+    const uid = this.uid;
+    // Open the dialog next to the doc's current path (or, after a
+    // rename/move broke it, the nearest surviving parent folder).
+    const nearPath = typeof this.handle === 'string' && this.handle ? this.handle : undefined;
+    try {
+      // Before serializing — mid-write edits must keep the doc dirty.
+      const commitClean = this.captureCleanToken();
+      // A hung serialize here would suppress even the Save dialog.
+      const bytes = await io.warnIfSlow(opts.serialize(), opts.suggestedName);
+      const result = await io.saveAs(opts.suggestedName, bytes, {
+        filters: opts.filters,
+        ...(nearPath ? { nearPath } : {}),
+      });
+      if (!result) return { kind: 'cancelled' };
+      deps.adoptFile(uid, result.name, result.handle, opts.format);
+      // Mark clean + drop the now-redundant journal, unless edits
+      // landed while the write was in flight.
+      commitClean();
+      return { kind: 'saved', name: result.name, handle: result.handle };
+    } catch (err) {
+      return { kind: 'failed', error: err };
+    }
+  }
+
+  /** Write the document as a conflicted copy beside its file and move
+   *  the document to the copy, WITHOUT first trying to save in place —
+   *  the user's explicit "keep both". False when there is no file to
+   *  sit beside or the copy could not be written (announced by
+   *  `keepBoth`). */
+  async saveAsConflictedCopy(opts: { docId: string | null }): Promise<boolean> {
+    const { deps } = this;
+    const view = deps.view();
+    const { handle, format } = this;
+    if (!view || typeof handle !== 'string' || !handle || !format) return false;
+    // Captured before any await: the copy commits to THIS doc.
+    const uid = this.uid;
+    const commitClean = this.captureCleanToken();
+    const bytes = await serializeWorkingCopy(view, format, opts.docId, deps.io.docxOptions);
+    if (!(await deps.keepBoth(handle, bytes, uid, 'manual'))) return false;
+    commitClean();
+    return true;
   }
 
   /** Delete the document's journal entry — after a successful save,
