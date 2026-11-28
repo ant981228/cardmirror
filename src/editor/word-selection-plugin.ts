@@ -556,6 +556,11 @@ export function extendActiveEndTo(
   // Dynamic granularity (single-click anchors).
   if (!settings.get('dragSelectsWholeWords')) {
     // Word snap turned off: exact anchor.point..activePos throughout.
+    // Same state reset as the inside-W0 path below, so nothing left
+    // over from word mode (a setting flipped mid-gesture) lingers.
+    anchor.granularity = 'character';
+    anchor.unit = { from: anchor.point, to: anchor.point };
+    anchor.run = null;
     dispatchSelection(view, anchor.point, activePos, anchor);
     return;
   }
