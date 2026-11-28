@@ -56,6 +56,15 @@ see `DETAILED_CHANGELOG.md`.
   not found, CardMirror says so and shows a fallback. Thanks to Shreeram
   (@shreerammodi)!
 
+### Fixed
+
+- **Word counts no longer double-count a word whose formatting changes
+  partway through.** A word with an underline that ended mid-word, a
+  highlight that changed color mid-word, or half in the cite style
+  counted as two words, inflating word counts and read times. It now
+  counts as one. Partly highlighted words (the U and S of "United
+  States") still count each highlighted piece. Thanks to @Jaydewg!
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed

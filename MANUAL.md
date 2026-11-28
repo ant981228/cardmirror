@@ -1346,6 +1346,12 @@ covers everything; set it, and every readout splits the math (the Word
 Count dialog shows both, e.g. "200 / 260"). The **first two** readers appear live in the status bar; the
 numbers update as you highlight and trim.
 
+A word counts once even if its formatting changes partway through — an
+underline that stops mid-word, or a highlight that switches color. When
+only part of a word is highlighted (the **U** and **S** of "United
+States"), each highlighted piece still counts as a word, since that is
+what you say aloud.
+
 Click the word count (the **Σ** button / Word Count) for the full
 breakdown — that dialog shows the read time for **every** reader on your
 list, not just the two in the bar, and the word count and read time for

@@ -274,6 +274,38 @@ note on load too.
 is text, empties the box, returns the cursor to it and shows the whole
 list again. It clears what is typed, not the saved font.
 
+### Fixed: a word split by a formatting change counted twice (PR #122)
+
+**Symptom.** Read-aloud words are counted per text run, and ProseMirror
+starts a new run wherever the mark set changes. A word whose underline
+ended mid-word, whose highlight color changed mid-word, or that was half
+cite-styled is two runs, so it counted as two words — inflating the word
+count and every read-time estimate. Contributed by @Jaydewg.
+
+**Fix.** `countRange` (`src/editor/word-count.ts`) remembers whether the
+previous run was counted and whether it ended without whitespace. A run
+that starts without whitespace right after such a run continues that word,
+so its first word is not counted again. Any non-text node (a new block, a
+hard break) and any run that is not read aloud reset the state, so words
+never join across paragraphs, and partial-word highlighting (`*U*nited
+*S*tates`) still counts each highlighted fragment.
+
+**Consequences.** A mid-word highlight color change counts as one word. A
+differently formatted punctuation mark attached to a word ("foo" + ".")
+no longer counts as its own word. A word split across the two reading
+speeds is counted in the first piece's bucket. Counts on existing files
+drop slightly wherever these splits occur.
+
+**Why the cache is unaffected.** Counts are cached per top-level child
+(`childCounts`), and a join can never cross a block, so cached and fresh
+counts agree. Every caller — the word-count readout, live read time,
+version history, the status segments — goes through `countRange`.
+
+**Not changed.** A selection that starts or ends mid-word still counts the
+partial piece as a word.
+
+**Tests.** Seven added by the PR in `tests/editor/word-count.test.ts`.
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)
