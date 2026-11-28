@@ -236,6 +236,7 @@ import { editCoordinatorPlugin, coordinatorBlocks, flashLockedLeases } from './a
 import { cardCutterPreviewPlugin, cardCutterFlagPlugin } from './card-cutter-preview-plugin.js';
 import { italicCaretPlugin } from './italic-caret-plugin.js';
 import { absorbPlugin } from './absorb-plugin.js';
+import { DocumentHost } from './document-host.js';
 import { containerIntegrityPlugin } from './container-integrity-plugin.js';
 import { citeClassifierPlugin } from './cite-classifier-plugin.js';
 import { namedStyleNormalizerPlugin } from './named-style-normalizer-plugin.js';
@@ -376,7 +377,6 @@ import {
   isFileChangedOnDiskError,
   isWriteBlockedError,
 } from './error-surface.js';
-import { captureCleanToken } from './save-clean-token.js';
 import { wireWebEditionHeaderButtons } from './web-download.js';
 import { computeSelectionChrome, type SelectionChrome } from './selection-chrome.js';
 import { formatSpeechFilename } from './speech-filename.js';
@@ -3115,19 +3115,13 @@ learnStore.subscribe(refreshFlashcardDueDot);
 // of waiting out the debounce.
 if (!getElectronHost()) {
   const anyDirty = (): boolean =>
-    multiDocActive ? (multiDocAnyDirty?.() ?? false) : currentDocDirty;
+    multiDocActive ? (multiDocAnyDirty?.() ?? false) : singleDocHost.dirty;
   const flushJournals = (): void => {
     if (multiDocActive) {
       multiDocFlushJournals?.();
       return;
     }
-    if (journalTimer === null) return;
-    window.clearTimeout(journalTimer);
-    journalTimer = null;
-    journalWriteChain = journalWriteChain
-      .then(() => runJournalWrite())
-      .then(() => undefined)
-      .catch((err) => console.warn('Journal write crashed:', err));
+    singleDocHost.journal.flush();
   };
   window.addEventListener('beforeunload', (e) => {
     if (!anyDirty()) return;
@@ -6728,28 +6722,36 @@ function markNonPristineStarter(): void {
   isPristineStarter = false;
 }
 
-/** Whether the single-doc view has unsaved changes — true on any
- *  doc-changing edit, cleared on a successful save (manual or
- *  autosave) and on every doc swap (Open, New, mount-from-spawn,
- *  recovery). Drives the close-confirm prompt: a clean window
- *  closes without prompting. */
-let currentDocDirty = false;
-/** Edit generation for the single-doc view — bumped on every doc-
- *  changing edit AND on every explicit clean (doc swaps: Open / New /
- *  recovery). Saves capture it right before serializing so a save that
- *  completes after further edits (or after the doc was replaced) can't
- *  wrongly mark the CURRENT content clean (see save-clean-token.ts). */
-let currentDocEditGen = 0;
+/** The single-doc session's document host: one long-lived object whose
+ *  identity is whichever document is open (the module globals). Owns the
+ *  unsaved-changes flag (cleared on a successful save and on every doc
+ *  swap), the journal + autosave debounces and the journal write — shared
+ *  with the three-pane shell's per-record hosts (document-host.ts). */
+const singleDocHost = new DocumentHost({
+  identity: () => ({
+    uid: currentDocUid,
+    filename: currentDocFilename,
+    handle: currentDocHandle,
+    format: currentDocFormat,
+    docId: currentDocId,
+  }),
+  state: () => view?.state ?? null,
+  runAutosave: () => runAutosaveAttempt(),
+  // runAutosaveAttempt handles its own write errors, but a throw from
+  // its guard lines (before its try) used to reject the chain — after
+  // which every later run silently skipped and autosave was dead for
+  // the session while its button stayed lit.
+  onAutosaveCrash: (err) =>
+    reportAutosaveFailure(currentDocFilename ?? 'Untitled', err, {
+      promptConflict: () => void runSaveFlow(),
+    }),
+});
+
 function markCurrentDocDirty(): void {
-  currentDocDirty = true;
-  currentDocEditGen++;
+  singleDocHost.noteEdit();
 }
 function markCurrentDocClean(): void {
-  currentDocDirty = false;
-  // Invalidate any in-flight save's clean token: this path runs on doc
-  // swaps, and a save of the PREVIOUS doc must not mark the new one
-  // clean (save completions commit via their token, not this fn).
-  currentDocEditGen++;
+  singleDocHost.resetClean();
 }
 
 /** Generate a fresh session-scoped doc UID. Used by the single-doc
@@ -7479,7 +7481,7 @@ async function handleCloseDocToHomeInner(): Promise<void> {
     return;
   }
   // co === 'run-normal': not co-edited, or the session was ended/left.
-  if (!currentDocDirty) {
+  if (!singleDocHost.dirty) {
     finish();
     return;
   }
@@ -8986,7 +8988,7 @@ function ensureDiskBadge(): void {
       return { handle: typeof f.handle === 'string' ? f.handle : null, name: f.filename };
     },
     isSuppressed: () => readModeStateForActive() || getTimerStateNow().poppedOut,
-    isDirty: () => (multiDocActive ? (multiDocGetFocusedFile?.()?.dirty ?? false) : currentDocDirty),
+    isDirty: () => (multiDocActive ? (multiDocGetFocusedFile?.()?.dirty ?? false) : singleDocHost.dirty),
     isSessionHost: () => collabCopresenceFor(activeDocIdentity().sessionUid)?.role === 'host',
     reveal: (handle) => void getElectronHost()?.showItemInFolder?.(handle),
     reloadFromDisk: reloadActiveFromDisk,
@@ -9238,24 +9240,6 @@ function flashSaveSuccess(): void {
 // on successful save / explicit close. Drives the recovery modal
 // on startup.
 
-const AUTOSAVE_DELAY_MS = 5000;
-/** Debounces are pure trailing: every edit (a co-editing partner's too)
- *  pushed the write back, so a busy stretch could go minutes with no
- *  autosave or crash journal. Past this much pending time the next edit
- *  fires the write immediately instead of re-arming the delay. */
-const PENDING_WRITE_MAX_WAIT_MS = 30_000;
-let autosavePendingSince: number | null = null;
-let journalPendingSince: number | null = null;
-const JOURNAL_DELAY_MS = 3000;
-let autosaveTimer: number | null = null;
-let journalTimer: number | null = null;
-// Write chains: with the gzip step async, two debounce rounds could
-// otherwise overlap in flight and land out of order (older bytes
-// clobbering newer). Each round snapshots + writes strictly after the
-// previous one settles; the run functions never reject.
-let journalWriteChain: Promise<void> = Promise.resolve();
-let autosaveChain: Promise<void> = Promise.resolve();
-
 /** Called from every view's `dispatchTransaction` when `tx.docChanged`
  *  is true. Re-arms both the autosave debounce (when the setting is
  *  on) and the journal debounce (always, when supported). Cheap to
@@ -9264,25 +9248,7 @@ let autosaveChain: Promise<void> = Promise.resolve();
 export function notifyEditForAutosave(): void {
   scheduleJournalWrite();
   if (!settings.get('autosaveEnabled')) return;
-  if (autosaveTimer !== null) window.clearTimeout(autosaveTimer);
-  const now = Date.now();
-  if (autosavePendingSince === null) autosavePendingSince = now;
-  const overdue = now - autosavePendingSince >= PENDING_WRITE_MAX_WAIT_MS;
-  autosaveTimer = window.setTimeout(() => {
-    autosaveTimer = null;
-    autosavePendingSince = null;
-    // .catch keeps the chain FULFILLED: runAutosaveAttempt handles its own
-    // write errors, but a throw from its guard lines (before its try) used
-    // to reject the chain — after which every later .then silently skipped
-    // and autosave was dead for the session while its button stayed lit.
-    autosaveChain = autosaveChain
-      .then(() => runAutosaveAttempt())
-      .catch((err) =>
-        reportAutosaveFailure(currentDocFilename ?? 'Untitled', err, {
-          promptConflict: () => void runSaveFlow(),
-        }),
-      );
-  }, overdue ? 0 : AUTOSAVE_DELAY_MS);
+  singleDocHost.autosave.schedule();
 }
 
 /** Schedule a debounced journal write for the SINGLE-DOC session.
@@ -9292,80 +9258,20 @@ export function notifyEditForAutosave(): void {
 function scheduleJournalWrite(): void {
   if (!getHost().journalsSupported) return;
   if (multiDocActive) return;
-  if (journalTimer !== null) window.clearTimeout(journalTimer);
-  const now = Date.now();
-  if (journalPendingSince === null) journalPendingSince = now;
-  const overdue = now - journalPendingSince >= PENDING_WRITE_MAX_WAIT_MS;
-  journalTimer = window.setTimeout(() => {
-    journalTimer = null;
-    journalPendingSince = null;
-    // .catch keeps the chain alive — a guard-line throw must not end
-    // crash-recovery journaling for the whole session.
-    journalWriteChain = journalWriteChain
-      .then(() => runJournalWrite())
-      .then(() => undefined)
-      .catch((err) => console.warn('Journal write crashed:', err));
-  }, overdue ? 0 : JOURNAL_DELAY_MS);
+  singleDocHost.journal.schedule();
 }
 
 /** Returns false when the write FAILED (logged); true when it landed or
- *  there was nothing to do. The debounced caller ignores the result; the
- *  mode-switch flow must not — a doc whose journal failed would silently
- *  not reopen (or reopen stale) after the reload. */
-async function runJournalWrite(): Promise<boolean> {
-  if (!view) return true;
-  const host = getHost();
-  if (!host.journalsSupported) return true;
-  // Identity and content captured TOGETHER, before the await: a doc switch
-  // landing inside the serialize would otherwise journal doc A's content
-  // under doc B's uid / filename / handle, and an in-place recovery save
-  // would write A into B's file (audit 8).
-  const uid = currentDocUid;
-  const filename = currentDocFilename;
-  const handle = currentDocHandle;
-  const format = currentDocFormat;
-  const docId = currentDocId;
-  try {
-    const bytes = await serializeNativeAsync(view.state.doc, {
-      threads: Array.from(getCommentsState(view.state).threads.values()),
-      ...(docId ? { docId } : {}),
-    });
-    // The doc was swapped out while we serialized: these bytes belong to a
-    // session that is over, and its journal was cleared by the switch.
-    if (uid !== currentDocUid) return true;
-    // A recovered-but-not-yet-saved draft carries its ORIGINAL journal
-    // savedAt forward, so the stale-overwrite guard survives relaunches and
-    // mode switches even though this write stamps savedAt = now.
-    const recoveredFrom = recoveredDraftJournalSavedAt(uid);
-    await host.writeJournal({
-      uid,
-      filename: filename ?? 'Untitled',
-      // Keep the handle as-is: Electron path string OR the browser's
-      // FileSystemFileHandle (both survive the journal round-trip).
-      handle,
-      format,
-      savedAt: new Date().toISOString(),
-      ...(recoveredFrom ? { recoveredFromSavedAt: recoveredFrom } : {}),
-      bytes,
-    });
-    return true;
-  } catch (err) {
-    console.warn('Journal write failed:', err);
-    return false;
-  }
+ *  there was nothing to do (see DocumentHost.writeJournalNow). */
+function runJournalWrite(): Promise<boolean> {
+  return singleDocHost.writeJournalNow();
 }
 
 /** Clear the journal for the current single-doc session — called
  *  after a successful save and on New / Open (which replace the
  *  doc). Best-effort; logs failures silently. */
-async function clearCurrentJournal(): Promise<void> {
-  const host = getHost();
-  if (!host.journalsSupported) return;
-  try {
-    await host.deleteJournal(currentDocUid);
-  } catch (err) {
-    console.warn('Journal delete failed:', err);
-  }
+function clearCurrentJournal(): Promise<void> {
+  return singleDocHost.clearJournal();
 }
 
 /** Layout-aware clean token for the active doc — capture it RIGHT
@@ -9379,17 +9285,7 @@ function captureActiveDocCleanToken(): () => boolean {
     const token = multiDocCaptureFocusedCleanToken();
     if (token) return token;
   }
-  return captureCleanToken({
-    editGen: () => currentDocEditGen,
-    markClean: () => {
-      // Direct flag clear — markCurrentDocClean() would bump the
-      // generation and wrongly invalidate other in-flight tokens.
-      currentDocDirty = false;
-    },
-    clearJournal: () => {
-      void clearCurrentJournal();
-    },
-  });
+  return singleDocHost.captureCleanToken();
 }
 
 async function runAutosaveAttempt(): Promise<void> {
@@ -9760,7 +9656,7 @@ async function handleUserCloseRequest(): Promise<void> {
 async function handleUserCloseRequestInner(
   electronHost: NonNullable<ReturnType<typeof getElectronHost>>,
 ): Promise<void> {
-  // Multi-pane: `currentDocDirty` only tracks the single-doc view, so the quit
+  // Multi-pane: `singleDocHost.dirty` only tracks the single-doc view, so the quit
   // must ask the SHELL to prompt for every unsaved pane before closing —
   // otherwise closing the window silently discards their work. (Sessions persist
   // automatically on quit, so no per-doc session dialog.) A cancel / failed save
@@ -9801,7 +9697,7 @@ async function handleUserCloseRequestInner(
     }
     // 'run-normal' → fall through to the dirty/save flow below.
   }
-  if (!currentDocDirty) {
+  if (!singleDocHost.dirty) {
     await electronHost.closeSelf();
     return;
   }
@@ -11108,17 +11004,14 @@ async function journalAllForModeSwitch(): Promise<ModeSwitchDoc[]> {
   // Untouched onboarding starter — nothing real is open in this
   // window. Journaling it would reopen a redundant Untitled doc
   // in the new layout.
-  if (isPristineStarter && !currentDocDirty) return [];
-  if (journalTimer !== null) {
-    window.clearTimeout(journalTimer);
-    journalTimer = null;
-  }
+  if (isPristineStarter && !singleDocHost.dirty) return [];
+  singleDocHost.journal.cancel();
   // A failed journal must abort the switch (the caller's catch reverts
   // and tells the user) instead of reloading as if the doc were safe.
   if (!(await runJournalWrite())) {
     throw new Error(`the recovery copy of "${currentDocFilename ?? 'Untitled'}" could not be written`);
   }
-  return [{ uid: currentDocUid, dirty: currentDocDirty }];
+  return [{ uid: currentDocUid, dirty: singleDocHost.dirty }];
 }
 
 /** Startup recovery — read any unsaved journals from the previous

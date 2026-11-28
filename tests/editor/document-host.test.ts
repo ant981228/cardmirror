@@ -1,0 +1,289 @@
+/**
+ * DocumentHost (document-host.ts): the debounced journal/autosave
+ * writes and the journal write itself, shared by the single-pane
+ * session and the three-pane shell's records. These pin the timing
+ * and ordering rules both layouts relied on before the code was
+ * shared.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorState } from 'prosemirror-state';
+import { schema } from '../../src/schema/index.js';
+import {
+  AUTOSAVE_DELAY_MS,
+  DocumentHost,
+  JOURNAL_DELAY_MS,
+  PENDING_WRITE_MAX_WAIT_MS,
+  PendingWrite,
+  type DocIdentitySnapshot,
+} from '../../src/editor/document-host.js';
+import * as hostModule from '../../src/editor/host/index.js';
+import type { JournalEntry } from '../../src/editor/host/types.js';
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('PendingWrite', () => {
+  it('fires once, delay after the LAST schedule', async () => {
+    const run = vi.fn(async () => {});
+    const w = new PendingWrite(3000, run, () => {});
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(2000);
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(run).not.toHaveBeenCalled();
+    expect(w.armed).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(w.armed).toBe(false);
+  });
+
+  it('stops pushing the write back once edits have been pending for the max wait', async () => {
+    const run = vi.fn(async () => {});
+    const w = new PendingWrite(3000, run, () => {}, 10_000);
+    // An edit every 2s: the 3s quiet gap never comes.
+    for (let t = 0; t < 10_000; t += 2000) {
+      w.schedule();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(run).not.toHaveBeenCalled();
+    w.schedule(); // 10s pending: this one fires at once
+    await vi.advanceTimersByTimeAsync(0);
+    expect(run).toHaveBeenCalledTimes(1);
+    // The anchor resets: the next edit waits the full delay again.
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs strictly one after another, in order', async () => {
+    const log: string[] = [];
+    let release!: () => void;
+    let n = 0;
+    const w = new PendingWrite(
+      100,
+      async () => {
+        const id = ++n;
+        log.push(`start ${id}`);
+        if (id === 1) await new Promise<void>((r) => (release = r));
+        log.push(`end ${id}`);
+      },
+      () => {},
+    );
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(100);
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(log).toEqual(['start 1']); // second round waits for the first
+    release();
+    await w.settled();
+    expect(log).toEqual(['start 1', 'end 1', 'start 2', 'end 2']);
+  });
+
+  it('a run that throws goes to onCrash and does not end the chain', async () => {
+    const crashes: unknown[] = [];
+    let n = 0;
+    const w = new PendingWrite(
+      100,
+      async () => {
+        if (++n === 1) throw new Error('boom');
+      },
+      (err) => crashes.push(err),
+    );
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(100);
+    await w.settled();
+    w.schedule();
+    await vi.advanceTimersByTimeAsync(100);
+    await w.settled();
+    expect(n).toBe(2);
+    expect(crashes).toHaveLength(1);
+  });
+
+  it('cancel drops a waiting write; flush fires it now; both are no-ops when idle', async () => {
+    const run = vi.fn(async () => {});
+    const w = new PendingWrite(3000, run, () => {});
+    w.cancel();
+    w.flush();
+    expect(run).not.toHaveBeenCalled();
+    w.schedule();
+    w.cancel();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(run).not.toHaveBeenCalled();
+    w.schedule();
+    w.flush();
+    await w.settled();
+    expect(run).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(run).toHaveBeenCalledTimes(1); // the timer was consumed
+  });
+});
+
+describe('DocumentHost', () => {
+  const doc = schema.nodes['doc']!.createChecked(null, [
+    schema.nodes['paragraph']!.create(null, schema.text('hello')),
+  ]);
+  const state = EditorState.create({ doc });
+
+  function fakePlatform(opts: { supported?: boolean; failWrite?: boolean } = {}) {
+    const written: JournalEntry[] = [];
+    const deleted: string[] = [];
+    vi.spyOn(hostModule, 'getHost').mockReturnValue({
+      journalsSupported: opts.supported ?? true,
+      writeJournal: async (entry: JournalEntry) => {
+        if (opts.failWrite) throw new Error('disk full');
+        written.push(entry);
+      },
+      deleteJournal: async (uid: string) => {
+        deleted.push(uid);
+      },
+    } as never);
+    return { written, deleted };
+  }
+
+  function makeHost(over: Partial<DocIdentitySnapshot> = {}, runAutosave = vi.fn(async () => {})) {
+    const identity: DocIdentitySnapshot = {
+      uid: 'doc-1',
+      filename: 'File.cmir',
+      handle: '/tmp/File.cmir',
+      format: 'cmir',
+      docId: 'learn-id',
+      ...over,
+    };
+    const crashes: unknown[] = [];
+    const host = new DocumentHost({
+      identity: () => identity,
+      state: () => state,
+      runAutosave,
+      onAutosaveCrash: (err) => crashes.push(err),
+    });
+    return { host, identity, runAutosave, crashes };
+  }
+
+  it('writes the journal under the document identity, a debounce after the edit', async () => {
+    const { written } = fakePlatform();
+    const { host } = makeHost();
+    host.journal.schedule();
+    await vi.advanceTimersByTimeAsync(JOURNAL_DELAY_MS - 1);
+    expect(written).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    await host.journal.settled();
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({
+      uid: 'doc-1',
+      filename: 'File.cmir',
+      handle: '/tmp/File.cmir',
+      format: 'cmir',
+    });
+    expect(written[0]!.bytes.byteLength).toBeGreaterThan(0);
+    expect(written[0]!.recoveredFromSavedAt).toBeUndefined();
+  });
+
+  it('a never-named document journals as "Untitled"', async () => {
+    const { written } = fakePlatform();
+    const { host } = makeHost({ filename: null, handle: null, format: null, docId: null });
+    expect(await host.writeJournalNow()).toBe(true);
+    expect(written[0]).toMatchObject({ filename: 'Untitled', handle: null, format: null });
+  });
+
+  it('does not journal bytes under the wrong document when the document is swapped mid-write', async () => {
+    const { written } = fakePlatform();
+    const { host, identity } = makeHost();
+    const pending = host.writeJournalNow();
+    identity.uid = 'doc-2'; // the session moved on while serializing
+    expect(await pending).toBe(true);
+    expect(written).toHaveLength(0);
+  });
+
+  it('reports a failed write as false, and "nothing to do" as true', async () => {
+    fakePlatform({ failWrite: true });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await makeHost().host.writeJournalNow()).toBe(false);
+    vi.restoreAllMocks();
+    const { written } = fakePlatform({ supported: false });
+    expect(await makeHost().host.writeJournalNow()).toBe(true);
+    expect(written).toHaveLength(0);
+  });
+
+  it('clearJournal deletes the CURRENT identity\'s entry', async () => {
+    const { deleted } = fakePlatform();
+    const { host, identity } = makeHost();
+    await host.clearJournal();
+    identity.uid = 'doc-9';
+    await host.clearJournal();
+    expect(deleted).toEqual(['doc-1', 'doc-9']);
+  });
+
+  it('autosave runs a debounce after the edit; a crash is reported and the next round still runs', async () => {
+    fakePlatform();
+    let n = 0;
+    const run = vi.fn(async () => {
+      if (++n === 1) throw new Error('guard line');
+    });
+    const { host, crashes } = makeHost({}, run);
+    host.autosave.schedule();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    await host.autosave.settled();
+    expect(crashes).toHaveLength(1);
+    host.autosave.schedule();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS);
+    await host.autosave.settled();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(PENDING_WRITE_MAX_WAIT_MS).toBe(30_000);
+  });
+
+  it('an edit marks the document dirty; a save that saw no later edit marks it clean and drops the journal', async () => {
+    const { deleted } = fakePlatform();
+    const { host } = makeHost();
+    expect(host.dirty).toBe(false);
+    host.noteEdit();
+    expect(host.dirty).toBe(true);
+    const commit = host.captureCleanToken();
+    expect(commit()).toBe(true);
+    expect(host.dirty).toBe(false);
+    await Promise.resolve();
+    expect(deleted).toEqual(['doc-1']);
+  });
+
+  it('a save overtaken by an edit, or by the document being replaced, does not mark it clean', async () => {
+    const { deleted } = fakePlatform();
+    const { host } = makeHost();
+    host.noteEdit();
+    const overtaken = host.captureCleanToken();
+    host.noteEdit(); // typed while the write was in flight
+    expect(overtaken()).toBe(false);
+    expect(host.dirty).toBe(true);
+
+    const stale = host.captureCleanToken();
+    host.resetClean(); // another document was opened in the meantime
+    host.noteEdit();
+    expect(stale()).toBe(false);
+    expect(host.dirty).toBe(true);
+    await Promise.resolve();
+    expect(deleted).toEqual([]);
+  });
+
+  it('two saves in flight both commit: a commit does not invalidate the other token', () => {
+    fakePlatform();
+    const { host } = makeHost();
+    host.noteEdit();
+    const a = host.captureCleanToken();
+    const b = host.captureCleanToken();
+    expect(a()).toBe(true);
+    expect(b()).toBe(true);
+  });
+
+  it('setDirty changes the flag without invalidating an in-flight save', () => {
+    fakePlatform();
+    const { host } = makeHost();
+    const token = host.captureCleanToken();
+    host.setDirty(true); // restoring a saved dirty state
+    expect(host.dirty).toBe(true);
+    expect(token()).toBe(true);
+    expect(host.dirty).toBe(false);
+  });
+});

@@ -47,6 +47,7 @@ import { NUMBERING_REFRESH, numberingDisplaySig } from './numbering-plugin.js';
 import { getHost, getElectronHost, isSameOpenHandle, type OpenedFile } from './host/index.js';
 import { isFileOpenInAnotherWindow } from './window-coordination.js';
 import { getCommentsState, loadThreads, type Thread } from './comments-plugin.js';
+import { DocumentHost } from './document-host.js';
 import { learnStore, type ShowInContextRequest } from './learn-store-host.js';
 import { resolveDescriptor, type AnchorDescriptor } from './learn-anchor.js';
 import { preciseScrollIntoView } from './precise-scroll.js';
@@ -85,7 +86,6 @@ import {
 import { isUntouchedBlank, makeBlankDoc } from './blank-doc.js';
 import { opensAsBlank, blankDocumentBytes } from './empty-open.js';
 import { homeScreen } from './home-screen.js';
-import { captureCleanToken } from './save-clean-token.js';
 import { scheduleIdle, cancelIdle, type IdleHandle } from './idle-scheduler.js';
 import { getSpeechDocResolver } from './speech-doc-registry.js';
 import { sendToSpeech as runSendToSpeech } from './speech-doc-send.js';
@@ -200,92 +200,25 @@ function pushPaneDocInfo(uid: string, filename: string | null): void {
   void electron.docInfoUpdate(uid, filename);
 }
 
-/** Debounce window for per-DocRecord journal writes. */
-const RECORD_JOURNAL_DELAY_MS = 3000;
-/** See index.ts PENDING_WRITE_MAX_WAIT_MS: a write pending this long fires
- *  on the next edit instead of being pushed back again. */
-const PENDING_WRITE_MAX_WAIT_MS = 30_000;
-
-// Per-record write chains: with the gzip step async, two debounce
-// rounds for the SAME record could otherwise overlap in flight and
-// land out of order (older bytes clobbering newer). Rounds for
-// different records are independent (distinct uids / files).
-const recordJournalChains = new WeakMap<DocRecord, Promise<void>>();
-const recordAutosaveChains = new WeakMap<DocRecord, Promise<void>>();
-
 /** Re-arm the journal-write timer for `record` after a doc edit.
  *  No-op when the host doesn't support journaling. */
 function scheduleJournalForRecord(record: DocRecord): void {
-  const host = getHost();
-  if (!host.journalsSupported) return;
-  if (record.journalTimer !== null) window.clearTimeout(record.journalTimer);
-  const now = Date.now();
-  if (record.journalPendingSince === null) record.journalPendingSince = now;
-  const overdue = now - record.journalPendingSince >= PENDING_WRITE_MAX_WAIT_MS;
-  record.journalTimer = window.setTimeout(() => {
-    record.journalTimer = null;
-    record.journalPendingSince = null;
-    const prev = recordJournalChains.get(record) ?? Promise.resolve();
-    recordJournalChains.set(
-      record,
-      prev
-        .then(() => runJournalForRecord(record))
-        .then(() => undefined)
-        .catch((err) => console.warn('Journal (record) write crashed:', err)),
-    );
-  }, overdue ? 0 : RECORD_JOURNAL_DELAY_MS);
+  if (!getHost().journalsSupported) return;
+  record.host.journal.schedule();
 }
 
-/** Actually serialize + write `record`'s current doc as a journal
- *  entry under its uid. Logs failures; returns false so the mode-switch
- *  flow (the one caller that must know) can abort instead of reloading
- *  as if the doc were safe. The debounced path ignores the result. */
-async function runJournalForRecord(record: DocRecord): Promise<boolean> {
-  const host = getHost();
-  if (!host.journalsSupported) return true;
-  try {
-    const state = record.view.state;
-    const bytes = await serializeNativeAsync(state.doc, {
-      threads: Array.from(getCommentsState(state).threads.values()),
-      ...(record.docId ? { docId: record.docId } : {}),
-    });
-    // A recovered-but-not-yet-saved draft carries its ORIGINAL journal
-    // savedAt forward, so the stale-overwrite guard survives relaunches and
-    // mode switches even though this write stamps savedAt = now.
-    const recoveredFrom = recoveredDraftJournalSavedAt(record.uid);
-    await host.writeJournal({
-      uid: record.uid,
-      filename: record.filename,
-      // Electron path string OR the browser's FileSystemFileHandle (both
-      // survive the journal round-trip).
-      handle: record.handle,
-      format: record.format,
-      savedAt: new Date().toISOString(),
-      ...(recoveredFrom ? { recoveredFromSavedAt: recoveredFrom } : {}),
-      bytes,
-    });
-    return true;
-  } catch (err) {
-    console.warn('Journal write failed:', err);
-    return false;
-  }
+/** Serialize + write `record`'s current doc as a journal entry under
+ *  its uid. False when the write failed (see
+ *  DocumentHost.writeJournalNow). */
+function runJournalForRecord(record: DocRecord): Promise<boolean> {
+  return record.host.writeJournalNow();
 }
 
 /** Delete the journal entry for `record`. Called on successful
  *  save and on explicit close. */
-async function clearJournalForRecord(record: DocRecord): Promise<void> {
-  const host = getHost();
-  if (!host.journalsSupported) return;
-  try {
-    await host.deleteJournal(record.uid);
-  } catch (err) {
-    console.warn('Journal delete failed:', err);
-  }
+function clearJournalForRecord(record: DocRecord): Promise<void> {
+  return record.host.clearJournal();
 }
-
-/** Debounce delay before an autosave attempt fires after the user
- *  pauses editing. Matches the single-doc constant in editor/index.ts. */
-const AUTOSAVE_DELAY_MS = 5000;
 
 /** Per-DocRecord autosave attempt. Like the single-doc
  *  `runAutosaveAttempt`, but bound to `record` instead of the
@@ -310,18 +243,9 @@ async function runAutosaveForRecord(record: DocRecord): Promise<void> {
   try {
     // Capture before serializing — keystrokes during the write are not
     // in the saved bytes and must keep the record dirty + journaled.
-    const commitClean = captureCleanToken({
-      editGen: () => record.editGen,
-      markClean: () => {
-        record.dirty = false;
-      },
-      // Successful save → drop the journal. Mirrors the single-doc
-      // post-save journal cleanup so a re-crash doesn't surface a
-      // recovery offer for a doc that's already on disk.
-      clearJournal: () => {
-        void clearJournalForRecord(record);
-      },
-    });
+    // A successful save also drops the journal, so a re-crash doesn't
+    // surface a recovery offer for a doc that's already on disk.
+    const commitClean = record.host.captureCleanToken();
     const state = record.view.state;
     const threads = Array.from(getCommentsState(state).threads.values());
     const bytes = await serializeNativeAsync(state.doc, {
@@ -361,23 +285,7 @@ async function runAutosaveForRecord(record: DocRecord): Promise<void> {
  *  inner check short-circuits before scheduling. */
 function scheduleAutosaveForRecord(record: DocRecord): void {
   if (!record.autosaveEnabled) return;
-  if (record.autosaveTimer !== null) window.clearTimeout(record.autosaveTimer);
-  const now = Date.now();
-  if (record.autosavePendingSince === null) record.autosavePendingSince = now;
-  const overdue = now - record.autosavePendingSince >= PENDING_WRITE_MAX_WAIT_MS;
-  record.autosaveTimer = window.setTimeout(() => {
-    record.autosaveTimer = null;
-    record.autosavePendingSince = null;
-    const prev = recordAutosaveChains.get(record) ?? Promise.resolve();
-    // .catch keeps the chain fulfilled — one guard-line throw must not kill
-    // this record's autosave for the session (same fix as the single-doc chain).
-    recordAutosaveChains.set(
-      record,
-      prev
-        .then(() => runAutosaveForRecord(record))
-        .catch((err) => reportAutosaveFailure(record.filename, err)),
-    );
-  }, overdue ? 0 : AUTOSAVE_DELAY_MS);
+  record.host.autosave.schedule();
 }
 
 /**
@@ -442,12 +350,11 @@ interface DocRecord {
    *  dblclick in progress unless the rebuild waits for a typing
    *  pause. */
   heavyUpdateTimer: IdleHandle | null;
-  /** Debounce timer for the crash-recovery journal write. Re-armed
-   *  by every doc-changing transaction; fires `~3s` later with a
-   *  cmir snapshot of this record's current doc. */
-  journalTimer: number | null;
-  /** When the first not-yet-written edit landed (max-wait anchor). */
-  journalPendingSince: number | null;
+  /** This document's host (document-host.ts): the unsaved-changes flag
+   *  (`host.dirty` — drives the per-pane close prompt), the
+   *  crash-recovery journal and the autosave debounce, re-armed by
+   *  every doc-changing transaction. */
+  host: DocumentHost;
   /** Per-doc read-mode state. Multi-doc treats read mode as a
    *  property of an individual open doc — the ribbon toggle flips
    *  this for the focused pane only, leaving other panes untouched. */
@@ -464,25 +371,12 @@ interface DocRecord {
    *  AND the record is saved-as-.cmir, edits debounce into a
    *  per-record `saveExisting` call after `AUTOSAVE_DELAY_MS`. */
   autosaveEnabled: boolean;
-  /** Debounce timer for the per-record autosave write. */
-  autosaveTimer: number | null;
-  autosavePendingSince: number | null;
   /** Stable per-document id for the Learn annotation layer (SPEC §3.1).
    *  Read from the file on open; minted on first save (`ensureActiveDocId`
    *  in index.ts, via `setFocusedDocId`); null for a never-saved doc (its
    *  annotations key to `uid` until that mint rekeys them). Persisted into
    *  the file by every save / autosave / journal write. */
   docId: string | null;
-  /** True when this record has unsaved changes — set on any
-   *  doc-changing transaction, cleared on a successful save
-   *  (manual or autosave). Drives the per-pane close-confirm
-   *  prompt: a clean pane closes without prompting. */
-  dirty: boolean;
-  /** Edit generation — bumped on every doc-changing transaction. Saves
-   *  capture it right before serializing so a save that completes after
-   *  further edits can't wrongly mark those edits clean (see
-   *  save-clean-token.ts). */
-  editGen: number;
 }
 
 /**
@@ -601,7 +495,7 @@ class DocSwitcherOverlay {
       name.className = 'pmd-doc-switcher-item-name';
       name.textContent = rec.filename || '(untitled)';
       item.appendChild(name);
-      if (rec.dirty) {
+      if (rec.host.dirty) {
         const mark = document.createElement('span');
         mark.className = 'pmd-doc-switcher-item-dirty';
         mark.textContent = '●';
@@ -1046,7 +940,7 @@ class Slot {
     // Focus this pane so the confirm dialogs + save commands (which route via
     // `activeFile()`) target THIS doc, not whichever pane happened to be focused
     // when the user clicked ×.
-    if (coedited || closing.dirty) this.shell.focusSlot(this);
+    if (coedited || closing.host.dirty) this.shell.focusSlot(this);
     // Unsaved-file prompt (save / save-as / discard / cancel). Returns false to
     // abort the close.
     const runDirtyPrompt = async (): Promise<boolean> => {
@@ -1063,8 +957,8 @@ class Slot {
       // 'keep' → the session record holds the content; close without a file
       // prompt. 'run-normal' → the session was ended/left; still offer to save
       // the local file if it's dirty.
-      if (co === 'run-normal' && closing.dirty && !(await runDirtyPrompt())) return false;
-    } else if (closing.dirty && !(await runDirtyPrompt())) {
+      if (co === 'run-normal' && closing.host.dirty && !(await runDirtyPrompt())) return false;
+    } else if (closing.host.dirty && !(await runDirtyPrompt())) {
       return false;
     }
     this.detachVisible();
@@ -1072,14 +966,8 @@ class Slot {
       cancelIdle(closing.heavyUpdateTimer);
       closing.heavyUpdateTimer = null;
     }
-    if (closing.journalTimer !== null) {
-      window.clearTimeout(closing.journalTimer);
-      closing.journalTimer = null;
-    }
-    if (closing.autosaveTimer !== null) {
-      window.clearTimeout(closing.autosaveTimer);
-      closing.autosaveTimer = null;
-    }
+    closing.host.journal.cancel();
+    closing.host.autosave.cancel();
     // Explicit close → drop the journal. Recovery is for crashes,
     // not "I changed my mind." If the user wanted to keep this
     // doc, they should have saved.
@@ -1144,7 +1032,7 @@ class Slot {
    *  drops that doc's recovery journal so it doesn't resurface next launch. */
   async promptSaveDirtyForQuit(): Promise<boolean> {
     for (const rec of [...this.stack]) {
-      if (!rec.dirty) continue;
+      if (!rec.host.dirty) continue;
       this.showRecord(rec); // surface it so the prompt has context
       this.shell.focusSlot(this); // save commands route via the focused doc
       const choice = await confirmCloseUnsaved();
@@ -1393,7 +1281,7 @@ class Slot {
       await this.closeVisible();
       return;
     }
-    if (rec.dirty) {
+    if (rec.host.dirty) {
       // Surface the doc so the user can see what they're being
       // asked about, AND so save commands route to it.
       this.showRecord(rec);
@@ -1415,20 +1303,14 @@ class Slot {
       cancelIdle(rec.heavyUpdateTimer);
       rec.heavyUpdateTimer = null;
     }
-    if (rec.journalTimer !== null) {
-      window.clearTimeout(rec.journalTimer);
-      rec.journalTimer = null;
-    }
-    if (rec.autosaveTimer !== null) {
-      window.clearTimeout(rec.autosaveTimer);
-      rec.autosaveTimer = null;
-    }
+    rec.host.journal.cancel();
+    rec.host.autosave.cancel();
     // And delete the journal it already has. Cancelling the timer covers
     // only a write still pending; the usual order is edit, journal written,
     // save, close — and that journal stayed on disk, so the closed document
     // came back as a crash-recovery draft at the next launch. After any
     // write still in flight, so it cannot land behind the delete.
-    void (recordJournalChains.get(rec) ?? Promise.resolve()).then(() => clearJournalForRecord(rec));
+    void rec.host.journal.settled().then(() => clearJournalForRecord(rec));
     // Clear speech-doc designation if the closing record was it.
     const speechResolver = getSpeechDocResolver();
     if (speechResolver.isSpeechByUid(rec.uid)) {
@@ -1450,7 +1332,7 @@ class Slot {
  *  made with no undo history, and not the speech doc or a co-edited
  *  doc (both carry meaning beyond their content). */
 function isReplaceableUntitled(rec: DocRecord): boolean {
-  if (rec.handle != null || rec.format != null || rec.dirty) return false;
+  if (rec.handle != null || rec.format != null || rec.host.dirty) return false;
   if (getSpeechDocResolver().isSpeechByUid(rec.uid)) return false;
   if (collabCopresenceFor(rec.uid) != null) return false;
   return isUntouchedBlank(rec.view.state);
@@ -2476,16 +2358,13 @@ class MultiPaneShell {
     // activation is fresh — the timer-fired write has no gesture to
     // prompt from (same as the single-doc toggle).
     if (rec.autosaveEnabled && rec.handle != null) void getHost().ensureWritable(rec.handle);
-    if (!rec.autosaveEnabled && rec.autosaveTimer !== null) {
-      window.clearTimeout(rec.autosaveTimer);
-      rec.autosaveTimer = null;
-    }
+    if (!rec.autosaveEnabled) rec.host.autosave.cancel();
     setActiveView(rec.view);
   }
 
   /** Any open record with unsaved edits? (web unload prompt) */
   anyDirty(): boolean {
-    return SLOT_IDS.some((id) => this.slots[id].stack.some((rec) => rec.dirty));
+    return SLOT_IDS.some((id) => this.slots[id].stack.some((rec) => rec.host.dirty));
   }
 
   /** Flush every pending debounced journal NOW (page is being hidden /
@@ -2493,11 +2372,7 @@ class MultiPaneShell {
   flushJournals(): void {
     for (const id of SLOT_IDS) {
       for (const rec of this.slots[id].stack) {
-        if (rec.journalTimer === null) continue;
-        window.clearTimeout(rec.journalTimer);
-        rec.journalTimer = null;
-        const prev = recordJournalChains.get(rec) ?? Promise.resolve();
-        recordJournalChains.set(rec, prev.then(() => runJournalForRecord(rec)).then(() => undefined).catch(() => undefined));
+        rec.host.journal.flush();
       }
     }
   }
@@ -2510,15 +2385,7 @@ class MultiPaneShell {
   captureFocusedCleanToken(): (() => boolean) | null {
     const rec = this.focusedSlot?.visible;
     if (!rec) return null;
-    return captureCleanToken({
-      editGen: () => rec.editGen,
-      markClean: () => {
-        rec.dirty = false;
-      },
-      clearJournal: () => {
-        void clearJournalForRecord(rec);
-      },
-    });
+    return rec.host.captureCleanToken();
   }
 
   /** The filename currently shown in the focused pane's chip, or
@@ -2541,7 +2408,7 @@ class MultiPaneShell {
   } | null {
     const rec = this.focusedSlot?.visible;
     if (!rec) return null;
-    return { filename: rec.filename, handle: rec.handle, format: rec.format, docId: rec.docId, uid: rec.uid, dirty: rec.dirty };
+    return { filename: rec.filename, handle: rec.handle, format: rec.format, docId: rec.docId, uid: rec.uid, dirty: rec.host.dirty };
   }
 
   /** Set the focused doc's Learn id (minted lazily on first save /
@@ -2705,12 +2572,9 @@ class MultiPaneShell {
     const docs: Array<{ uid: string; dirty: boolean }> = [];
     for (const id of SLOT_IDS) {
       for (const rec of this.slots[id].stack) {
-        if (rec.journalTimer !== null) {
-          window.clearTimeout(rec.journalTimer);
-          rec.journalTimer = null;
-        }
+        rec.host.journal.cancel();
         tasks.push(runJournalForRecord(rec));
-        docs.push({ uid: rec.uid, dirty: rec.dirty });
+        docs.push({ uid: rec.uid, dirty: rec.host.dirty });
       }
     }
     const results = await Promise.all(tasks);
@@ -2762,7 +2626,7 @@ class MultiPaneShell {
       showToast(`Reload failed: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
-    record.dirty = false; // discarding is the option's stated effect: close without prompting
+    record.host.setDirty(false); // discarding is the option's stated effect: close without prompting
     await slot.closeRecord(record);
     const fresh = buildDocRecord(file.name, parsed.doc, slot, {
       handle: file.handle,
@@ -2809,7 +2673,7 @@ class MultiPaneShell {
     // saved, so it arrives dirty (close-X prompts until the user
     // saves). A mode-switch reopen of a doc that was CLEAN before
     // the switch arrives clean — its on-disk file already matches.
-    record.dirty = entry.dirty;
+    record.host.setDirty(entry.dirty);
     slot.push(record);
     // Same focus-after-mount as every other slot-populating path
     // (2026-07-27 focus audit) — this one runs on crash recovery AND
@@ -3797,8 +3661,7 @@ function buildDocRecord(
       // Suppressed while the benchmark drives temporary edits (reverted from a
       // snapshot — must never reach disk or mark the record dirty).
       if (tx.docChanged && !isBenchmarkActive()) {
-        record.dirty = true;
-        record.editGen++;
+        record.host.noteEdit();
         scheduleAutosaveForRecord(record);
         scheduleJournalForRecord(record);
       }
@@ -3958,9 +3821,20 @@ function buildDocRecord(
     savedNavScrollTop: 0,
 
     heavyUpdateTimer: null,
-    journalTimer: null,
-    journalPendingSince: null,
-    autosavePendingSince: null,
+    host: new DocumentHost({
+      identity: () => ({
+        uid: record.uid,
+        filename: record.filename,
+        handle: record.handle,
+        format: record.format,
+        docId: record.docId,
+      }),
+      state: () => record.view.state,
+      runAutosave: () => runAutosaveForRecord(record),
+      // One guard-line throw must not kill this record's autosave for
+      // the session (same as the single-doc host).
+      onAutosaveCrash: (err) => reportAutosaveFailure(record.filename, err),
+    }),
     // New docs always start with read mode OFF. The user toggles
     // it per-pane via the ribbon command after opening.
     readMode: false,
@@ -3970,13 +3844,10 @@ function buildDocRecord(
     // Off by default, but a file the user previously turned autosave
     // ON for restores that choice across close + reopen (keyed by path).
     autosaveEnabled: isAutosaveOnForPath(opts.handle),
-    autosaveTimer: null,
     docId: opts.docId ?? null,
     // Fresh doc: clean. Flipped on first doc-changing transaction;
     // cleared on a successful save (per-record autosave OR the
     // single-doc save flow firing through the clean-token hook).
-    dirty: false,
-    editGen: 0,
   };
   // Publish (uid, view) so the speech-doc resolver can resolve uids
   // back to live views and (on Electron) so main learns which
