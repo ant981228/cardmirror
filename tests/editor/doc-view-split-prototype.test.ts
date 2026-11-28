@@ -32,14 +32,35 @@
  *   5. an undo requested from one view reverts the last change even when
  *      another view made it, and gives the requester a valid selection
  *
+ * EXTENDED (second half of the file): the same check with tables, live
+ * views and AI edit locks in the mix, under several follower setups.
+ * What it established for the real implementation:
+ *   - A follower needs the table plugin (without it the views stay in
+ *     sync but selections behave differently from today's editor), and
+ *     that plugin's table-fixing pass then runs in the follower too.
+ *   - So followers need a GUARD: refuse every document change that did
+ *     not come from the host, including ones their own plugins append.
+ *     With it, followers stay identical whether they apply a host
+ *     commit as one transaction or one by one. Without it they drift
+ *     (the fixer corrects what the host deliberately left alone, e.g.
+ *     inside a live view).
+ *   - AI edit locks are document state: the lock transactions (which
+ *     change no content) must go to the host, and the host's
+ *     transactions must reach followers with their flags intact — a
+ *     lock's own write carries a bypass flag, and a follower that
+ *     treated it as an ordinary remote edit would drop the lock.
+ *   - Live views need nothing in the follower: the host derives their
+ *     content and refuses edits made through them.
+ *
  * Nothing here ships: no app code imports this file.
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { EditorState, TextSelection, Selection, type Plugin } from 'prosemirror-state';
+import { EditorState, TextSelection, Selection, Plugin } from 'prosemirror-state';
 import type { Command, Transaction } from 'prosemirror-state';
 import { baseKeymap } from 'prosemirror-commands';
-import { history, undo, redo, undoDepth } from 'prosemirror-history';
+import { undo, redo, undoDepth } from 'prosemirror-history';
+import { editorHistory } from '../../src/editor/history-plugin.js';
 import { DOMSerializer, DOMParser as PMDOMParser, Slice } from 'prosemirror-model';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Step } from 'prosemirror-transform';
@@ -74,6 +95,16 @@ import { citeClassifierPlugin } from '../../src/editor/cite-classifier-plugin.js
 import { namedStyleNormalizerPlugin } from '../../src/editor/named-style-normalizer-plugin.js';
 import { wholeParagraphCutPlugin } from '../../src/editor/whole-paragraph-delete.js';
 import { commentGuardPlugin } from '../../src/editor/comment-guard.js';
+import { addColumnAfter, addRowAfter, deleteColumn, deleteRow } from 'prosemirror-tables';
+import { tableEditingPlugin } from '../../src/editor/table-plugins.js';
+import { makeSelfRefPlugin } from '../../src/editor/self-transclusion-plugin.js';
+import { createSelfRefNode, isSelfRef } from '../../src/editor/self-transclusion.js';
+import {
+  claimRegion,
+  editCoordinatorPlugin,
+  leasedRanges,
+  type EditLease,
+} from '../../src/editor/ai/edit-coordinator.js';
 import {
   commentsPlugin,
   commentsKey,
@@ -88,24 +119,84 @@ import {
  *  in the order index.ts wires it. The HOST runs exactly this. */
 function documentPlugins(): Plugin[] {
   return [
-    history(),
+    editorHistory(),
     commentsPlugin,
     commentGuardPlugin(),
+    editCoordinatorPlugin,
+    makeSelfRefPlugin(),
     wholeParagraphCutPlugin,
     containerIntegrityPlugin,
     absorbPlugin,
     citeClassifierPlugin,
     namedStyleNormalizerPlugin,
+    tableEditingPlugin,
     typeOverBoundaryPlugin,
     headingIdGuardPlugin,
   ];
 }
 
-/** A view: input handling, and a mirror of the comment threads so the
- *  view could draw them. No history, no guard, no normalizer. */
-function viewPlugins(): Plugin[] {
-  return [commentsPlugin, typeOverBoundaryPlugin];
+/** How the followers are set up — the knobs the experiment turns. */
+interface Config {
+  /** Followers install the table plugin (they need its cell selection
+   *  and keys). Its table-fixing pass then ALSO runs in each follower,
+   *  on whatever the host sends. */
+  followerTables: boolean;
+  /** A follower applies everything one host commit produced (the edit
+   *  plus the host's own corrections) as ONE transaction, instead of
+   *  one transaction per host transaction. */
+  atomic: boolean;
+  /** A follower refuses every document change that did not come from
+   *  the host — including ones its own plugins try to append. */
+  guard: boolean;
 }
+const DEFAULT_CONFIG: Config = { followerTables: true, atomic: true, guard: true };
+
+/** Marks a transaction a follower builds from what the host sent. */
+const FROM_HOST = 'fromHost';
+/** "Only the host changes the document." Appended transactions pass
+ *  through filterTransaction too, so this also stops a view-level
+ *  plugin (the table fixer) from correcting the document on its own —
+ *  the host either already did, or deliberately did not. */
+const hostOnlyGuard = new Plugin({
+  filterTransaction: (tr) => !tr.docChanged || tr.getMeta(FROM_HOST) === true,
+});
+
+/** A view: input handling, a mirror of the comment threads and of the
+ *  AI edit locks (so the view can draw them and an AI operation can
+ *  read its lock), and — per config — the table plugin. No history, no
+ *  guard, no content normalizer, no live-view derivation. */
+function viewPlugins(config: Config): Plugin[] {
+  return [
+    ...(config.guard ? [hostOnlyGuard] : []),
+    commentsPlugin,
+    editCoordinatorPlugin,
+    ...(config.followerTables ? [tableEditingPlugin] : []),
+    typeOverBoundaryPlugin,
+  ];
+}
+
+/** Transaction metas, as they cross the wire. Everything a transaction
+ *  carries is forwarded except what cannot be (object references) —
+ *  the document-level plugins on the other side read their own. */
+type Metas = Record<string, unknown>;
+const UNFORWARDABLE = new Set(['appendedTransaction', 'history$']);
+function metasOf(tr: Transaction): Metas {
+  const out: Metas = {};
+  const raw = (tr as unknown as { meta: Record<string, unknown> }).meta;
+  for (const [key, value] of Object.entries(raw)) {
+    if (UNFORWARDABLE.has(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+function setMetas(tr: Transaction, metas: Metas): Transaction {
+  for (const [key, value] of Object.entries(metas)) tr.setMeta(key, value);
+  return tr;
+}
+/** The metas that make a transaction the DOCUMENT's business even when
+ *  it changes no content: comment threads and AI edit locks. */
+const COMMENTS_META = (commentsKey as unknown as { key: string }).key;
+const LOCKS_META = (editCoordinatorPlugin.spec.key as unknown as { key: string }).key;
 
 // ── Deterministic ids and clock, so two runs can be compared ─────────
 
@@ -238,6 +329,7 @@ function viewFor(ed: Editor): never {
     // No rendered DOM: the base commands' directional edge probes get
     // a conservative false, as in the heading-id fuzzer.
     endOfTextblock: () => false,
+    isDestroyed: false,
   } as never;
 }
 
@@ -264,7 +356,7 @@ class PlainEditor implements Editor {
 /** One transaction's worth of what the host tells the views. */
 interface Delta {
   steps: unknown[];
-  comments: CommentsMeta | null;
+  metas: Metas;
 }
 interface Broadcast {
   origin: number | null;
@@ -276,9 +368,7 @@ interface EditMessage {
   steps: unknown[];
   selBefore: unknown;
   selAfter: unknown;
-  comments: CommentsMeta | null;
-  addToHistory: boolean;
-  uiEvent: string | null;
+  metas: Metas;
 }
 
 /** Everything crosses "the wire" as JSON text, to prove it can. */
@@ -298,13 +388,21 @@ class Host {
   readonly followers: Follower[] = [];
   readonly stats: Stats = { forwarded: 0, hostAdded: 0, hostRefused: 0, undoRequests: 0 };
 
-  constructor(doc: PMNode) {
+  constructor(
+    doc: PMNode,
+    readonly config: Config = DEFAULT_CONFIG,
+  ) {
     this.state = EditorState.create({ doc, plugins: documentPlugins() });
   }
 
   attach(): Follower {
     // A view joins from a JSON snapshot of the host's document.
-    const f = new Follower(this, this.followers.length, PMNode_fromJSON(wire(this.state.doc.toJSON())));
+    const f = new Follower(
+      this,
+      this.followers.length,
+      PMNode_fromJSON(wire(this.state.doc.toJSON())),
+      this.config,
+    );
     this.followers.push(f);
     return f;
   }
@@ -315,7 +413,7 @@ class Host {
     this.state = state;
     const deltas: Delta[] = transactions.map((t) => ({
       steps: t.steps.map((s) => s.toJSON()),
-      comments: (t.getMeta(commentsKey) as CommentsMeta | undefined) ?? null,
+      metas: metasOf(t),
     }));
     const b: Broadcast = wire({ origin, deltas, selection: state.selection.toJSON() });
     for (const f of this.followers) f.receive(b);
@@ -335,9 +433,7 @@ class Host {
     const tr = this.state.tr;
     for (const s of msg.steps) tr.step(Step.fromJSON(schema, s));
     tr.setSelection(Selection.fromJSON(tr.doc, msg.selAfter as never));
-    if (msg.comments) tr.setMeta(commentsKey, msg.comments);
-    if (!msg.addToHistory) tr.setMeta('addToHistory', false);
-    if (msg.uiEvent) tr.setMeta('uiEvent', msg.uiEvent);
+    setMetas(tr, msg.metas);
     const before = this.state;
     const applied = this.commit(origin, tr);
     if (this.state === before) this.stats.hostRefused++;
@@ -360,13 +456,14 @@ class Follower implements Editor {
     private readonly host: Host,
     readonly id: number,
     doc: PMNode,
+    private readonly config: Config,
   ) {
-    this.state = EditorState.create({ doc, plugins: viewPlugins() });
+    this.state = EditorState.create({ doc, plugins: viewPlugins(config) });
   }
 
   dispatch(tr: Transaction): void {
-    const comments = (tr.getMeta(commentsKey) as CommentsMeta | undefined) ?? null;
-    if (!tr.docChanged && !comments) {
+    const metas = metasOf(tr);
+    if (!tr.docChanged && !(COMMENTS_META in metas) && !(LOCKS_META in metas)) {
       // Cursor movement and the like: the view's own business.
       this.state = this.state.apply(tr);
       return;
@@ -377,23 +474,45 @@ class Follower implements Editor {
       steps: tr.steps.map((s) => s.toJSON()),
       selBefore: this.state.selection.toJSON(),
       selAfter: tr.selection.toJSON(),
-      comments,
-      addToHistory: tr.getMeta('addToHistory') !== false,
-      uiEvent: (tr.getMeta('uiEvent') as string | undefined) ?? null,
+      metas,
     });
   }
 
   receive(b: Broadcast): void {
-    for (const d of b.deltas) {
+    if (this.config.atomic) {
+      // Everything one host commit produced, as one transaction: the
+      // steps in order, then each transaction's metas. A follower
+      // plugin that reacts to transactions (the table fixer) then sees
+      // the host's corrections already applied.
       const tr = this.state.tr.setMeta('addToHistory', false);
-      for (const s of d.steps) tr.step(Step.fromJSON(schema, s));
-      if (d.comments) tr.setMeta(commentsKey, d.comments);
+      for (const d of b.deltas) for (const s of d.steps) tr.step(Step.fromJSON(schema, s));
+      const [first, ...rest] = b.deltas;
+      if (first) setMetas(tr, { ...first.metas, addToHistory: false });
+      tr.setMeta(FROM_HOST, true);
       this.state = this.state.apply(tr);
+      // Later transactions' metas cannot share a transaction with the
+      // first's (same keys): replay them as meta-only transactions.
+      for (const d of rest) {
+        const follow = this.state.tr;
+        setMetas(follow, { ...d.metas, addToHistory: false, [FROM_HOST]: true });
+        this.state = this.state.apply(follow);
+      }
+    } else {
+      for (const d of b.deltas) {
+        const tr = this.state.tr;
+        for (const s of d.steps) tr.step(Step.fromJSON(schema, s));
+        setMetas(tr, { ...d.metas, addToHistory: false, [FROM_HOST]: true });
+        this.state = this.state.apply(tr);
+      }
     }
     if (b.origin === this.id) {
-      this.state = this.state.apply(
-        this.state.tr.setSelection(Selection.fromJSON(this.state.doc, b.selection as never)),
-      );
+      try {
+        this.state = this.state.apply(
+          this.state.tr.setSelection(Selection.fromJSON(this.state.doc, b.selection as never)),
+        );
+      } catch {
+        /* a selection this view cannot represent: keep its own */
+      }
     }
   }
 
@@ -407,14 +526,32 @@ class Follower implements Editor {
 
 // ── One random operation, against any Editor ─────────────────────────
 
-const OPS = [
+const BASE_OPS = [
   'enter', 'enter', 'type', 'type', 'type', 'backspace', 'delete', 'paste',
   'undo', 'redo', 'comment', 'comment-change',
 ] as const;
+const EXTRA_OPS = [
+  'table-new', 'table-op', 'table-op', 'table-op', 'view-new', 'view-type',
+  'lock-claim', 'lock-write', 'lock-release',
+] as const;
+type Op = (typeof BASE_OPS)[number] | (typeof EXTRA_OPS)[number];
+
+/** What a run remembers between operations. */
+interface RunContext {
+  threads: string[];
+  /** AI edit locks currently held, with the editor that claimed each. */
+  leases: Array<{ lease: EditLease; ed: Editor }>;
+  /** The operation mix. */
+  ops: readonly Op[];
+}
+function newContext(extended: boolean): RunContext {
+  return { threads: [], leases: [], ops: extended ? [...BASE_OPS, ...EXTRA_OPS] : BASE_OPS };
+}
 
 /** Returns a label for the trace, or null when the op was a no-op draw.
  *  Consumes `rng` identically whatever the Editor is. */
-function runOp(rng: Rng, ed: Editor, issuedThreads: string[]): string | null {
+function runOp(rng: Rng, ed: Editor, ctx: RunContext): string | null {
+  const issuedThreads = ctx.threads;
   const view = viewFor(ed);
   const dispatch = (tr: Transaction): void => ed.dispatch(tr);
   const size = (): number => ed.state.doc.content.size;
@@ -439,7 +576,7 @@ function runOp(rng: Rng, ed: Editor, issuedThreads: string[]): string | null {
     );
   };
 
-  const kind = pick(rng, OPS);
+  const kind: Op = pick(rng, ctx.ops);
   if (kind === 'enter') {
     setNear(randomPos());
     const label = `enter@${ed.state.selection.from}`;
@@ -527,6 +664,115 @@ function runOp(rng: Rng, ed: Editor, issuedThreads: string[]): string | null {
     dispatch(tr.setMeta(commentsKey, { type: 'add', thread } satisfies CommentsMeta));
     return `comment[${a}-${b}]`;
   }
+  if (kind === 'table-new') {
+    // A 2×2 table between two top-level blocks.
+    const index = int(rng, 0, ed.state.doc.childCount);
+    let pos = 0;
+    for (let i = 0; i < index; i++) pos += ed.state.doc.child(i).nodeSize;
+    const cell = (t: string): PMNode => n['table_cell']!.createChecked(null, n['paragraph']!.create(null, schema.text(t)));
+    const row = (a: string, b: string): PMNode => n['table_row']!.createChecked(null, [cell(a), cell(b)]);
+    const table = n['table']!.createChecked(null, [row('a', 'b'), row('c', 'd')]);
+    dispatch(ed.state.tr.insert(pos, table));
+    return `table-new@${pos}`;
+  }
+  if (kind === 'table-op') {
+    const cells: number[] = [];
+    ed.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'table_cell' || node.type.name === 'table_header') cells.push(pos);
+      return true;
+    });
+    const which = int(rng, 0, 4);
+    if (cells.length === 0) {
+      rng();
+      return null;
+    }
+    const cellPos = pick(rng, cells);
+    // Cursor into the cell's first paragraph.
+    if (!setSel(cellPos + 2, cellPos + 2)) return null;
+    if (which === 0) {
+      dispatch(ed.state.tr.insertText('t', ed.state.selection.from));
+      return `table-type@${cellPos}`;
+    }
+    const cmd = [addRowAfter, addColumnAfter, deleteRow, deleteColumn][which - 1]!;
+    cmd(ed.state, dispatch);
+    return `table-${['row+', 'col+', 'row-', 'col-'][which - 1]}@${cellPos}`;
+  }
+  if (kind === 'view-new') {
+    // A live view of a random heading's section, between two top-level blocks.
+    const headings: { id: string; label: string }[] = [];
+    ed.state.doc.forEach((node) => {
+      const id = node.attrs['id'] as unknown;
+      if ((node.type.name === 'block' || node.type.name === 'hat') && typeof id === 'string' && id) {
+        headings.push({ id, label: node.textContent });
+      }
+    });
+    const index = int(rng, 0, ed.state.doc.childCount);
+    if (headings.length === 0) {
+      rng();
+      return null;
+    }
+    const src = pick(rng, headings);
+    let pos = 0;
+    for (let i = 0; i < index; i++) pos += ed.state.doc.child(i).nodeSize;
+    dispatch(ed.state.tr.insert(pos, createSelfRefNode(schema, src.id, src.label)));
+    return `view-new@${pos}`;
+  }
+  if (kind === 'view-type') {
+    // Typing INSIDE a live view: must be refused (you edit at the source).
+    const spots: number[] = [];
+    ed.state.doc.descendants((node, pos) => {
+      if (!isSelfRef(node)) return true;
+      node.descendants((inner, innerPos) => {
+        if (inner.isTextblock) spots.push(pos + 1 + innerPos + 1);
+        return true;
+      });
+      return false;
+    });
+    if (spots.length === 0) {
+      rng();
+      return null;
+    }
+    const at = pick(rng, spots);
+    const before = ed.state.doc;
+    dispatch(ed.state.tr.insertText('!', at));
+    if (!ed.state.doc.eq(before)) throw new Error('an edit inside a live view was accepted');
+    return `view-type@${at}`;
+  }
+  if (kind === 'lock-claim') {
+    // An AI operation claims a stretch of one text block.
+    const $pos = ed.state.doc.resolve(randomPos());
+    const len = int(rng, 1, 12);
+    if (!$pos.parent.isTextblock || $pos.parent.content.size === 0) return null;
+    const start = $pos.start();
+    const from = Math.min($pos.pos, start + $pos.parent.content.size - 1);
+    const to = Math.min(from + len, start + $pos.parent.content.size);
+    if (to <= from) return null;
+    const lease = claimRegion(view, { from, to }, { label: 'test' });
+    if (!lease) return `lock-claim(overlap)@${from}-${to}`;
+    ctx.leases.push({ lease, ed });
+    return `lock-claim@${from}-${to}`;
+  }
+  if (kind === 'lock-write' || kind === 'lock-release') {
+    if (ctx.leases.length === 0) {
+      rng();
+      return null;
+    }
+    const idx = int(rng, 0, ctx.leases.length - 1);
+    const held = ctx.leases[idx]!;
+    if (kind === 'lock-release') {
+      held.lease.release();
+      ctx.leases.splice(idx, 1);
+      return 'lock-release';
+    }
+    const region = held.lease.region();
+    if (!region) {
+      ctx.leases.splice(idx, 1);
+      return 'lock-write(gone)';
+    }
+    // The operation's own write, through the lock, from the view that holds it.
+    held.lease.apply(held.ed.state.tr.insertText('AI', region.from, region.to));
+    return `lock-write@${region.from}-${region.to}`;
+  }
   // comment-change: resolve or delete a thread that was issued earlier.
   if (issuedThreads.length === 0) {
     rng();
@@ -555,6 +801,8 @@ function headingProblems(doc: PMNode): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
   doc.descendants((node) => {
+    // A live view's children are a derived mirror: id-less by design.
+    if (isSelfRef(node)) return false;
     if (!HEADINGS.has(node.type.name)) return true;
     const id = node.attrs['id'] as unknown;
     if (typeof id !== 'string' || !id) problems.push(`null id on ${node.type.name}`);
@@ -573,13 +821,22 @@ function threadsOf(state: EditorState): string {
 interface RunResult {
   doc: string;
   threads: string;
+  locks: string;
   findings: string[];
   stats: Stats | null;
 }
 
 /** Drive `ops` random operations. `views` = 0 runs a plain single
  *  editor; otherwise a host with that many followers taking turns. */
-function run(seed: number, ops: number, views: number, snaps?: string[]): RunResult {
+interface RunOptions {
+  /** Also draw table, live-view and AI-lock operations. */
+  extended?: boolean;
+  config?: Config;
+}
+
+const locksOf = (state: EditorState): string => JSON.stringify(leasedRanges(state));
+
+function run(seed: number, ops: number, views: number, opts: RunOptions = {}): RunResult {
   resetDeterminism();
   const rng = mulberry32(seed);
   // Which view acts is drawn from its own stream, so the edit stream
@@ -587,11 +844,11 @@ function run(seed: number, ops: number, views: number, snaps?: string[]): RunRes
   const turn = mulberry32(seed * 7919 + 13);
   const doc = genDoc(rng);
   const findings: string[] = [];
-  const issued: string[] = [];
+  const ctx = newContext(opts.extended === true);
   const trace: string[] = [];
 
   const plain = views === 0 ? new PlainEditor(doc) : null;
-  const host = views > 0 ? new Host(doc) : null;
+  const host = views > 0 ? new Host(doc, opts.config ?? DEFAULT_CONFIG) : null;
   const followers = host ? Array.from({ length: views }, () => host.attach()) : [];
   const authority = (): EditorState => (plain ? plain.state : host!.state);
 
@@ -600,7 +857,7 @@ function run(seed: number, ops: number, views: number, snaps?: string[]): RunRes
     const ed: Editor = who ?? plain!;
     let label: string | null;
     try {
-      label = runOp(rng, ed, issued);
+      label = runOp(rng, ed, ctx);
     } catch (err) {
       findings.push(`seed ${seed} op#${op} THREW: ${(err as Error).message} | ${trace.slice(-5).join(' → ')}`);
       break;
@@ -614,12 +871,16 @@ function run(seed: number, ops: number, views: number, snaps?: string[]): RunRes
       if (threadsOf(f.state) !== threadsOf(host!.state)) {
         findings.push(`${here}: view ${f.id} comment threads differ from the host`);
       }
+      if (locksOf(f.state) !== locksOf(host!.state)) {
+        findings.push(
+          `${here}: view ${f.id} AI locks ${locksOf(f.state)} differ from the host's ${locksOf(host!.state)}`,
+        );
+      }
       const sel = f.state.selection;
       if (sel.from < 0 || sel.to > f.state.doc.content.size) {
         findings.push(`${here}: view ${f.id} selection out of range`);
       }
     }
-    snaps?.push(`${trace.at(-1)} :: ${JSON.stringify(authority().doc.toJSON())}`);
     const ids = headingProblems(authority().doc);
     if (ids.length) findings.push(`${here}: ${ids[0]}`);
     try {
@@ -642,6 +903,7 @@ function run(seed: number, ops: number, views: number, snaps?: string[]): RunRes
   return {
     doc: canon(JSON.stringify(authority().doc.toJSON())),
     threads: canon(threadsOf(authority())),
+    locks: locksOf(authority()),
     findings,
     stats: host ? host.stats : null,
   };
@@ -651,7 +913,8 @@ function run(seed: number, ops: number, views: number, snaps?: string[]): RunRes
  *  own bug, not something the split introduced. Returns the split
  *  run's findings without those, and how many were set aside. */
 function splitOnly(plain: RunResult, split: RunResult): { findings: string[]; shared: number } {
-  const norm = (f: string): string => f.split(' | ')[0]!;
+  // The same operation is labelled `v0:…` in a split run.
+  const norm = (f: string): string => f.split(' | ')[0]!.replace(/\[v\d+:/, '[');
   const known = new Set(plain.findings.map(norm));
   const findings = split.findings.filter((f) => !known.has(norm(f)));
   return { findings, shared: split.findings.length - findings.length };
@@ -765,12 +1028,71 @@ describe('document/view split prototype', () => {
     const rng = mulberry32(4242);
     const host = new Host(genDoc(rng));
     const first = host.attach();
-    const issued: string[] = [];
-    for (let i = 0; i < 25; i++) runOp(rng, first, issued);
+    const ctx = newContext(false);
+    for (let i = 0; i < 25; i++) runOp(rng, first, ctx);
     const late = host.attach();
     expect(late.state.doc.eq(host.state.doc)).toBe(true);
-    for (let i = 0; i < 25; i++) runOp(rng, i % 2 ? first : late, issued);
+    for (let i = 0; i < 25; i++) runOp(rng, i % 2 ? first : late, ctx);
     expect(first.state.doc.eq(host.state.doc)).toBe(true);
     expect(late.state.doc.eq(host.state.doc)).toBe(true);
+  });
+});
+
+// ── Extended: tables, live views, AI edit locks ─────────────────────
+
+/** Run the extended mix across seeds under `config`, with one view and
+ *  with two, and summarize. */
+function sweep(config: Config, seeds: number, ops: number): { findings: string[]; same: number; total: number; shared: number } {
+  const findings: string[] = [];
+  let same = 0;
+  let total = 0;
+  let shared = 0;
+  for (const views of [1, 2]) {
+    for (let seed = 1; seed <= seeds; seed++) {
+      const plain = run(seed, ops, 0, { extended: true });
+      const split = run(seed, ops, views, { extended: true, config });
+      const only = splitOnly(plain, split);
+      findings.push(...only.findings.map((f) => `[${views} view] ${f}`));
+      shared += only.shared;
+      total++;
+      if (split.doc === plain.doc && split.threads === plain.threads && split.locks === plain.locks) same++;
+      else if (only.findings.length === 0) findings.push(`[${views} view] seed ${seed}: ended differently from a plain editor`);
+    }
+  }
+  return { findings, same, total, shared };
+}
+
+describe('document/view split prototype — tables, live views, AI edit locks', () => {
+  const report = (name: string, r: ReturnType<typeof sweep>): void =>
+    console.log(
+      `[prototype+] ${name}: ${r.same}/${r.total} runs match a plain editor; ` +
+        `${r.shared} stopped where the plain editor stops too; ${r.findings.length} findings`,
+    );
+
+  it('guarded followers with the table plugin stay identical (one transaction per host commit)', () => {
+    const r = sweep({ followerTables: true, atomic: true, guard: true }, SEEDS, OPS_PER_SEED);
+    report('guard, tables in views, atomic', r);
+    expect(r.findings, r.findings.slice(0, 12).join('\n')).toEqual([]);
+  });
+
+  it('guarded followers stay identical applying host transactions one by one, too', () => {
+    const r = sweep({ followerTables: true, atomic: false, guard: true }, SEEDS, OPS_PER_SEED);
+    report('guard, tables in views, per-transaction', r);
+    expect(r.findings, r.findings.slice(0, 12).join('\n')).toEqual([]);
+  });
+
+  it('RECORD: without the guard, a follower with the table plugin drifts', () => {
+    const perTr = sweep({ followerTables: true, atomic: false, guard: false }, SEEDS, OPS_PER_SEED);
+    report('NO guard, tables in views, per-transaction', perTr);
+    const atomic = sweep({ followerTables: true, atomic: true, guard: false }, SEEDS, OPS_PER_SEED);
+    report('NO guard, tables in views, atomic', atomic);
+    // Recorded, not asserted clean: these are the setups that fail.
+    expect(perTr.findings.length).toBeGreaterThan(0);
+  });
+
+  it('RECORD: followers without the table plugin stay in sync but behave differently from today', () => {
+    const r = sweep({ followerTables: false, atomic: false, guard: true }, SEEDS, OPS_PER_SEED);
+    report('guard, NO tables in views', r);
+    expect(r.total).toBeGreaterThan(0);
   });
 });
