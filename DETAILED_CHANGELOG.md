@@ -225,10 +225,27 @@ a text field for any family name. Contributed by Shreeram
 
 **How.** `src/editor/custom-font-input.ts` owns the select's change
 handler for both pickers. Picking the sentinel option shows the field and,
-inside that same user gesture, calls `window.queryLocalFonts()` (Local
-Font Access API: Chromium and Electron) to fill a `<datalist>` with
-installed families, giving native typeahead without a custom combobox.
-Unsupported or denied resolves to no suggestions; the field still works.
+calls `window.queryLocalFonts()` (Local Font Access API: Chromium and
+Electron) for the installed families. Unsupported or denied resolves to
+no suggestions; the field still works.
+
+**Suggestions are our own list (changed on merge).** The PR filled a
+native `<datalist>`. In Electron that popup could not be scrolled, drew in
+a system font unrelated to the UI, and re-filtered several hundred options
+on every keystroke, so typing lagged. It is replaced by a `role="listbox"`
+rendered in the row under the field: scrollable, in the UI font, in normal
+flow so the settings dialog's scroll area cannot clip it. Matching is
+`matchFontFamilies` — names that start with the typed text, then names
+that contain it — and every match is listed (a few hundred plain text
+rows are cheap; the lag was the native popup, not the count). The field
+opens holding the current font's name; until the user types, that text is
+not treated as a search, so the whole list shows at once. Arrow keys
+move, Enter takes
+the highlighted font (or exactly what was typed when none is), Esc closes
+the list only, and mousedown on a row keeps focus in the field. The
+enumeration is warmed when the user first reaches for the picker
+(pointerdown / focus), so it is usually ready before "Other font..." is
+chosen.
 The typed name has quotes and commas stripped (as `sanitizeBodyFont` /
 `sanitizeUiFont` already do on load) and is checked with `isFontAvailable`
 to show a "not found; a fallback font will be shown" note.
@@ -242,10 +259,20 @@ option; only a way to *enter* one was missing. This supersedes the parked
 handler, so Electron's default grants `local-fonts` without a prompt. The
 web build prompts once in Chromium.
 
-**Known cosmetic quirk.** After a name is typed, the settings subscriber
-repopulates the select, which then shows the typed font as its own entry
-while the text field stays visible with the same name. Harmless; the field
-hides when a listed font is picked.
+**Unlisted fonts live under "Other font..." (changed on merge).** The
+pickers used to show a saved font that is not in the curated list as a
+stand-alone option at the top. Now the picker sits on "Other font..." and
+the text box beside it holds the name — on load as well as right after
+typing, so the name appears once. "Unlisted" means not offered as an
+option, which also covers a curated font this machine lacks. The module
+returns a small controller (`otherActive`, `sync`, `inSync`) that the two
+`populate` functions in `settings-ui.ts` use; the box is never rewritten
+while the cursor is in it. A not-installed saved font gets the not-found
+note on load too.
+
+**Clear button.** A × inside the right edge of the box, shown while there
+is text, empties the box, returns the cursor to it and shows the whole
+list again. It clears what is typed, not the saved font.
 
 ## 1.17.2 — 2026-11-01
 

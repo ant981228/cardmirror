@@ -6985,6 +6985,74 @@ html.pmd-nav-flat .pmd-nav-type-analytic:hover .pmd-nav-label {
 .pmd-body-font-editor > .pmd-settings-row-desc {
   flex-basis: 100%;
 }
+/* "Other font..." text box with its clear (×) button inside the right
+   edge. The box is the flex item; the field fills it. */
+.pmd-font-name-box {
+  position: relative;
+  flex: 1 1 auto;
+  display: flex;
+}
+.pmd-font-name-box[hidden] {
+  display: none;
+}
+.pmd-font-name-box > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 1.5rem;
+}
+.pmd-font-name-clear {
+  position: absolute;
+  right: 0.15rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--pmd-c-text-muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.pmd-font-name-clear:hover {
+  background: var(--pmd-c-hover);
+  color: var(--pmd-c-text);
+}
+.pmd-font-name-clear[hidden] {
+  display: none;
+}
+/* "Other font..." suggestions (custom-font-input.ts): a scrollable list
+   in the row under the field, in the UI font. In flow rather than a
+   floating popup, so the settings dialog's own scroll area cannot clip
+   it. */
+.pmd-font-suggest {
+  flex-basis: 100%;
+  max-height: 13rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 3px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font-family: var(--pmd-ui-font);
+  font-size: 0.85rem;
+}
+.pmd-font-suggest[hidden] {
+  display: none;
+}
+.pmd-font-suggest-item {
+  padding: 0.2rem 0.5rem;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pmd-font-suggest-item:hover,
+.pmd-font-suggest-item.pmd-font-suggest-active {
+  background: var(--pmd-c-hover, var(--pmd-c-surface));
+}
 
 .pmd-body-font-select {
   flex: 1 1 auto;

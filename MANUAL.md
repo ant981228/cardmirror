@@ -3064,8 +3064,11 @@ How things look. None of these change the file — only your view (see
   options.
   Not limited to the list: choose **Other font...** at the bottom to type
   the name of any font installed on your computer (suggestions appear as
-  you type where the system can list them). If the name is not found, a
-  note says a fallback font will be shown. Display-only, like the rest.
+  you type where the system can list them, and the × in the box clears
+  it to show the whole list). If the name is not found, a note says a
+  fallback font will be shown. A font chosen this way shows as **Other
+  font...** with its name in the box whenever you come back to Settings.
+  Display-only, like the rest.
 - **Line spacing** — the line-height multiplier, per paragraph type.
 - **Paragraph spacing** — blank space before and after each paragraph
   type, in points (distinct from line spacing, which is the gap between
