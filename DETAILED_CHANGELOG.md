@@ -733,6 +733,30 @@ shell's own branch is not reachable from a test (`Shell` and `Slot` are
 module-private and `mountMultiPaneShell()` is the only export), which is
 what the one-parameter types are standing in for.
 
+### Fixed: dropped pastes are announced; one more delete fallback cannot throw
+
+- **Dropped paste notice.** `handlePaste` (`paste-plugin.ts`) has two
+  last-resort exits where a paste is swallowed: the selection cannot be
+  collapsed for replacing (`prepareSelectionForReplace` returns false),
+  and neither the slice nor its closed, healed form fits at the cursor.
+  The second logged a console warning only; the first was silent. Both
+  now call `noticePasteNoFit()`, which posts a keyed `warning` notice
+  (`paste:no-fit`, with toast) titled "Nothing was pasted". The key
+  makes repeated attempts count up on one chip entry. The console
+  warning with the underlying error stays.
+- **Guarded fallback.** `keepCursorInLeadingBlockOnBlockedMerge` in the
+  Backspace and Delete chains (`index.ts`) is now wrapped in
+  `neverThrow`, like the commands after it. Its final plain
+  `deleteSelection()` could throw "Cannot join …" on a selection the
+  earlier cross-container handler declined. No user-reachable selection
+  is known to do this (found with a text selection ending between
+  blocks, which only a fuzzer produces); the wrap is insurance.
+- **Fuzzer.** `dev/heading-id-fuzz-core.ts` skips text selections whose
+  ends are not in inline content, uses the guarded fallback, and treats
+  an unfittable paste as the no-op the app makes it.
+- Test: `tests/editor/paste-slice-heal.test.ts` pins the notice (doc
+  unchanged, one entry after two attempts).
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)

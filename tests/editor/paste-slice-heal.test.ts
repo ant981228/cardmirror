@@ -210,3 +210,43 @@ function countCards(doc: PMNode): number {
   });
   return cards;
 }
+
+describe('a paste with no legal place to land', () => {
+  it('is dropped with a notice, not silently and not with a throw', async () => {
+    const { noticeCount, __resetNoticesForTests } = await import('../../src/editor/status-notices.js');
+    __resetNoticesForTests();
+    const doc = n['doc']!.createChecked(null, [
+      n['paragraph']!.create(null, [t('para')]),
+      n['card']!.createChecked(null, [
+        n['tag']!.create({ id: newHeadingId() }, [t('Tag')]),
+        n['card_body']!.create(null, [t('Body')]),
+      ]),
+      n['analytic_unit']!.createChecked(null, [
+        n['analytic']!.create({ id: newHeadingId() }, [t('An')]),
+        n['card_body']!.create(null, [t('Body2')]),
+      ]),
+    ]);
+    const view = mkView(doc);
+    // A card opened around its whole tag, aimed at the end of an
+    // analytic: neither the slice nor its closed, healed form fits.
+    const slice = doc.slice(7, 12);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 23)));
+    expect(() => view.state.tr.replaceSelection(slice)).toThrow();
+    const paste = (): boolean => {
+      let handled = false;
+      view.someProp('handlePaste', (f) => {
+        handled = f(view, new Event('paste') as ClipboardEvent, slice) === true;
+        return handled;
+      });
+      return handled;
+    };
+    const before = view.state.doc;
+    expect(paste()).toBe(true);
+    expect(view.state.doc.eq(before)).toBe(true);
+    expect(noticeCount()).toBe(1);
+    // A second attempt counts up on the same entry, it does not stack.
+    expect(paste()).toBe(true);
+    expect(noticeCount()).toBe(1);
+    __resetNoticesForTests();
+  });
+});

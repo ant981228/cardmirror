@@ -81,6 +81,10 @@ see `DETAILED_CHANGELOG.md`.
   line.** It used to land on the card's tag. If the line has since been
   reworded and can no longer be found, the jump goes to its card instead
   of failing.
+- **A paste that cannot go where the cursor is now says so.** In rare
+  cases copied content has no valid place to land at the cursor, and
+  the paste did nothing with no explanation. A notice now tells you
+  nothing was pasted and suggests pasting on a line of its own.
 
 
 ## 1.17.2 — 2026-11-01
