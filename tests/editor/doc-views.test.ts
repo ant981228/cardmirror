@@ -10,7 +10,9 @@ import { EditorState, Plugin, TextSelection, type Transaction } from 'prosemirro
 import { undo as plainUndo, redo as plainRedo } from 'prosemirror-history';
 import type { Node as PMNode } from 'prosemirror-model';
 import { schema, newHeadingId } from '../../src/schema/index.js';
-import { LinkedViews, isFromHost, type ViewPort } from '../../src/editor/doc-views.js';
+import { LinkedViews, docRedo, docUndo, docUndoDepth, isFromHost, type ViewPort } from '../../src/editor/doc-views.js';
+import { readModePlugin, readModeAwareUndo, readModeAwareRedo, PMD_READ_MODE_TOGGLE } from '../../src/editor/read-mode-plugin.js';
+import { readerViewPlugin, PMD_READER_VIEW_TOGGLE } from '../../src/editor/reader-view.js';
 import { editorHistory } from '../../src/editor/history-plugin.js';
 import { commentsPlugin, commentsKey, getCommentsState, type Thread } from '../../src/editor/comments-plugin.js';
 import { commentGuardPlugin } from '../../src/editor/comment-guard.js';
@@ -32,6 +34,8 @@ const n = schema.nodes;
 function plugins(history = true): Plugin[] {
   return [
     ...(history ? [editorHistory()] : []),
+    readModePlugin,
+    readerViewPlugin,
     commentsPlugin,
     commentGuardPlugin(),
     editCoordinatorPlugin,
@@ -96,8 +100,8 @@ function link(doc: PMNode, live?: EditorState): { links: LinkedViews; a: View; b
     documentMetas: [commentsKey, coordinatorKey],
     onHostChange: (docChanged) => changes.push(docChanged),
   });
-  const a = new View(links, links.viewState(plugins(false), start));
-  const b = new View(links, links.viewState(plugins(false)));
+  const a: View = new View(links, links.viewState(plugins(false), () => a, start));
+  const b: View = new View(links, links.viewState(plugins(false), () => b));
   return { links, a, b, changes };
 }
 const same = (r: { links: LinkedViews; a: View; b: View }): void => {
@@ -251,7 +255,7 @@ describe('LinkedViews', () => {
   it('a third view joining late starts from the current document and follows it', () => {
     const r = link(twoCards());
     r.a.type('A', 5);
-    const c = new View(r.links, r.links.viewState(plugins(false)));
+    const c: View = new View(r.links, r.links.viewState(plugins(false), () => c));
     expect(c.state.doc.eq(r.links.state.doc)).toBe(true);
     r.b.type('B', 20);
     expect(c.state.doc.eq(r.links.state.doc)).toBe(true);
@@ -306,5 +310,52 @@ describe('LinkedViews', () => {
     expect(errors).toHaveBeenCalledTimes(1);
     expect(String(errors.mock.calls[0]![0])).toContain('linked views');
     same(r);
+  });
+
+  it('undo commands work from a view\'s state: they reach the document\'s history', () => {
+    separateSteps();
+    const r = link(twoCards());
+    r.a.type('A', 5);
+    expect(docUndoDepth(r.b.state)).toBe(1); // the view itself holds no history
+    expect(docUndo(r.b.state, r.b.dispatch)).toBe(true);
+    expect(r.links.state.doc.textContent).not.toContain('A');
+    same(r);
+    expect(docUndo(r.b.state, r.b.dispatch)).toBe(false);
+    expect(docRedo(r.a.state, r.a.dispatch)).toBe(true);
+    expect(r.links.state.doc.textContent).toContain('A');
+  });
+
+  it('a view in read mode stays read-only: its own rules are asked before an edit is forwarded', () => {
+    separateSteps();
+    const r = link(twoCards());
+    r.a.type('A', 5); // before read mode
+    // View B goes into read mode (a view-level switch: not forwarded).
+    r.b.dispatch(r.b.state.tr.setMeta(PMD_READ_MODE_TOGGLE, true));
+    expect(readModePlugin.getState(r.b.state)?.on).toBe(true);
+    expect(readModePlugin.getState(r.a.state)?.on).toBe(false);
+    const before = r.links.state.doc;
+    r.b.type('x', 9); // typing in the read-mode view
+    expect(r.links.state.doc.eq(before)).toBe(true);
+    // …while the other view still edits, and the read-mode view follows.
+    r.a.type('B', 20);
+    same(r);
+    // Undo and Redo do nothing from the read-mode view…
+    const mid = r.links.state.doc;
+    expect(readModeAwareUndo(r.b.state, r.b.dispatch)).toBe(true);
+    expect(r.links.state.doc.eq(mid)).toBe(true);
+    expect(readModeAwareRedo(r.b.state, r.b.dispatch)).toBe(true);
+    expect(r.links.state.doc.eq(mid)).toBe(true);
+    // …and the same in the reading view.
+    r.b.dispatch(r.b.state.tr.setMeta(PMD_READ_MODE_TOGGLE, false));
+    r.b.dispatch(r.b.state.tr.setMeta(PMD_READER_VIEW_TOGGLE, true));
+    expect(readModeAwareUndo(r.b.state, r.b.dispatch)).toBe(true);
+    expect(r.links.state.doc.eq(mid)).toBe(true);
+    // The ordinary view undoes as usual: first its own edit…
+    expect(readModeAwareUndo(r.a.state, r.a.dispatch)).toBe(true);
+    expect(r.links.state.doc.textContent).not.toContain('B');
+    expect(r.links.state.doc.textContent).toContain('A');
+    // …then the one from before the other view went into read mode.
+    expect(readModeAwareUndo(r.a.state, r.a.dispatch)).toBe(true);
+    expect(r.links.state.doc.textContent).not.toContain('A');
   });
 });

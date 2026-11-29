@@ -39,7 +39,7 @@ import { Fragment, type Mark, type MarkType, type Node as PMNode, type ResolvedP
 import { EditorState, Selection, TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { toggleMark } from 'prosemirror-commands';
-import { undo as historyUndo, redo as historyRedo } from 'prosemirror-history';
+import { docUndo as historyUndo, docRedo as historyRedo } from './doc-views.js';
 import { toggleReadingMarkerCommand } from './reading-marker.js';
 import { moveToHeadingOfType } from './word-selection-keymap.js';
 import { convertCardsToReadMode } from './convert-cards-to-read-mode.js';

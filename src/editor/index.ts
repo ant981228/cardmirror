@@ -11,7 +11,8 @@ import { EditorState, Plugin, Selection, TextSelection, type Command } from 'pro
 import { serializeRangesForClipboard, serializeNodesForClipboard } from './clipboard-slice.js';
 import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
-import { redo, undo, redoDepth } from 'prosemirror-history';
+import { redo, undo } from 'prosemirror-history';
+import { docRedoDepth } from './doc-views.js';
 import { editorHistory } from './history-plugin.js';
 import { repeatLastActionPlugin, repeatLastAction, noteCommandRun, type RepeatKey } from './repeat-last-action.js';
 import { applyNumberingExport, exportFreezesNumbering, type NumberingExportMode } from './numbering-bake.js';
@@ -61,7 +62,7 @@ import { maybeDecryptForOpen, OpenCancelledError, UnsupportedEncryptionError } f
 import { CLIPBOARD_BUSY_MESSAGE, writeClipboardHtml } from './clipboard-write.js';
 import { buildCutInPlacePlugin, installCutInPlaceContext } from './cut-in-place.js';
 import { suppressGuiSelectAll } from './editable-target.js';
-import { openSelectSpeechDocModal } from './select-speech-doc-ui.js';
+import { openSelectSpeechDocModal, setSpeechDocViewsResolver } from './select-speech-doc-ui.js';
 import { dropzoneStore, deriveDropzoneLabel } from './dropzone-store.js';
 import { DropzoneController } from './dropzone-ui.js';
 import { mountPairingPills, initPairingWiring } from './pairing/pairing-wiring.js';
@@ -1108,7 +1109,6 @@ let multiDocSendToRecipient: (() => void) | null = null;
 let multiDocGetFocusedFilename: (() => string | null) | null = null;
 let multiDocGetFocusedHost: (() => DocumentHost | null) | null = null;
 let multiDocNewView: (() => Promise<void>) | null = null;
-let multiDocLinkedHistory: (() => { undo: Command; redo: Command } | null) | null = null;
 let multiDocFocusedHasLinkedViews: (() => boolean) | null = null;
 let multiDocSetFocusedFilename: ((name: string) => void) | null = null;
 /** All-slots filename accessor. Used by `updateWindowTitle` so the
@@ -1217,11 +1217,9 @@ export function enableMultiDocMode(opts: {
   toggleAutosave?: () => void;
   /** New Window: open another view of the focused pane's document. */
   newView?: () => Promise<void>;
-  /** Undo / redo for the focused pane when its document has more than
-   *  one view (the history lives with the document, not the pane).
-   *  Null when the focused document has a single view. */
-  linkedHistory?: () => { undo: Command; redo: Command } | null;
   focusedHasLinkedViews?: () => boolean;
+  /** Views of the document with `uid`, when it has more than one. */
+  speechViewsFor?: (uid: string) => Array<{ label: string; isSpeechView: boolean; select: () => void }> | null;
   /** Zoom the focused pane's body by a percentage delta (per-pane zoom). */
   zoomFocusedBy?: (deltaPct: number) => void;
   /** Reset the focused pane's body zoom to 100%. */
@@ -1298,8 +1296,8 @@ export function enableMultiDocMode(opts: {
   multiDocToggleReaderView = opts.toggleReaderView ?? null;
   multiDocToggleAutosave = opts.toggleAutosave ?? null;
   multiDocNewView = opts.newView ?? null;
-  multiDocLinkedHistory = opts.linkedHistory ?? null;
   multiDocFocusedHasLinkedViews = opts.focusedHasLinkedViews ?? null;
+  setSpeechDocViewsResolver(opts.speechViewsFor ?? null);
   multiDocZoomBy = opts.zoomFocusedBy ?? null;
   multiDocZoomResetHook = opts.zoomFocusedReset ?? null;
   multiDocNewSpeechDocument = opts.newSpeechDocument ?? null;
@@ -1425,6 +1423,10 @@ export function setActiveView(v: EditorView | null): void {
   scheduleSelectionChromeRefresh();
   refreshWordCount();
   refreshReadModeBtn();
+  // Same for the reading view button: it speaks for the focused pane.
+  // It used to be repainted only when toggled, so it stayed lit for a
+  // pane that was no longer focused.
+  refreshReaderViewBtn();
   refreshSpeechMarkBtn();
   refreshAutosaveBtn();
   // Status-bar zoom % reflects the focused pane's per-pane zoom in multi-doc.
@@ -1690,11 +1692,9 @@ const ribbonContext: RibbonContext = {
   // read mode's limits. Resolved lazily — the commands are defined later
   // in this module and only run at press time.
   undoCommand: () =>
-    (multiDocActive ? multiDocLinkedHistory?.()?.undo : undefined) ??
-    (collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabUndo : readModeAwareUndo),
+    collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabUndo : readModeAwareUndo,
   redoCommand: () =>
-    (multiDocActive ? multiDocLinkedHistory?.()?.redo : undefined) ??
-    (collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabRedoOrRepeat : redoOrRepeat),
+    collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabRedoOrRepeat : redoOrRepeat,
   collabStartSession: () => {
     void loadCollabUi().then((m) => m.startSessionFlow(collabDeps));
   },
@@ -6078,7 +6078,7 @@ function replayKeyDown(v: EditorView, key: RepeatKey): boolean {
 const runRepeat = (v: EditorView | undefined): boolean =>
   !!v && repeatLastAction(v, (id) => runRibbonCommandById(id as AnyCommandId), replayKeyDown);
 const redoOrRepeat: Command = (state, dispatch, viewArg) => {
-  if (!settings.get('repeatWithModY') || redoDepth(state) > 0) return readModeAwareRedo(state, dispatch, viewArg);
+  if (!settings.get('repeatWithModY') || docRedoDepth(state) > 0) return readModeAwareRedo(state, dispatch, viewArg);
   if (readModePlugin.getState(state)?.on) return true;
   return runRepeat(viewArg);
 };

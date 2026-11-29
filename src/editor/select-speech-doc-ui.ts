@@ -40,6 +40,23 @@ let restoreFocusOnClose: (() => void) | null = null;
 
 let removeModalKeys: (() => void) | null = null;
 
+/** One view of a document that is open in several (New Window). */
+export interface SpeechDocView {
+  /** `Name:1`, `Name:2`, … */
+  label: string;
+  /** Whether speech sends to this document currently land in this view. */
+  isSpeechView: boolean;
+  /** Make this the view speech sends land in. */
+  select(): void;
+}
+/** Views of a document in THIS window, by uid; null when it has one
+ *  view (the usual case) or lives in another window. Installed by the
+ *  three-pane shell. */
+let viewsResolver: ((uid: string) => SpeechDocView[] | null) | null = null;
+export function setSpeechDocViewsResolver(fn: ((uid: string) => SpeechDocView[] | null) | null): void {
+  viewsResolver = fn;
+}
+
 function closeModal(): void {
   if (!openOverlay) return;
   if (overlayToken) popOverlay(overlayToken);
@@ -61,7 +78,17 @@ async function setSpeechAndClose(host: NonNullable<ReturnType<typeof getElectron
   closeModal();
 }
 
-function renderRow(host: NonNullable<ReturnType<typeof getElectronHost>>, row: DocRow): HTMLButtonElement {
+function renderRow(
+  host: NonNullable<ReturnType<typeof getElectronHost>>,
+  source: DocRow,
+  /** When the document is open in several views, the one this row is for. */
+  docView?: SpeechDocView,
+): HTMLButtonElement {
+  // A view's row is "current" only when the document is the speech doc
+  // AND sends land in that view.
+  const row: DocRow = docView
+    ? { ...source, filename: docView.label, isSpeech: source.isSpeech && docView.isSpeechView }
+    : source;
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'pmd-select-speech-row';
@@ -94,7 +121,9 @@ function renderRow(host: NonNullable<ReturnType<typeof getElectronHost>>, row: D
 
   btn.addEventListener('click', () => {
     // Clicking the current speech doc unsets it (toggle off);
-    // clicking a different doc sets that one.
+    // clicking a different doc sets that one. For a view, first make it
+    // the view the document's speech sends land in.
+    if (!row.isSpeech) docView?.select();
     void setSpeechAndClose(host, row.isSpeech ? null : row.uid);
   });
 
@@ -171,7 +200,9 @@ export async function openSelectSpeechDocModal(): Promise<void> {
       return aName.localeCompare(bName);
     });
     for (const row of sorted) {
-      list.appendChild(renderRow(host, row));
+      const docViews = row.isOwnWindow ? viewsResolver?.(row.uid) ?? null : null;
+      if (docViews) for (const v of docViews) list.appendChild(renderRow(host, row, v));
+      else list.appendChild(renderRow(host, row));
     }
   }
 

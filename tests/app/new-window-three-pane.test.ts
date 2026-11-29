@@ -6,12 +6,13 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { EditorView } from 'prosemirror-view';
-import { bootApp, sampleDoc, type App } from './_harness.js';
+import { bootApp, cmirBytes, sampleDoc, type App } from './_harness.js';
 
 const PATH = '/docs/File.cmir';
 let app: App;
 let v1: EditorView;
 let v2: EditorView;
+let v3: EditorView;
 
 const text = (v: EditorView): string => v.state.doc.textContent;
 /** The names on the visible panes' chips. */
@@ -127,11 +128,56 @@ describe('New Window in three-pane (whole app, fake disk)', () => {
     await app.until(() => app.dialog() !== null, 'the which-pane prompt');
     app.clickDialog('Slot 3');
     await app.until(() => app.mod.getActiveView() !== v1, 'the new view');
-    const v3 = app.view();
+    v3 = app.view();
     expect(chips()).toEqual(['File.cmir:1', 'File.cmir:2']);
     typeIn(v3, ' again');
     expect(text(v1)).toBe('TagBody text two one again');
     expect(await app.mod.runSaveFlow()).toBe(true);
     expect(app.textOnDisk(PATH)).toBe('TagBody text two one again');
+  });
+
+  it('the pin makes ONE view the speech target, and pinning the other view moves it there', async () => {
+    const speechPane = (v: EditorView): boolean => v.dom.closest('.pmd-pane')!.classList.contains('pmd-pane-speech');
+    focusPane(v3);
+    app.mod.runRibbon('markActiveAsSpeech');
+    await app.settle();
+    expect(speechPane(v3)).toBe(true);
+    expect(speechPane(v1)).toBe(false);
+    // Pin the other view of the same document: the target moves, the
+    // document stays the speech doc.
+    focusPane(v1);
+    app.mod.runRibbon('markActiveAsSpeech');
+    await app.settle();
+    expect(speechPane(v1)).toBe(true);
+    expect(speechPane(v3)).toBe(false);
+    // Pinning the view that holds it clears the designation.
+    app.mod.runRibbon('markActiveAsSpeech');
+    await app.settle();
+    expect(speechPane(v1)).toBe(false);
+    expect(speechPane(v3)).toBe(false);
+  });
+
+  it('reload from disk replaces the document under BOTH views, which stay open and stay linked', async () => {
+    typeIn(v1, ' mine');
+    app.disk.files.set(PATH, cmirBytes(sampleDoc('Their text'), 'doc-id-1'));
+    app.emit('onDiskChanged', { path: PATH, mtimeMs: 9, size: 1 });
+    await app.settle();
+    document.querySelector<HTMLElement>('.pmd-disk-bar')!.click();
+    await app.until(() => app.dialog() !== null, 'the disk-conflict choices');
+    app.clickDialog('Keep their changes');
+    await app.until(() => text(v1) === 'TagTheir text', 'the reload');
+    expect(text(v3)).toBe('TagTheir text');
+    expect(chips()).toEqual(['File.cmir:1', 'File.cmir:2']);
+    expect(await closeAsks()).toBe(false);
+    // Still one document: an edit in one view reaches the other and the file.
+    typeIn(v3, ' after');
+    expect(text(v1)).toBe('TagTheir text after');
+    expect(await app.mod.runSaveFlow()).toBe(true);
+    expect(app.textOnDisk(PATH)).toBe('TagTheir text after');
+    // The undo history started over with the reload: only the new edit.
+    app.mod.runRibbon('undo');
+    expect(text(v1)).toBe('TagTheir text');
+    app.mod.runRibbon('undo');
+    expect(text(v1)).toBe('TagTheir text');
   });
 });

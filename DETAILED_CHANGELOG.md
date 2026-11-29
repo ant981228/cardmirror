@@ -7,6 +7,50 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added: New Window — several views of one document (three-pane)
+
+- **Engine.** `src/editor/doc-views.ts`: `LinkedViews` holds a document
+  that has more than one view. The host is an `EditorState` with the
+  full plugin set and the undo history; each view is an editor with the
+  same plugins minus history, behind `viewGuardPlugin` (refuses every
+  document change not sent by the host) and a link plugin (how commands
+  reach the document's history: `docUndo`, `docRedo`, `docUndoDepth`,
+  `docRedoDepth`). A view's document-concerning transactions (content,
+  comment-thread and edit-lock metas) are checked against the view's
+  own filters, then forwarded; the host applies them and sends every
+  view what resulted, tagged sync-origin, with all metas. Nested
+  requests are deferred so views see changes in order; more than 300
+  commits in a second is cut off and logged.
+- **One view = today's code.** A document is only moved into a
+  `LinkedViews` when a second view is opened
+  (`state.reconfigure`, which carries history, threads and locks) and
+  is folded back into a single editor when one view is left.
+- **Shell** (`multi-pane-shell.ts`): `ViewGroup`; records of one
+  document share `DocumentHost` and an `anchor`; `openNewView`
+  (which-pane prompt); `Name:n` labels on chips, title, stack list,
+  switcher and the pane prompt; closing a non-last view skips prompts,
+  journal clear and path release; quit prompt, mode-switch journaling
+  and the remembered workspace count a document once; reload from disk
+  rebuilds the shared document under the open views; the pin and
+  Select Speech Document work per view (`makeSpeechView`,
+  `setSpeechDocViewsResolver`).
+- **Co-editing gate.** `CollabUiDeps.startBlocked`, checked in
+  `startSessionFlow` (every start route, including the Send pill's
+  invite); `openNewView` refuses a document in a session.
+- **Plugin changes.** The live-view filter admits sync-origin
+  transactions; the edit coordinator keeps a lease when a sync-origin
+  transaction carries the bypass tag; `coordinatorKey` is exported;
+  `buildEditorPlugins(uid, { history: false })`; read mode, blank-doc,
+  repair-paragraph, voice and the ribbon's undo fallback go through
+  `docUndo` / `docUndoDepth`.
+- **Design evidence.** `tests/editor/doc-view-split-prototype.test.ts`
+  and `tests/collab/headless-host-prototype.test.ts`.
+- **Tests.** `tests/editor/doc-views.test.ts`,
+  `tests/app/new-window-three-pane.test.ts`, a refusal case in
+  `tests/collab/collab-ui-flows.test.ts`.
+- **Not built.** Separate windows in single-pane (the command says it
+  needs three-pane); co-editing with several views.
+
 ### Added: Move Window / Snap Window (per-window placement commands)
 
 **What.** Twenty-three ribbon commands that place the invoking OS window on

@@ -38,7 +38,7 @@
  *   - Undo and redo are requests to the host.
  */
 
-import { EditorState, Plugin, PluginKey, Selection, type Transaction } from 'prosemirror-state';
+import { EditorState, Plugin, PluginKey, Selection, type Command, type Transaction } from 'prosemirror-state';
 import { undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
 import { markSyncOrigin } from './sync-origin.js';
 
@@ -56,6 +56,71 @@ export const viewGuardPlugin = new Plugin({
   key: new PluginKey('docViewsGuard'),
   filterTransaction: (tr) => !tr.docChanged || isFromHost(tr),
 });
+
+/** Present in every view of a linked document: says which document it
+ *  belongs to and which view it is. How code that only has an
+ *  `EditorState` (a command, a plugin) reaches the document's undo
+ *  history, which a view does not hold. */
+const linkedDocKey = new PluginKey('docViewsLink');
+interface LinkedDocSpec {
+  links: LinkedViews;
+  port: () => ViewPort;
+}
+
+function linkOf(state: EditorState): LinkedDocSpec | null {
+  const plugin = linkedDocKey.get(state);
+  return plugin ? (plugin.spec as unknown as { link: LinkedDocSpec }).link : null;
+}
+
+/** Whether `state` is one of several views of a document. */
+export function isLinkedView(state: EditorState): boolean {
+  return linkOf(state) !== null;
+}
+
+/** Undo steps available for the document `state` shows — its own
+ *  history's, or the shared document's when it is one of several views. */
+export function docUndoDepth(state: EditorState): number {
+  const link = linkOf(state);
+  return link ? link.links.undoDepth : (undoDepth(state) as number);
+}
+
+export function docRedoDepth(state: EditorState): number {
+  const link = linkOf(state);
+  return link ? link.links.redoDepth : (redoDepth(state) as number);
+}
+
+/** Undo for the document `state` shows. In a linked view it asks the
+ *  shared document (the `dispatch` argument is only a "do it" flag
+ *  there: the result arrives through the view's normal update path). */
+export const docUndo: Command = (state, dispatch, view) => {
+  const link = linkOf(state);
+  if (!link) return undo(state, dispatch, view);
+  if (link.links.undoDepth === 0) return false;
+  if (dispatch) link.links.undo(link.port());
+  return true;
+};
+
+export const docRedo: Command = (state, dispatch, view) => {
+  const link = linkOf(state);
+  if (!link) return redo(state, dispatch, view);
+  if (link.links.redoDepth === 0) return false;
+  if (dispatch) link.links.redo(link.port());
+  return true;
+};
+
+/** Whether a view's own plugins would let `tr` through. A view never
+ *  applies its own document changes, so its filters (read mode, the
+ *  reading view, a live view's read-only rule) would otherwise never be
+ *  asked — and an edit they forbid would reach the document through the
+ *  back door. Asked before anything is forwarded. */
+function viewAdmits(state: EditorState, tr: Transaction): boolean {
+  for (const plugin of state.plugins) {
+    if (plugin === viewGuardPlugin) continue;
+    const filter = plugin.spec.filterTransaction;
+    if (filter && !filter.call(plugin, tr, state)) return false;
+  }
+  return true;
+}
 
 /** More document changes than this inside one second is a loop, not
  *  editing (a held key repeats ~30 times a second; a paste is one). */
@@ -126,9 +191,13 @@ export class LinkedViews {
 
   /** The state a view of this document starts from: the host's current
    *  document and document-level plugin state, under the view's own
-   *  plugin list (`viewPlugins` — no history; the guard is added here). */
-  viewState(viewPlugins: Plugin[], from: EditorState = this.hostState): EditorState {
-    return from.reconfigure({ plugins: [viewGuardPlugin, ...viewPlugins] });
+   *  plugin list (`viewPlugins` — no history; the guard and the link
+   *  back to this document are added here). `port` is the view's port,
+   *  resolved lazily: it usually does not exist yet when the state is
+   *  built. */
+  viewState(viewPlugins: Plugin[], port: () => ViewPort, from: EditorState = this.hostState): EditorState {
+    const link = new Plugin({ key: linkedDocKey, link: { links: this, port } } as never);
+    return from.reconfigure({ plugins: [viewGuardPlugin, link, ...viewPlugins] });
   }
 
   attach(port: ViewPort): void {
@@ -169,6 +238,7 @@ export class LinkedViews {
    *  apply it to the host and tell every view what resulted. Returns
    *  false when the host refused it (nothing changed anywhere). */
   forward(origin: ViewPort, tr: Transaction): boolean {
+    if (!viewAdmits(origin.state, tr)) return false;
     // Stand where the originating view stands, so the undo history
     // records THAT view's cursor as the one to come back to.
     this.standAt(origin.state.selection);

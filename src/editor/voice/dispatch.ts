@@ -12,7 +12,7 @@
 import { TextSelection } from 'prosemirror-state';
 import type { Transaction } from 'prosemirror-state';
 import type { Node as PMNode, ResolvedPos, Schema } from 'prosemirror-model';
-import { undo as historyUndo } from 'prosemirror-history';
+import { docUndo as historyUndo } from '../doc-views.js';
 import { newHeadingId } from '../../schema/index.js';
 import { deleteSelectionKeepingLeadingCursor } from '../boundary-cursor-keymap.js';
 import { getRibbonCommand, type RibbonContext, type RibbonCommandId } from '../ribbon-commands.js';

@@ -205,6 +205,14 @@ function documentOf(record: DocRecord): { state: EditorState; dispatch: (tr: Tra
   return group ? { state: group.links.state, dispatch: (tr) => group.links.dispatchHost(tr) } : record.view;
 }
 
+/** Whether `record` is the one that stands for its document when
+ *  something must happen once per DOCUMENT (journal for a layout
+ *  switch, the workspace to reopen, the quit prompt): the record itself
+ *  for an ordinary document, the first view for one with several. */
+function representsDocument(record: DocRecord): boolean {
+  return !record.group || record.group.records[0] === record;
+}
+
 /** 1-based view number, or 0 for a document with a single view. */
 function viewNumber(record: DocRecord): number {
   return record.group ? record.group.records.indexOf(record) + 1 : 0;
@@ -229,7 +237,20 @@ function refreshViewLabels(record: DocRecord): void {
 function startViewGroup(rec: DocRecord): ViewGroup {
   const uid = rec.host.uid;
   const group = { records: [rec], speechView: rec } as ViewGroup;
-  group.links = new LinkedViews(rec.view.state, {
+  group.links = linkedViewsFor(rec, rec.view.state);
+  rec.view.updateState(
+    group.links.viewState(buildEditorPlugins(uid, { history: false }), () => rec.port, rec.view.state),
+  );
+  rec.group = group;
+  group.links.attach(rec.port);
+  return group;
+}
+
+/** The shared document for `rec`'s views, taking over `live` (an
+ *  editor state with the document, its history, threads and locks). */
+function linkedViewsFor(rec: DocRecord, live: EditorState): LinkedViews {
+  const uid = rec.host.uid;
+  return new LinkedViews(live, {
     hostPlugins: () => buildEditorPlugins(uid),
     documentMetas: [commentsKey, coordinatorKey],
     onHostChange: (docChanged) => {
@@ -241,10 +262,14 @@ function startViewGroup(rec: DocRecord): ViewGroup {
       scheduleJournalForRecord(rec.anchor.record);
     },
   });
-  rec.view.updateState(group.links.viewState(buildEditorPlugins(uid, { history: false }), rec.view.state));
-  rec.group = group;
-  group.links.attach(rec.port);
-  return group;
+}
+
+/** Make `rec` the view of its document that speech sends land in. */
+function makeSpeechView(rec: DocRecord): void {
+  if (rec.group) rec.group.speechView = rec;
+  getSpeechDocResolver().registerView(rec.host.uid, rec.view, {
+    onSliceLanded: () => rec.navPanel.applyMaxLevelToNewHeadings(),
+  });
 }
 
 /** `rec` is being closed while other views of its document stay open:
@@ -259,13 +284,8 @@ function leaveViewGroup(rec: DocRecord): void {
   rec.group = null;
   const first = group.records[0]!;
   if (rec.anchor.record === rec) rec.anchor.record = first;
-  if (group.speechView === rec) {
-    // The speech-doc target passes to the lowest-numbered view left.
-    group.speechView = first;
-    getSpeechDocResolver().registerView(first.host.uid, first.view, {
-      onSliceLanded: () => first.navPanel.applyMaxLevelToNewHeadings(),
-    });
-  }
+  // The speech-doc target passes to the lowest-numbered view left.
+  if (group.speechView === rec) makeSpeechView(first);
   if (group.records.length === 1) {
     first.view.updateState(
       group.links.release(buildEditorPlugins(first.host.uid), first.view.state.selection),
@@ -530,7 +550,7 @@ class DocSwitcherOverlay {
       if (i === this.index) item.classList.add('pmd-doc-switcher-item-active');
       const name = document.createElement('span');
       name.className = 'pmd-doc-switcher-item-name';
-      name.textContent = rec.host.displayName || '(untitled)';
+      name.textContent = recordLabel(rec) || '(untitled)';
       item.appendChild(name);
       if (rec.host.dirty) {
         const mark = document.createElement('span');
@@ -1083,6 +1103,8 @@ class Slot {
   async promptSaveDirtyForQuit(): Promise<boolean> {
     for (const rec of [...this.stack]) {
       if (!rec.host.dirty) continue;
+      // Asked once per document: its first view speaks for it.
+      if (!representsDocument(rec)) continue;
       this.showRecord(rec); // surface it so the prompt has context
       this.shell.focusSlot(this); // save commands route via the focused doc
       const choice = await confirmCloseUnsaved();
@@ -1287,7 +1309,7 @@ class Slot {
       if (rec === this.visible) row.classList.add('pmd-active');
       const name = document.createElement('span');
       name.className = 'pmd-pane-chip-dropdown-name';
-      name.textContent = rec.host.displayName;
+      name.textContent = recordLabel(rec);
       name.addEventListener('click', () => {
         closeOpenStackDropdown();
         this.showRecord(rec);
@@ -1794,6 +1816,9 @@ class MultiPaneShell {
     const docs: Array<Pick<WorkspaceDoc, 'filename' | 'format' | 'slot'> & { path: unknown }> = [];
     for (const id of SLOT_IDS) {
       for (const rec of this.slots[id].stack) {
+        // Extra views are not remembered: the workspace reopens each
+        // document once, where its first view was.
+        if (!representsDocument(rec)) continue;
         docs.push({ path: rec.host.handle, filename: rec.host.displayName, format: rec.host.format, slot: id });
       }
     }
@@ -2407,24 +2432,6 @@ class MultiPaneShell {
    *  Per-pane just like read mode — toggling on one pane leaves
    *  other open docs untouched. Routes through `setActiveView` so
    *  the ribbon's autosave button re-reads the resolver. */
-  /** Undo / redo for the focused pane when its document has several
-   *  views: the history lives with the document. Null otherwise. */
-  getLinkedHistory(): { undo: Command; redo: Command } | null {
-    const rec = this.focusedSlot?.visible;
-    const group = rec?.group;
-    if (!rec || !group) return null;
-    return {
-      undo: (_state, dispatch) => {
-        if (dispatch) group.links.undo(rec.port);
-        return true;
-      },
-      redo: (_state, dispatch) => {
-        if (dispatch) group.links.redo(rec.port);
-        return true;
-      },
-    };
-  }
-
   /** New Window: open another view of the focused pane's document in a
    *  pane the user picks. Both views show the same document — an edit
    *  in one appears in the other, and they share one undo history. */
@@ -2463,6 +2470,22 @@ class MultiPaneShell {
       /* selection not representable: the view opens at the top */
     }
     if (!slot.paneEl.hidden) record.view.focus();
+  }
+
+  /** The views of the document with `uid`, for Select Speech Doc (one
+   *  row per view). Null for a document with a single view. */
+  speechViewsFor(uid: string): Array<{ label: string; isSpeechView: boolean; select: () => void }> | null {
+    const hit = this.findRecordByUid(uid);
+    const group = hit?.rec.group;
+    if (!group) return null;
+    return group.records.map((r) => ({
+      label: recordLabel(r),
+      isSpeechView: group.speechView === r,
+      select: () => {
+        makeSpeechView(r);
+        this.refreshSpeechChips();
+      },
+    }));
   }
 
   /** Whether the focused pane's document is open in more than one view. */
@@ -2694,6 +2717,8 @@ class MultiPaneShell {
     const docs: Array<{ uid: string; dirty: boolean }> = [];
     for (const id of SLOT_IDS) {
       for (const rec of this.slots[id].stack) {
+        // One journal and one reopen per document, however many views.
+        if (!representsDocument(rec)) continue;
         rec.host.journal.cancel();
         tasks.push(runJournalForRecord(rec));
         docs.push({ uid: rec.host.uid, dirty: rec.host.dirty });
@@ -2732,10 +2757,6 @@ class MultiPaneShell {
     const found = this.findRecordByHandle(handle);
     if (!found) return;
     const { slot, record } = found;
-    if (record.group) {
-      showToast('Close the other views of this document before reloading it from disk.');
-      return;
-    }
     const electron = getElectronHost();
     if (!electron) return;
     const file = await electron.readFileAtPath(handle);
@@ -2750,6 +2771,36 @@ class MultiPaneShell {
     } catch (err) {
       if (err instanceof OpenCancelledError) return;
       showToast(`Reload failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    const group = record.group;
+    if (group) {
+      // Several views: the DOCUMENT is replaced under them. Every view
+      // stays open where it is and shows the file's content; the undo
+      // history starts over, as it does for a single view (a fresh
+      // record). Discarding unsaved edits is the option's stated effect.
+      const uid = record.host.uid;
+      let fresh = EditorState.create({ doc: parsed.doc, schema, plugins: buildEditorPlugins(uid) });
+      if (parsed.threads.length > 0) fresh = fresh.apply(loadThreads(fresh, parsed.threads));
+      const links = linkedViewsFor(group.records[0]!, fresh);
+      for (const r of group.records) group.links.detach(r.port);
+      group.links = links;
+      for (const r of group.records) {
+        r.view.updateState(links.viewState(buildEditorPlugins(uid, { history: false }), () => r.port));
+        links.attach(r.port);
+        flushHeavyUpdateNow(r);
+      }
+      record.host.docId = parsed.docId;
+      record.host.resetClean();
+      record.host.journal.cancel();
+      record.host.autosave.cancel();
+      void record.host.journal.settled().then(() => clearJournalForRecord(record.anchor.record));
+      // Same handle as before, so nothing re-registered: claim the fresh
+      // read as the changed-on-disk baseline explicitly.
+      if (typeof file.handle === 'string') await registerDocPath(file.handle);
+      noteReloaded(file.handle);
+      const focused = this.focusedSlot?.visible;
+      if (focused) setActiveView(focused.view);
       return;
     }
     record.host.setDirty(false); // discarding is the option's stated effect: close without prompting
@@ -3125,7 +3176,7 @@ class MultiPaneShell {
         const stackLabel =
           slot.stack.length === 0
             ? '(empty)'
-            : `${slot.visible?.host.displayName ?? ''}${slot.stack.length > 1 ? ` (+${slot.stack.length - 1})` : ''}`;
+            : `${slot.visible ? recordLabel(slot.visible) : ''}${slot.stack.length > 1 ? ` (+${slot.stack.length - 1})` : ''}`;
         // Built from nodes, not innerHTML: the label carries a filename,
         // which on macOS / Linux may contain markup.
         const strong = document.createElement('strong');
@@ -3500,8 +3551,12 @@ class MultiPaneShell {
     const rec = this.focusedSlot?.visible;
     if (!rec) return;
     const resolver = getSpeechDocResolver();
-    const next = resolver.getSpeechView() === rec.view ? null : rec.view;
-    resolver.setSpeech(next);
+    const isSpeechView = resolver.getSpeechView() === rec.view;
+    // One of several views: pinning THIS view makes it the one speech
+    // sends land in (the document may already be the speech doc through
+    // another of its views — then the target moves here).
+    if (!isSpeechView && rec.group) makeSpeechView(rec);
+    resolver.setSpeech(isSpeechView ? null : rec.view);
     this.refreshSpeechChips();
   }
 
@@ -3744,7 +3799,7 @@ function buildDocRecord(
   // during someone else's session stays independent (no document fusion).
   const uid = opts.share?.from.host.uid ?? opts.uid ?? newDocUid();
   const state = opts.share
-    ? opts.share.group.links.viewState(buildEditorPlugins(uid, { history: false }))
+    ? opts.share.group.links.viewState(buildEditorPlugins(uid, { history: false }), () => record.port)
     : EditorState.create({
         doc,
         schema,
@@ -4094,8 +4149,8 @@ export function mountMultiPaneShell(): void {
     toggleReaderView: () => shell!.toggleFocusedReaderView(),
     toggleAutosave: () => shell!.toggleFocusedAutosave(),
     newView: () => shell!.openNewView(),
-    linkedHistory: () => shell!.getLinkedHistory(),
     focusedHasLinkedViews: () => shell!.focusedHasLinkedViews(),
+    speechViewsFor: (uid) => shell!.speechViewsFor(uid),
     zoomFocusedBy: (delta) => shell!.zoomFocusedBy(delta),
     zoomFocusedReset: () => shell!.zoomFocusedReset(),
     newSpeechDocument: () => { void shell!.createNewSpeechDocument(); },

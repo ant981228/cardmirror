@@ -1210,6 +1210,41 @@ Settings → General): **Compact** shows all three side by side, and
 third peeking — click the peek or its nav pane, or use the focus shortcuts,
 to snap to it.
 
+### A second view of the same document (New Window)
+
+**New Window** (command palette; no default shortcut) opens another view
+of the focused document in a pane you pick. Both panes show the same
+document: type in either and the other follows, with each pane keeping
+its own scroll position, cursor, zoom, read mode and outline. Use it to
+read one part of a long file while writing in another.
+
+- **Names.** The views are labelled `Name:1`, `Name:2`, … on the pane
+  chips and in the window title, as in Word. The number goes away when
+  one view is left.
+- **One document.** There is one Save, one autosave setting, one undo
+  history and one unsaved-changes state. Undo in one view can reverse
+  what you typed in the other.
+- **Undo while reading.** In a view that is in read mode or the reading
+  view, Undo and Redo do nothing. Undo from a view that is not reading.
+- **Closing a view** that is not the last one never asks to save: the
+  document is still open in the other view. The save prompt appears
+  when the last view closes.
+- **Speech document.** When the document is the speech doc, sends land
+  in one of its views: the one you pinned. Pin another view to move the
+  target there; Select Speech Document lists each view on its own line.
+  If the target view is closed, the lowest-numbered remaining view
+  takes over.
+- **Reload from disk** replaces the document under every view; the views
+  stay open.
+- **Not remembered.** "Remember my last workspace" and a layout switch
+  reopen the document once.
+- **Co-editing.** A document in a co-editing session cannot have a
+  second view yet, and a session cannot be started (by command or by
+  invite) on a document that has one. Close the extra views first.
+
+Opening the same file a second time still focuses the copy that is
+already open; New Window is how you get a second view on purpose.
+
 ### Moving content between panes
 
 Drag a card, or a heading from a pane's outline, into another pane to

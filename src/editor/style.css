@@ -11811,6 +11811,15 @@ body.pmd-multi-nav-empty.pmd-multi-doc #status-bar {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Select Speech Document: a long name wraps instead of being cut off.
+   Two views of one document differ only in the `:1` / `:2` at the very
+   end of the name, which an ellipsis would hide. */
+.pmd-select-speech-row-name {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
 .pmd-select-speech-row-sub,
 .pmd-list-pick-row-sub {
   font-size: 0.78rem;

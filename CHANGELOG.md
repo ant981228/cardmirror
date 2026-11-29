@@ -9,6 +9,15 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **New Window: a second view of the same document** *(three-pane
+  workspace; no default shortcut).* The **New Window** command opens
+  another view of the focused document in a pane you pick, so you can
+  read one part of a file while writing in another. Both views are the
+  same document: typing in one appears in the other, and they share one
+  undo history, one Save and one autosave setting. Views are named
+  `Name:1`, `Name:2` as in Word. Closing a view that isn't the last one
+  never asks to save. Not yet available for a document in a co-editing
+  session.
 - **Move Window and Snap Window commands** *(desktop; unbound, no ribbon
   buttons by default)*. **Move Window Left / Right / Up / Down** place the
   window you are in the way Win+Arrow does on Windows, depending on where
@@ -71,6 +80,14 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **Reading view in the three-pane workspace no longer shows a stray
+  scroll bar.** The page-flip zones were slightly taller than the pane,
+  so the pane could scroll a few pixels. They now match the page.
+- **The reading view button follows the focused pane.** In the
+  three-pane workspace it stayed lit after you clicked into a pane that
+  wasn't in reading view.
+- **Select Speech Document wraps long document names** instead of
+  cutting them off.
 - **A window whose page crashes now reloads instead of taking the whole
   app down.** CardMirror is built to recover from a crashed window by
   reloading it and offering your unsaved work back. That reload was

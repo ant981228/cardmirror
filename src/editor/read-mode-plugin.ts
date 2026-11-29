@@ -34,12 +34,19 @@
  */
 
 import { Plugin } from 'prosemirror-state';
-import type { Command } from 'prosemirror-state';
+import type { Command, EditorState } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { AddMarkStep, RemoveMarkStep } from 'prosemirror-transform';
 import type { Transaction } from 'prosemirror-state';
-import { undo, redo, undoDepth, redoDepth } from 'prosemirror-history';
+import {
+  docUndo as undo,
+  docRedo as redo,
+  docUndoDepth as undoDepth,
+  docRedoDepth as redoDepth,
+  isLinkedView,
+} from './doc-views.js';
+import { readerViewPlugin } from './reader-view.js';
 import { changedRange, expandToTopLevel } from './decoration-range.js';
 import { isSyncOrigin } from './sync-origin.js';
 import { NORMALIZER_META } from './normalizer-guard.js';
@@ -219,7 +226,19 @@ export function isCommentMarkOnly(tr: Transaction): boolean {
 /** Undo — but in read mode, only as far back as the markers dropped since
  *  read mode was entered (never earlier edits). Outside read mode, plain
  *  undo. The `undo` ribbon command (default Mod-Z). */
+/** One of several views of a document, and this view is in read mode or
+ *  the reading view: Undo and Redo do nothing here. The history belongs
+ *  to the whole document, so "only the markers since read mode began"
+ *  cannot be told apart from what another view typed meanwhile — and a
+ *  reading view reaching into the other view's edits would surprise.
+ *  Undo from a view that is not reading. */
+function readingLinkedView(state: EditorState): boolean {
+  if (!isLinkedView(state)) return false;
+  return readModePlugin.getState(state)?.on === true || readerViewPlugin.getState(state)?.on === true;
+}
+
 export const readModeAwareUndo: Command = (state, dispatch, view) => {
+  if (readingLinkedView(state)) return true;
   const rm = readModePlugin.getState(state);
   if (rm?.on) {
     if (undoDepth(state) <= rm.baseUndoDepth) return true; // nothing marker-ish to undo
@@ -233,6 +252,7 @@ export const readModeAwareUndo: Command = (state, dispatch, view) => {
  *  Outside read mode, plain redo. The `redo` ribbon command (defaults
  *  Mod-Y and Mod-Shift-Z). */
 export const readModeAwareRedo: Command = (state, dispatch, view) => {
+  if (readingLinkedView(state)) return true;
   const rm = readModePlugin.getState(state);
   if (rm?.on) {
     if (!rm.dirtied || redoDepth(state) === 0) return true;
