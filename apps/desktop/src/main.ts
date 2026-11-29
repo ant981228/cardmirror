@@ -281,6 +281,10 @@ let mainWindow: BrowserWindow | null = null;
  *  spawning renderer pre-load a file into the new window without
  *  going through the file dialog again. Keyed by `BrowserWindow.id`. */
 interface InitialDocPayload {
+  /** New Window: the spawned window joins a document held by the
+   *  document host. Passed through opaquely. */
+  linkDoc?: string;
+  linkDocId?: string | null;
   filename: string;
   bytes: unknown; // arrives from renderer as Uint8Array / Buffer / ArrayBuffer
   handle: string | null;
@@ -2185,6 +2189,12 @@ ipcMain.handle('host:spawn-window', async (_event, payload: InitialDocPayload | 
   // (Stale-owner override handles the rare case where the path
   // was previously owned by a window that died without
   // releasing.)
+  // A New Window view of a document another window already owns: that
+  // window keeps the path claim (it does the file work).
+  if (payload && typeof payload.linkDoc === 'string' && payload.linkDoc) {
+    if (typeof payload.handle === 'string' && payload.handle) grantReadPath(payload.handle);
+    return;
+  }
   if (payload && typeof payload.handle === 'string' && payload.handle) {
     grantReadPath(payload.handle); // doc handed to a new window stays readable there
     const norm = canonicalOpenPath(payload.handle);

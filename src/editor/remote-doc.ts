@@ -349,6 +349,11 @@ export class RemoteDocView {
     this.version = opts.version;
   }
 
+  /** The host version this view has applied. */
+  get appliedVersion(): number {
+    return this.version;
+  }
+
   /** Transactions still waiting for the host's answer. */
   get pendingCount(): number {
     return this.pending.length;

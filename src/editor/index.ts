@@ -13,6 +13,8 @@ import { EditorView } from 'prosemirror-view';
 import { keymap } from 'prosemirror-keymap';
 import { redo, undo } from 'prosemirror-history';
 import { docRedoDepth } from './doc-views.js';
+import { RemoteWindow } from './remote-window.js';
+import { docHostAvailable } from './doc-host-client.js';
 import { editorHistory } from './history-plugin.js';
 import { repeatLastActionPlugin, repeatLastAction, noteCommandRun, type RepeatKey } from './repeat-last-action.js';
 import { applyNumberingExport, exportFreezesNumbering, type NumberingExportMode } from './numbering-bake.js';
@@ -1030,6 +1032,20 @@ const zoomPct = document.getElementById('zoom-pct')!;
 // so that `applyReadMode` can read `view` without a temporal-dead-zone
 // ReferenceError on initial call.
 let view: EditorView | null = null;
+/** Set while this single-pane window shows a document that lives in the
+ *  background document host, i.e. one opened in more than one window
+ *  with New Window (remote-window.ts). Null otherwise — and then every
+ *  code path is exactly what it was before views existed. */
+let remoteWindow: RemoteWindow | null = null;
+/** Whether this window is one of SEVERAL showing its document. */
+function hasSiblingWindows(): boolean {
+  return !multiDocActive && remoteWindow !== null && remoteWindow.count > 1;
+}
+/** Whether this window leaves the document's file work (journal,
+ *  autosave, saving) to another window of the same document. */
+function fileWorkIsElsewhere(): boolean {
+  return !multiDocActive && remoteWindow !== null && !remoteWindow.primary;
+}
 let currentDoc: PMNode = makeNewDocBody();
 
 /** Multi-doc workspace gate. When true, the multi-pane shell has
@@ -1549,7 +1565,7 @@ const collabDeps = {
   // yet: the session would bind to one view's editor. Enforced where
   // every start route arrives (see CollabUiDeps.startBlocked).
   startBlocked: () =>
-    multiDocActive && multiDocFocusedHasLinkedViews?.()
+    (multiDocActive && multiDocFocusedHasLinkedViews?.()) || hasSiblingWindows()
       ? 'This document is open in more than one view. Close the extra views to start a co-editing session.'
       : null,
   // The uid of the doc a session is being started/joined for = the focused
@@ -2185,8 +2201,7 @@ const ribbonContext: RibbonContext = {
       void multiDocNewView();
       return;
     }
-    // Separate windows for single-pane are not built yet.
-    showToast('New Window currently needs the three-pane workspace (Settings → Workspace).');
+    void runNewWindowSingleDoc();
   },
   newSpeechDocument: () => {
     if (multiDocNewSpeechDocument) {
@@ -6118,12 +6133,15 @@ installHoldToDictate({
   end: () => getVoiceController().endDictation(),
 });
 
-function mountView(doc: PMNode, threads: Thread[] = []): void {
+function mountView(doc: PMNode, threads: Thread[] = [], prebuilt?: EditorState): void {
+  // Whatever this window showed before, it no longer follows it.
+  remoteWindow?.leave();
+  remoteWindow = null;
   if (view) {
     editorDragSurface.detach();
     view.destroy();
   }
-  const state = EditorState.create({
+  const state = prebuilt ?? EditorState.create({
     doc,
     schema,
     // Single-doc/mobile main view: its uid is the session-owner identity when a
@@ -6169,6 +6187,13 @@ function mountView(doc: PMNode, threads: Thread[] = []): void {
       // locked region flashes. AI writes carry a bypass tag, so they pass.
       if (coordinatorBlocks(view.state, tx)) {
         flashLockedLeases(view, tx);
+        return;
+      }
+      // A document shown in several windows: its changes go to the
+      // document (which shows them here at once and reconciles); what
+      // comes back arrives through this same function, already stamped.
+      if (remoteWindow?.concerns(tx)) {
+        remoteWindow.dispatch(tx);
         return;
       }
       const prevState = view.state;
@@ -6535,6 +6560,7 @@ const singleDocHost: DocumentHost = new DocumentHost(
       ),
     adoptFile: (uid, filename, handle, format) => commitSaveResultFor(uid, filename, handle, format),
     onAutosaved: () => {
+      announceSavedToSiblingWindows();
       flashSaveSuccess();
       reportAutosaveSuccess();
     },
@@ -6762,6 +6788,180 @@ function markNonPristineStarter(): void {
 
 function markCurrentDocDirty(): void {
   singleDocHost.noteEdit();
+}
+
+// ── Several windows of one document (single-pane New Window) ─────────
+// See remote-window.ts. The document moves to the background document
+// host when its second window opens and stays there until the last one
+// closes. The windows are numbered in the order they opened; the first
+// does the file work and the others ask it to.
+
+/** `Name:2` while the document is open in several windows (Word's
+ *  convention); the bare name otherwise. */
+function withViewNumber(name: string): string {
+  return hasSiblingWindows() && remoteWindow!.number > 0 ? `${name}:${remoteWindow!.number}` : name;
+}
+
+type SiblingNote =
+  | { t: 'please-save'; as: boolean }
+  | { t: 'saved'; version: number; filename: string | null; handle: unknown | null; format: 'cmir' | 'docx' | null; docId: string | null };
+
+function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
+  let wasPrimary = true;
+  return {
+    schema,
+    state: () => view!.state,
+    apply: (tr) => view!.dispatch(tr),
+    setState: (state) => view!.updateState(state),
+    viewPlugins: () => buildEditorPlugins(singleDocHost.uid, { history: false }),
+    onViews: () => {
+      const rw = remoteWindow;
+      if (rw && rw.primary && !wasPrimary) {
+        // The window that did the file work closed: this one takes over
+        // the path claim, the journal and autosave.
+        const handle = singleDocHost.handle;
+        if (typeof handle === 'string' && handle) void registerDocPath(handle);
+        if (singleDocHost.dirty) notifyEditForAutosave();
+      }
+      if (rw) wasPrimary = rw.primary;
+      updateWindowTitle();
+    },
+    onHistory: () => scheduleSelectionChromeRefresh(),
+    onNote: (raw) => {
+      const note = raw as SiblingNote;
+      if (note.t === 'please-save') {
+        if (!remoteWindow?.primary) return;
+        void (note.as ? runSaveAsFlow() : runSaveFlow());
+      } else if (note.t === 'saved') {
+        // The file work happened in another window: follow its result.
+        singleDocHost.filename = note.filename;
+        singleDocHost.handle = note.handle;
+        if (view) setViewDocPath(view, typeof note.handle === 'string' ? note.handle : null);
+        singleDocHost.format = note.format;
+        singleDocHost.docId = note.docId;
+        const rw = remoteWindow;
+        // Clean only if this window shows exactly what was written.
+        if (rw && rw.settled && rw.version === note.version) singleDocHost.setDirty(false);
+        updateWindowTitle();
+      }
+    },
+    onLost: (reason) => {
+      // Stand alone again with what this window shows. The shared undo
+      // history lived in the host and is gone with the link.
+      remoteWindow = null;
+      if (view) view.updateState(view.state.reconfigure({ plugins: buildEditorPlugins(singleDocHost.uid) }));
+      updateWindowTitle();
+      showToast(`${reason} This window keeps its copy; undo history starts over.`);
+    },
+  };
+}
+
+/** `hasSiblingWindows`, checked with the host first: the answer decides
+ *  whether closing asks about unsaved changes, and during a quit the
+ *  other window may have closed a moment ago. */
+async function hasSiblingWindowsNow(): Promise<boolean> {
+  if (multiDocActive || !remoteWindow) return false;
+  return (await remoteWindow.freshCount()) > 1;
+}
+
+/** Tell the document's other windows a save landed (they keep the name,
+ *  location and clean state in step). */
+function announceSavedToSiblingWindows(): void {
+  const rw = remoteWindow;
+  if (!rw || multiDocActive || !rw.primary || singleDocHost.dirty) return;
+  rw.note({
+    t: 'saved',
+    version: rw.version,
+    filename: singleDocHost.filename,
+    handle: typeof singleDocHost.handle === 'string' ? singleDocHost.handle : null,
+    format: singleDocHost.format,
+    docId: singleDocHost.docId,
+  } satisfies SiblingNote);
+}
+
+/** This window stops being a view (it is closing or showing something
+ *  else). If it did the file work, the next window takes that over: the
+ *  path claim is released here so the other can take it. */
+async function leaveSiblingWindows(): Promise<void> {
+  const rw = remoteWindow;
+  if (!rw) return;
+  await rw.whenSettled();
+  const wasPrimary = rw.primary;
+  await rw.leaveConfirmed();
+  remoteWindow = null;
+  if (wasPrimary) {
+    singleDocHost.journal.cancel();
+    singleDocHost.autosave.cancel();
+    // The journal belongs to this window's session id; the window that
+    // takes over writes its own.
+    await clearCurrentJournal().catch(() => {});
+    const handle = singleDocHost.handle;
+    if (typeof handle === 'string' && handle) releaseDocPath(handle);
+    singleDocHost.handle = null;
+  }
+}
+
+/** New Window in single-pane: a second OS window showing this document. */
+async function runNewWindowSingleDoc(): Promise<void> {
+  const host = getElectronHost();
+  if (!host || !docHostAvailable()) {
+    showToast('New Window needs the desktop app, or the three-pane workspace (Settings → Workspace).');
+    return;
+  }
+  if (!view) return;
+  if (collabPluginSourceFor(singleDocHost.uid) != null) {
+    showToast('New Window is not available for a document in a co-editing session yet.');
+    return;
+  }
+  if (!remoteWindow) {
+    const rw = await RemoteWindow.handOff(singleDocHost.uid, remoteWindowDeps());
+    if (!rw) {
+      showToast('Could not open another window for this document.');
+      return;
+    }
+    remoteWindow = rw;
+  }
+  await host.spawnWindow({
+    filename: singleDocHost.filename ?? '',
+    bytes: new Uint8Array(0),
+    handle: typeof singleDocHost.handle === 'string' ? singleDocHost.handle : null,
+    format: singleDocHost.format,
+    uid: null,
+    linkDoc: remoteWindow.doc,
+    linkDocId: singleDocHost.docId,
+    markDirty: singleDocHost.dirty,
+  });
+}
+
+/** Boot of a window opened by New Window: show the document the host
+ *  holds. */
+async function mountLinkedWindow(payload: NonNullable<Awaited<ReturnType<ReturnType<typeof getHost>['getInitialDoc']>>>): Promise<void> {
+  // The session id of THIS window (speech-doc routing, its own journal
+  // if it ever does the file work); the document is named by `linkDoc`.
+  const uid = newSessionDocUid();
+  const deps = remoteWindowDeps();
+  const rw = await RemoteWindow.join(payload.linkDoc!, deps, (state) => {
+    singleDocHost.uid = uid;
+    mountView(state.doc, [], state);
+  });
+  if (!rw) {
+    mountView(makeBlankNewDoc());
+    void alertDialog('That document is no longer open in another window.');
+    return;
+  }
+  remoteWindow = rw;
+  singleDocHost.filename = payload.filename || null;
+  // Not `setCurrentDocHandle`: the path is claimed by the window doing
+  // the file work.
+  singleDocHost.handle = payload.handle;
+  if (view) setViewDocPath(view, typeof payload.handle === 'string' ? payload.handle : null);
+  singleDocHost.format = payload.format;
+  singleDocHost.docId = payload.linkDocId ?? null;
+  singleDocHost.setDirty(payload.markDirty === true);
+  syncSingleDocSpeechRegistration();
+  view?.focus();
+  markNonPristineStarter();
+  updateWindowTitle();
 }
 function markCurrentDocClean(): void {
   singleDocHost.resetClean();
@@ -7494,6 +7694,11 @@ async function handleCloseDocToHomeInner(): Promise<void> {
     return;
   }
   // co === 'run-normal': not co-edited, or the session was ended/left.
+  if (await hasSiblingWindowsNow()) {
+    await leaveSiblingWindows();
+    finish();
+    return;
+  }
   if (!singleDocHost.dirty) {
     finish();
     return;
@@ -8215,8 +8420,8 @@ function updateWindowTitle(): void {
       : 'CardMirror';
   } else {
     document.title = focused.filename
-      ? `${focused.filename} — CardMirror`
-      : 'CardMirror';
+      ? `${withViewNumber(focused.filename)} — CardMirror`
+      : hasSiblingWindows() ? `${withViewNumber('Untitled')} — CardMirror` : 'CardMirror';
   }
   // In-app filename chip. The chip itself is CSS-hidden in
   // multi-pane mode (each per-pane chip shows the pane's own
@@ -8229,7 +8434,7 @@ function updateWindowTitle(): void {
   const chip = document.getElementById('doc-name-chip');
   const chipText = document.getElementById('doc-name-chip-text');
   if (chip && chipText) {
-    chipText.textContent = focused.filename ?? '';
+    chipText.textContent = focused.filename ? withViewNumber(focused.filename) : '';
     chip.setAttribute('title', focused.filename ?? '');
     chip.toggleAttribute('hidden', !focused.filename);
   }
@@ -8440,8 +8645,15 @@ async function confirmDocxDropsLiveLinks(): Promise<boolean> {
  *  2026-07-12: "click Save As → nothing happens"). A crash anywhere in the
  *  flow now surfaces as an explicit dialog and reads as a failed save. */
 export async function runSaveAsFlow(): Promise<boolean> {
+  if (fileWorkIsElsewhere()) {
+    remoteWindow!.note({ t: 'please-save', as: true });
+    return true;
+  }
   try {
-    return await runSaveAsFlowInner();
+    await remoteWindow?.whenSettled();
+    const ok = await runSaveAsFlowInner();
+    if (ok) announceSavedToSiblingWindows();
+    return ok;
   } catch (err) {
     console.error('Save As flow crashed:', err);
     void alertDialog(
@@ -8863,9 +9075,17 @@ function setSaveInProgress(on: boolean): void {
 }
 
 export async function runSaveFlow(): Promise<boolean> {
+  if (fileWorkIsElsewhere()) {
+    remoteWindow!.note({ t: 'please-save', as: false });
+    return true;
+  }
   setSaveInProgress(true);
   try {
-    return await runSaveFlowInner();
+    // Everything typed here must be in the document before it is written.
+    await remoteWindow?.whenSettled();
+    const ok = await runSaveFlowInner();
+    if (ok) announceSavedToSiblingWindows();
+    return ok;
   } catch (err) {
     console.error('Save flow crashed:', err);
     void alertDialog(`Save failed unexpectedly: ${err instanceof Error ? err.message : err}`);
@@ -9226,6 +9446,8 @@ export function flashSaveSuccess(): void {
  *  fire unconditionally — each branch no-ops when its trigger
  *  condition isn't met. */
 export function notifyEditForAutosave(): void {
+  // Another window of this document does its file work.
+  if (fileWorkIsElsewhere()) return;
   scheduleJournalWrite();
   if (!settings.get('autosaveEnabled')) return;
   singleDocHost.autosave.schedule();
@@ -9622,6 +9844,13 @@ async function handleUserCloseRequestInner(
       return;
     }
     // 'run-normal' → fall through to the dirty/save flow below.
+  }
+  // Not the document's last window: closing it closes a VIEW. Nothing
+  // is lost, so nothing is asked.
+  if (await hasSiblingWindowsNow()) {
+    await leaveSiblingWindows();
+    await electronHost.closeSelf();
+    return;
   }
   if (!singleDocHost.dirty) {
     await electronHost.closeSelf();
@@ -10619,6 +10848,10 @@ async function mountFromSpawnPayload(
   payload: Awaited<ReturnType<ReturnType<typeof getHost>['getInitialDoc']>>,
 ): Promise<void> {
   if (!payload) return;
+  if (payload.linkDoc) {
+    await mountLinkedWindow(payload);
+    return;
+  }
   // Genuinely-empty file (stat size 0 — main's OS-open path flags it):
   // mount as a blank document instead of erroring in parseNative. Same
   // substitution as resolveOpenedFile, which this path bypasses.

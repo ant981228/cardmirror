@@ -48,7 +48,7 @@ class Win {
         const self = this;
         this.link.adoptSnapshot(m.snapshot);
       } else if (m.t === 'doc') this.link.receive(m.msg);
-      else if (m.t === 'views') this.views = m.count;
+      else if (m.t === 'views') this.views = m.views.length;
     }
   }
   type(text: string, at: number): void {

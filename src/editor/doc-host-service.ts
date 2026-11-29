@@ -21,6 +21,7 @@ import type { Schema } from 'prosemirror-model';
 import { buildDocumentPlugins } from './document-plugins.js';
 import { loadThreads, type Thread } from './comments-plugin.js';
 import { restoreHistory, type HistoryJSON } from './history-plugin.js';
+import { coordinatorKey, type LeaseRecord } from './ai/edit-coordinator.js';
 import { RemoteDocHost, type DocSnapshot, type ToHost, type ToView } from './remote-doc.js';
 
 /** A document as the window that had it hands it over. */
@@ -28,6 +29,9 @@ export interface DocHandoff {
   doc: unknown;
   threads: Thread[];
   selection: unknown;
+  /** AI edit locks held at the moment of the handoff (an operation may
+   *  be mid-flight). */
+  locks?: LeaseRecord[];
   /** Null when the window could not pack its history. */
   history: HistoryJSON | null;
 }
@@ -37,16 +41,26 @@ export type ServiceRequest =
   | { t: 'create'; doc: string; handoff: DocHandoff }
   | { t: 'attach'; doc: string }
   | { t: 'detach'; doc: string }
-  | { t: 'doc'; doc: string; msg: ToHost };
+  /** Ask for the current list of windows (answered with `views`). */
+  | { t: 'count'; doc: string }
+  | { t: 'doc'; doc: string; msg: ToHost }
+  /** Something for the document's OTHER windows ("I saved it", "it was
+   *  renamed"). The service relays it and does not read it. */
+  | { t: 'note'; doc: string; note: unknown };
 
 /** The service → a window. */
 export type ServiceReply =
   | { t: 'created'; doc: string; historyKept: boolean }
   | { t: 'attached'; doc: string; snapshot: DocSnapshot }
   | { t: 'missing'; doc: string }
+  /** The detach was processed: the sender is no longer a view. */
+  | { t: 'left'; doc: string }
   | { t: 'doc'; doc: string; msg: ToView }
-  /** How many windows show the document now. */
-  | { t: 'views'; doc: string; count: number };
+  | { t: 'note'; doc: string; from: string; note: unknown }
+  /** The windows showing the document now, in the order they joined.
+   *  A window's place in the list is its view number (Name:1, Name:2);
+   *  the first does the document's file work. */
+  | { t: 'views'; doc: string; views: string[]; you: string };
 
 export class DocHostService {
   private readonly docs = new Map<string, { host: RemoteDocHost; views: Set<string> }>();
@@ -69,7 +83,7 @@ export class DocHostService {
     if (req.t === 'create') return this.create(view, req.doc, req.handoff);
     const entry = this.docs.get(req.doc);
     if (!entry) {
-      if (req.t !== 'detach') this.send(view, { t: 'missing', doc: req.doc });
+      this.send(view, req.t === 'detach' ? { t: 'left', doc: req.doc } : { t: 'missing', doc: req.doc });
       return;
     }
     if (req.t === 'attach') {
@@ -78,7 +92,14 @@ export class DocHostService {
       this.announce(req.doc);
     } else if (req.t === 'detach') {
       this.drop(view, req.doc);
-    } else if (entry.views.has(view)) {
+      this.send(view, { t: 'left', doc: req.doc });
+    } else if (req.t === 'count') {
+      this.send(view, { t: 'views', doc: req.doc, views: [...entry.views], you: view });
+    } else if (!entry.views.has(view)) {
+      return;
+    } else if (req.t === 'note') {
+      for (const v of entry.views) if (v !== view) this.send(v, { t: 'note', doc: req.doc, from: view, note: req.note });
+    } else {
       entry.host.receive(view, req.msg);
     }
   }
@@ -107,6 +128,9 @@ export class DocHostService {
     } catch {
       /* no usable cursor: the start of the document */
     }
+    for (const lease of handoff.locks ?? []) {
+      state = state.apply(state.tr.setMeta(coordinatorKey, { t: 'register', lease }).setMeta('addToHistory', false));
+    }
     let historyKept = false;
     if (handoff.history) {
       const restored = restoreHistory(state, handoff.history);
@@ -131,6 +155,7 @@ export class DocHostService {
   private announce(doc: string): void {
     const entry = this.docs.get(doc);
     if (!entry) return;
-    for (const v of entry.views) this.send(v, { t: 'views', doc, count: entry.views.size });
+    const views = [...entry.views];
+    for (const v of views) this.send(v, { t: 'views', doc, views, you: v });
   }
 }

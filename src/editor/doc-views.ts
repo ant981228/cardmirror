@@ -62,14 +62,25 @@ export const viewGuardPlugin = new Plugin({
  *  `EditorState` (a command, a plugin) reaches the document's undo
  *  history, which a view does not hold. */
 const linkedDocKey = new PluginKey('docViewsLink');
-interface LinkedDocSpec {
-  links: LinkedViews;
-  port: () => ViewPort;
+/** The shared document's undo history, as a view reaches it. */
+export interface DocHistoryHandle {
+  readonly undoDepth: number;
+  readonly redoDepth: number;
+  undo(): void;
+  redo(): void;
 }
 
-function linkOf(state: EditorState): LinkedDocSpec | null {
+function linkOf(state: EditorState): DocHistoryHandle | null {
   const plugin = linkedDocKey.get(state);
-  return plugin ? (plugin.spec as unknown as { link: LinkedDocSpec }).link : null;
+  return plugin ? (plugin.spec as unknown as { link: DocHistoryHandle }).link : null;
+}
+
+/** The plugin that marks a state as one of several views of a document
+ *  and gives commands its undo history. In-page views get it from
+ *  `LinkedViews.viewState`; a window following a document in another
+ *  process (remote-doc.ts) adds it itself. */
+export function docHistoryLinkPlugin(handle: DocHistoryHandle): Plugin {
+  return new Plugin({ key: linkedDocKey, link: handle } as never);
 }
 
 /** Whether `state` is one of several views of a document. */
@@ -81,12 +92,12 @@ export function isLinkedView(state: EditorState): boolean {
  *  history's, or the shared document's when it is one of several views. */
 export function docUndoDepth(state: EditorState): number {
   const link = linkOf(state);
-  return link ? link.links.undoDepth : (undoDepth(state) as number);
+  return link ? link.undoDepth : (undoDepth(state) as number);
 }
 
 export function docRedoDepth(state: EditorState): number {
   const link = linkOf(state);
-  return link ? link.links.redoDepth : (redoDepth(state) as number);
+  return link ? link.redoDepth : (redoDepth(state) as number);
 }
 
 /** Undo for the document `state` shows. In a linked view it asks the
@@ -95,16 +106,16 @@ export function docRedoDepth(state: EditorState): number {
 export const docUndo: Command = (state, dispatch, view) => {
   const link = linkOf(state);
   if (!link) return undo(state, dispatch, view);
-  if (link.links.undoDepth === 0) return false;
-  if (dispatch) link.links.undo(link.port());
+  if (link.undoDepth === 0) return false;
+  if (dispatch) link.undo();
   return true;
 };
 
 export const docRedo: Command = (state, dispatch, view) => {
   const link = linkOf(state);
   if (!link) return redo(state, dispatch, view);
-  if (link.links.redoDepth === 0) return false;
-  if (dispatch) link.links.redo(link.port());
+  if (link.redoDepth === 0) return false;
+  if (dispatch) link.redo();
   return true;
 };
 
@@ -196,7 +207,18 @@ export class LinkedViews {
    *  resolved lazily: it usually does not exist yet when the state is
    *  built. */
   viewState(viewPlugins: Plugin[], port: () => ViewPort, from: EditorState = this.hostState): EditorState {
-    const link = new Plugin({ key: linkedDocKey, link: { links: this, port } } as never);
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const links = this;
+    const link = docHistoryLinkPlugin({
+      get undoDepth() {
+        return links.undoDepth;
+      },
+      get redoDepth() {
+        return links.redoDepth;
+      },
+      undo: () => links.undo(port()),
+      redo: () => links.redo(port()),
+    });
     return from.reconfigure({ plugins: [viewGuardPlugin, link, ...viewPlugins] });
   }
 
