@@ -330,6 +330,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   requestFileIndexPort: () => {
     ipcRenderer.send('host:file-index-port');
   },
+  /** Ask main for a MessagePort to the document host (documents shown
+   *  in more than one window). Arrives as the
+   *  `cardmirror:doc-host-port` window message, with the view's name. */
+  requestDocHostPort: () => {
+    ipcRenderer.send('host:doc-host-port');
+  },
   writeFileAtPath: (
     filePath: string,
     bytes: Uint8Array,
@@ -1163,6 +1169,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
 declare const window: {
   postMessage(message: unknown, targetOrigin: string, transfer?: unknown[]): void;
 };
+ipcRenderer.on('host:doc-host-port', (event, info: { view: string }) => {
+  window.postMessage({ type: 'cardmirror:doc-host-port', view: info.view }, '*', event.ports);
+});
 ipcRenderer.on('host:file-index-port', (event) => {
   window.postMessage({ type: 'cardmirror:file-index-port' }, '*', event.ports);
 });

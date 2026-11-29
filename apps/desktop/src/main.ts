@@ -1544,6 +1544,34 @@ ipcMain.on('host:file-index-port', (event) => {
   event.sender.postMessage('host:file-index-port', null, [port2]);
 });
 
+// ── Document host (documents shown in more than one window) ─────────
+// Same shape as the file-index service: main forks the process and
+// hands out one MessagePort per request, then stays out of the loop.
+// Each port is a VIEW of a document; main names it so the service can
+// tell views apart. Lazy; if the process dies its documents are gone
+// (each window still holds the full document and its own journal).
+let docHostService: Electron.UtilityProcess | null = null;
+let docHostViewCounter = 0;
+
+function ensureDocHostService(): Electron.UtilityProcess {
+  if (docHostService) return docHostService;
+  const svc = utilityProcess.fork(path.join(__dirname, 'doc-host.cjs'), [], {
+    serviceName: 'cardmirror-doc-host',
+  });
+  svc.on('exit', () => {
+    if (docHostService === svc) docHostService = null;
+  });
+  docHostService = svc;
+  return svc;
+}
+
+ipcMain.on('host:doc-host-port', (event) => {
+  const { port1, port2 } = new MessageChannelMain();
+  const view = `w${event.sender.id}-${++docHostViewCounter}`;
+  ensureDocHostService().postMessage({ type: 'port', view }, [port1]);
+  event.sender.postMessage('host:doc-host-port', { view }, [port2]);
+});
+
 ipcMain.handle(
   'host:write-file-at-path',
   async (

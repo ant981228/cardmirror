@@ -283,6 +283,7 @@ interface ElectronAPI {
    *  arrives via the `cardmirror:file-index-port` window message (see
    *  file-search-client.ts). Optional: older shells lack the service. */
   requestFileIndexPort?: () => void;
+  requestDocHostPort?: () => void;
   writeFileAtPath(
     filePath: string,
     bytes: Uint8Array,
@@ -928,6 +929,15 @@ export class ElectronHost implements Host {
 
   async listFilesRecursive(dir: string, ext: string): Promise<Array<{ path: string; relPath: string }>> {
     return api().listFilesRecursive(dir, ext);
+  }
+
+  /** Ask for a port to the document host; false when this build's
+   *  preload has none. */
+  requestDocHostPort(): boolean {
+    const fn = api().requestDocHostPort;
+    if (typeof fn !== 'function') return false;
+    fn();
+    return true;
   }
 
   /** Kick the file-index-port hand-off. Returns whether the shell
