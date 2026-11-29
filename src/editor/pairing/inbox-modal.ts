@@ -17,6 +17,7 @@
  * (something arriving, or being removed elsewhere, shows up at once).
  */
 
+import { normalizePairingCode } from './pairing-ids.js';
 import { attachNotesResize } from '../notes-resize.js';
 import type { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
@@ -389,13 +390,39 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
       return null;
     }
   });
+  // Block sender: adds the sender's code to the blocked list (Settings →
+  // Collaboration → Blocked senders, where it can be undone). Their
+  // messages are hidden, not deleted.
+  const blockTool = toolButton('pmd-inbox-block', 'block');
+  blockTool.label.textContent = 'Block sender';
+  const blockBtn = blockTool.el;
+  blockBtn.title = 'Stop showing messages from this sender';
+  blockBtn.addEventListener('click', () => {
+    const item = selected();
+    const code = normalizePairingCode(item?.senderCode ?? '');
+    if (!item || !code) return;
+    const who = deps.senderOf(item);
+    const theirs = [...inboxStore.list(), ...inboxStore.archivedList()].filter(
+      (it) => normalizePairingCode(it.senderCode ?? '') === code,
+    ).length;
+    void confirmDialog(
+      `Block ${who}? ${theirs === 1 ? 'Their message' : `Their ${theirs} messages`} will be hidden, and anything they send from now on will not appear. ` +
+        'Nothing is deleted: you can unblock them under Settings → Collaboration → Blocked senders.',
+      { okLabel: 'Block', cancelLabel: 'Cancel' },
+    ).then((ok) => {
+      if (!ok) return;
+      const cur = settings.get('pairingBlockedCodes');
+      if (!cur.some((c) => normalizePairingCode(c) === code)) settings.set('pairingBlockedCodes', [...cur, code]);
+      showToast(`Blocked ${who}.`);
+    });
+  });
   // Read mode: the ribbon's eye, alone (no word), last in the row and
   // right against the buttons before it; filled while it is on.
   const readTool = toolButton('pmd-card-preview-readmode pmd-inbox-tool-icon-only', 'read-mode');
   readTool.label.remove();
   const readBtn = readTool.el;
   readBtn.setAttribute('aria-label', 'Read mode');
-  toolbar.append(archiveBtn, removeBtn, quickBtn, copyBtn, sendButtons.speech, sendButtons.dropzone, readBtn);
+  toolbar.append(archiveBtn, removeBtn, quickBtn, copyBtn, sendButtons.speech, sendButtons.dropzone, blockBtn, readBtn);
 
   /** One row of the list. */
   interface Shown {

@@ -100,6 +100,7 @@ export type IconName =
   | 'book'
   | 'coins'
   | 'archive'
+  | 'block'
   | 'infinity'
   | 'anchor'
   | 'hash'

@@ -122,6 +122,7 @@ const MAP = {
   book: { svg: 'book-open-01', glyph: '📖' },
   coins: { svg: 'coins-01', glyph: '🪙' },
   archive: { svg: 'archive', glyph: '🗄' },
+  block: { svg: 'slash-circle-01', glyph: '🚫' },
   infinity: { svg: 'infinity', glyph: '∞' },
   anchor: { svg: 'anchor', glyph: '⚓' },
   hash: { svg: 'hash-02', glyph: '#' },

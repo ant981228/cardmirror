@@ -424,7 +424,7 @@ describe('Inbox window', () => {
       ]);
       const tools = [...toolbar.querySelectorAll<HTMLButtonElement>('.pmd-inbox-tool')];
       // Archive, Remove and Copy on the left; Read mode alone on the right.
-      expect(tools.map((t) => t.textContent)).toEqual(['Archive', 'Delete', 'Make quick card', 'Copy to clipboard', 'Send to speech', 'Send to dropzone', '']);
+      expect(tools.map((t) => t.textContent)).toEqual(['Archive', 'Delete', 'Make quick card', 'Copy to clipboard', 'Send to speech', 'Send to dropzone', 'Block sender', '']);
       expect(tools.every((t) => t.querySelector('.pmd-icon') !== null)).toBe(true);
       expect([...toolbar.children].map((c) => c.className.split(' ').pop())).toEqual([
         'pmd-inbox-archive',
@@ -433,11 +433,12 @@ describe('Inbox window', () => {
         'pmd-card-preview-copy',
         'pmd-card-send-speech',
         'pmd-card-send-dropzone',
+        'pmd-inbox-block',
         'pmd-inbox-tool-icon-only',
       ]);
       // Read mode is the ribbon's eye alone — no word — last in the row,
       // right after the other buttons (nothing pushes it to the far side).
-      const read = tools[6]!;
+      const read = tools[tools.length - 1]!;
       expect(read.classList.contains('pmd-card-preview-readmode')).toBe(true);
       expect(read.querySelector('.pmd-icon-read-mode')).not.toBeNull();
       expect(read.textContent).toBe('');
@@ -1001,6 +1002,31 @@ describe('the sender in the message heading', () => {
     btn.click();
     await Promise.resolve();
     expect(copied).toEqual([item.senderCode]);
+  });
+});
+
+describe('Block sender', () => {
+  it('asks, then adds the sender to the blocked list: their messages leave the Inbox, and nothing is deleted', async () => {
+    const { settings } = await import('../../src/editor/settings.js');
+    settings.set('pairingBlockedCodes', []);
+    const item = inboxStore.list().find((it) => it.senderCode)!;
+    const before = inboxStore.list().length;
+    const theirs = inboxStore.list().filter((it) => it.senderCode === item.senderCode).length;
+    openInboxModal({ metaFor: (it) => `${it.senderName} · then`, sessionBadge: 'SES', senderOf: (it: InboxItem) => it.senderName }, item.id);
+    const btn = document.querySelector<HTMLButtonElement>('.pmd-inbox-block')!;
+    expect(btn.textContent).toBe('Block sender');
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    // Asked first: nothing blocked yet.
+    expect(settings.get('pairingBlockedCodes')).toEqual([]);
+    const ok = [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Block')!;
+    ok.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settings.get('pairingBlockedCodes')).toEqual([item.senderCode]);
+    expect(inboxStore.list().length).toBe(before - theirs);
+    // Unblocking brings them back.
+    settings.set('pairingBlockedCodes', []);
+    expect(inboxStore.list().length).toBe(before);
   });
 });
 });
