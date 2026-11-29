@@ -10,6 +10,7 @@
  * find-hit decorations.
  */
 
+import { normalizeForMatch } from './word-break.js';
 import type { EditorView } from 'prosemirror-view';
 import { serializeRangesForClipboard } from './clipboard-slice.js';
 import { type Node as PMNode } from 'prosemirror-model';
@@ -1244,11 +1245,12 @@ export class NavigationPanel {
         this.searchHitRows.push(li);
         const text = entry.text;
         const qLen = normalizeForSearch(this.searchQuery.trim()).length;
-        if (matchAt >= 0 && normalizeForSearch(text).length === text.length) {
+        const range = matchAt >= 0 ? searchMatchRange(text, matchAt, qLen) : null;
+        if (range) {
           const mark = document.createElement('mark');
           mark.className = 'pmd-nav-search-match';
-          mark.textContent = text.slice(matchAt, matchAt + qLen);
-          label.replaceChildren(text.slice(0, matchAt), mark, text.slice(matchAt + qLen));
+          mark.textContent = text.slice(range.from, range.to);
+          label.replaceChildren(text.slice(0, range.from), mark, text.slice(range.to));
         } else if (matchAt < 0) {
           // Matched in the text under the heading, not its own text.
           li.classList.add('pmd-nav-search-content-hit');
@@ -3278,11 +3280,27 @@ function computeSearch(
   return { matchAt, keep };
 }
 
-/** Case- and quote-insensitive search key. The quote swaps are one UTF-16
- *  unit for one; the rare case fold that isn't is checked at the caller
- *  before match offsets index the original text. */
+/** Search key: case-insensitive, and with the SAME typography folding
+ *  as the find bar (`normalizeForMatch`): curly and straight quotes
+ *  match each other, every kind of dash matches a hyphen, and `...`
+ *  matches `…`. Offsets into the result are NOT offsets into `text`
+ *  (the ellipsis collapse and the rare case fold change length) — use
+ *  `searchMatchRange` to mark a match in the original. */
 function normalizeForSearch(text: string): string {
-  return text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"');
+  return normalizeForMatch(text.toLowerCase()).text;
+}
+
+/** Where a match at `at` (an offset into `normalizeForSearch(text)`),
+ *  `length` normalized characters long, sits in `text` itself. Null
+ *  when lower-casing changed the text's length, so offsets cannot be
+ *  carried back (the row is still a hit; it just is not marked). */
+export function searchMatchRange(text: string, at: number, length: number): { from: number; to: number } | null {
+  const lower = text.toLowerCase();
+  if (lower.length !== text.length) return null;
+  const { map } = normalizeForMatch(lower);
+  const from = map[at];
+  const to = map[at + length];
+  return from === undefined || to === undefined ? null : { from, to };
 }
 
 interface ContextMenuItemBase {
