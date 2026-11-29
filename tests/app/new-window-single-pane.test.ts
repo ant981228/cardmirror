@@ -135,8 +135,39 @@ describe('New Window in single-pane (whole app, in-process document host)', () =
   it('a save asked for in the other window is done by this one', async () => {
     second.type(' MORE');
     await app.until(() => text().includes('MORE'), 'the edit to arrive');
-    second.line.send({ t: 'note', doc: second.doc, note: { t: 'please-save', as: false } });
+    second.line.send({ t: 'note', doc: second.doc, note: { t: 'please-save' } });
     await app.until(() => app.textOnDisk(PATH).includes('MORE'), 'the delegated save to land');
+  });
+
+  it('a Save As done in the other window moves this window to the new file', async () => {
+    const NEW = '/docs/Renamed.cmir';
+    app.disk.files.set(NEW, app.disk.files.get(PATH)!);
+    second.line.send({
+      t: 'note',
+      doc: second.doc,
+      note: { t: 'saved', version: -1, filename: 'Renamed.cmir', handle: NEW, format: 'cmir', docId: 'doc-id-1' },
+    });
+    await app.until(() => document.title.startsWith('Renamed.cmir:1'), 'the new name');
+    app.type(' AFTER');
+    await app.until(() => second.state.doc.textContent.includes('AFTER'), 'the edit to reach the document');
+    app.mod.runRibbon('save');
+    await app.until(() => app.textOnDisk(NEW).includes('AFTER'), 'the save to land in the new file');
+    expect(app.textOnDisk(PATH)).not.toContain('AFTER');
+  });
+
+  it('takes the speech-document pin when the window that held it closes', async () => {
+    const { getSpeechDocResolver } = await import('../../src/editor/speech-doc-registry.js');
+    const resolver = getSpeechDocResolver();
+    expect(resolver.getSpeechUid()).toBeNull();
+    // The other window (number 2) held the pin and is closing.
+    second.line.send({ t: 'note', doc: second.doc, note: { t: 'take-speech' } });
+    await app.until(() => resolver.getSpeechUid() !== null, 'this window to take the pin');
+    expect(resolver.viewForUid(resolver.getSpeechUid()!)).toBe(app.view());
+  });
+
+  it('a closing window that holds the pin tells the others to take it', async () => {
+    // (This window holds it now, from the step above; it closes in the next step.)
+    expect(second.notes.some((n) => (n as { t: string }).t === 'take-speech')).toBe(false);
   });
 
   it('closing this window while the other is open asks nothing, even with unsaved changes', async () => {
@@ -148,6 +179,7 @@ describe('New Window in single-pane (whole app, in-process document host)', () =
     expect(app.dialog()).toBeNull();
     // The document lives on with the other window, edit included.
     await app.until(() => second.views.length === 1, 'the other window to be the only view');
+    expect(second.notes.some((n) => (n as { t: string }).t === 'take-speech')).toBe(true);
     expect(service.hostOf(second.doc)!.state.doc.textContent).toContain('UNSAVED');
   });
 });

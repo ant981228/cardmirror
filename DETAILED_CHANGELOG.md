@@ -7,7 +7,7 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
-### Added: New Window — several views of one document (three-pane)
+### Added: New Window — several views of one document
 
 - **Engine.** `src/editor/doc-views.ts`: `LinkedViews` holds a document
   that has more than one view. The host is an `EditorState` with the
@@ -48,8 +48,43 @@ in each release, see `CHANGELOG.md`.
 - **Tests.** `tests/editor/doc-views.test.ts`,
   `tests/app/new-window-three-pane.test.ts`, a refusal case in
   `tests/collab/collab-ui-flows.test.ts`.
-- **Not built.** Separate windows in single-pane (the command says it
-  needs three-pane); co-editing with several views.
+- **Separate windows (single-pane, desktop).** The document moves to a
+  background process when its second window opens and stays there until
+  its last window closes.
+  - `document-plugins.ts`: `buildDocumentPlugins()`, the document's own
+    plugins (history, comment threads and guard, edit locks, every
+    plugin whose `appendTransaction` can change the document), loadable
+    with no DOM. `tests/app/document-plugins-agree.test.ts` fences it
+    against `buildEditorPlugins`.
+  - `remote-doc.ts`: `RemoteDocHost` (authority; accepts a transaction
+    made against the current version, applies, broadcasts steps, lock
+    state and undo depths) and `RemoteDocView` (optimistic apply, one
+    transaction in flight, rebase with `setMirror`, roll back on
+    refusal). JSON messages, no transport.
+  - `history-plugin.ts`: `serializeHistory` / `restoreHistory` carry the
+    undo history across the handoff (prosemirror-history internals,
+    shape-checked; null rather than a guess).
+  - `doc-host-service.ts` (`DocHostService`: handoff, attach, detach,
+    ordered view list, notes between windows, fresh count) and
+    `apps/desktop/src/doc-host-main.ts` (utilityProcess entry, bundled
+    to `dist/doc-host.cjs`); main hands out one named MessagePort per
+    view (`host:doc-host-port`).
+  - `remote-window.ts` (`RemoteWindow.handOff` / `join`) and the
+    single-pane hooks in `index.ts`: the first window in the list does
+    the file work (path claim, journal, autosave, in-place save); the
+    others delegate Save (`please-save`) and follow `saved` notes; Save
+    As runs where it was asked and the file-work window takes the new
+    path; on takeover the on-disk baseline is inherited
+    (`transferBaseline`, `openPathRegister({ inherit })`); close asks the
+    service for a fresh count before skipping the unsaved prompt; the
+    speech pin passes to the lowest-numbered remaining window; an extra
+    window is not reported to the remembered workspace.
+  - Tests: `tests/editor/document-plugins.test.ts`,
+    `history-transfer.test.ts`, `doc-host-service.test.ts`,
+    `tests/app/new-window-single-pane.test.ts`; the prototype rig's
+    separate-windows fuzz drives `RemoteDocHost` / `RemoteDocView`.
+- **Not built.** Co-editing with several views; single-pane New Window
+  on the web.
 
 ### Added: Move Window / Snap Window (per-window placement commands)
 

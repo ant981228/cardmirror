@@ -207,6 +207,19 @@ export async function claimBaseline(
   return 'unknown';
 }
 
+/** Another window of the SAME document takes over its file work (New
+ *  Window: the window that held the path closed, the next one carries
+ *  on). The baseline moves with it — the document's relation to the
+ *  file has not changed, only which window writes it. False when
+ *  `fromOwner` holds no baseline for the path. */
+export function transferBaseline(filePath: string, fromOwner: number, toOwner: number): boolean {
+  const key = keyFor(filePath);
+  const held = baselines.get(key);
+  if (!held || held.owner !== fromOwner) return false;
+  baselines.set(key, { owner: toOwner, state: held.state });
+  return true;
+}
+
 /** The window released the path (close, replace, Save-As away). */
 export function releaseBaseline(filePath: string, ownerId: number): void {
   const key = keyFor(filePath);

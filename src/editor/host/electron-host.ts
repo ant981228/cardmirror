@@ -442,7 +442,7 @@ interface ElectronAPI {
   openPathCheck(path: string): Promise<{ takenByOther: boolean }>;
   openPathRegister(
     path: string,
-    opts?: { journaledBase?: DiskBase | null },
+    opts?: { journaledBase?: DiskBase | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null } | null>;
   openPathRelease(path: string): Promise<void>;
   cloudProvider(path: string): Promise<CloudProvider | null>;
@@ -1343,7 +1343,7 @@ export class ElectronHost implements Host {
 
   async openPathRegister(
     path: string,
-    opts?: { journaledBase?: DiskBase | null },
+    opts?: { journaledBase?: DiskBase | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null } | null> {
     const fn = api().openPathRegister;
     return (await fn(path, opts)) ?? null;

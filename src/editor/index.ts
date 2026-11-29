@@ -1037,6 +1037,11 @@ let view: EditorView | null = null;
  *  with New Window (remote-window.ts). Null otherwise — and then every
  *  code path is exactly what it was before views existed. */
 let remoteWindow: RemoteWindow | null = null;
+/** This window asked the window doing the file work to save, and has
+ *  not yet heard that it did (the save pulse then shows here). */
+let delegatedSavePending = false;
+/** Set while this window saves on ANOTHER window's request. */
+let quietSaveFlash = false;
 /** Whether this window is one of SEVERAL showing its document. */
 function hasSiblingWindows(): boolean {
   return !multiDocActive && remoteWindow !== null && remoteWindow.count > 1;
@@ -6509,11 +6514,14 @@ function takeJournaledBase(handle: string): DiskBase | null {
  *  (plus the cloud provider) in the badge. Shared by both layouts;
  *  always re-claims, so a Reload from disk re-registers to adopt the
  *  fresh read. */
-export async function registerDocPath(handle: string): Promise<void> {
+export async function registerDocPath(handle: string, opts: { inherit?: boolean } = {}): Promise<void> {
   const electron = getElectronHost();
   if (!electron) return;
   try {
-    const res = await electron.openPathRegister(handle, { journaledBase: takeJournaledBase(handle) });
+    const res = await electron.openPathRegister(handle, {
+      journaledBase: takeJournaledBase(handle),
+      ...(opts.inherit ? { inherit: true } : {}),
+    });
     if (res) noteDocRegistered(handle, res.claim, res.provider);
   } catch (err) {
     console.warn('Path registration failed:', err);
@@ -6803,7 +6811,10 @@ function withViewNumber(name: string): string {
 }
 
 type SiblingNote =
-  | { t: 'please-save'; as: boolean }
+  | { t: 'please-save' }
+  /** The window closing held the speech-document pin: the lowest-
+   *  numbered window left takes it. */
+  | { t: 'take-speech' }
   | { t: 'saved'; version: number; filename: string | null; handle: unknown | null; format: 'cmir' | 'docx' | null; docId: string | null };
 
 function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
@@ -6820,28 +6831,50 @@ function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
         // The window that did the file work closed: this one takes over
         // the path claim, the journal and autosave.
         const handle = singleDocHost.handle;
-        if (typeof handle === 'string' && handle) void registerDocPath(handle);
+        if (typeof handle === 'string' && handle) void registerDocPath(handle, { inherit: true });
+        lastReportedWorkspaceKey = '';
+        reportSingleDocWorkspace();
         if (singleDocHost.dirty) notifyEditForAutosave();
       }
       if (rw) wasPrimary = rw.primary;
       updateWindowTitle();
     },
     onHistory: () => scheduleSelectionChromeRefresh(),
-    onNote: (raw) => {
+    onNote: (raw, from) => {
       const note = raw as SiblingNote;
       if (note.t === 'please-save') {
         if (!remoteWindow?.primary) return;
-        void (note.as ? runSaveAsFlow() : runSaveFlow());
+        // The pulse belongs to the window where Save was pressed.
+        quietSaveFlash = true;
+        void runSaveFlow().finally(() => {
+          quietSaveFlash = false;
+        });
+      } else if (note.t === 'take-speech') {
+        if (remoteWindow?.lowestAfter(from)) getSpeechDocResolver().setSpeechByUid(singleDocHost.uid);
       } else if (note.t === 'saved') {
-        // The file work happened in another window: follow its result.
+        // A save landed through another window: follow its result.
         singleDocHost.filename = note.filename;
-        singleDocHost.handle = note.handle;
-        if (view) setViewDocPath(view, typeof note.handle === 'string' ? note.handle : null);
+        if (remoteWindow?.primary) {
+          // Save As done in another window gave the document a new
+          // file: this window does the file work, so it takes the path.
+          setCurrentDocHandle(note.handle);
+        } else {
+          singleDocHost.handle = note.handle;
+          if (view) setViewDocPath(view, typeof note.handle === 'string' ? note.handle : null);
+        }
+        if (delegatedSavePending) {
+          delegatedSavePending = false;
+          flashSaveSuccess();
+        }
         singleDocHost.format = note.format;
         singleDocHost.docId = note.docId;
         const rw = remoteWindow;
         // Clean only if this window shows exactly what was written.
-        if (rw && rw.settled && rw.version === note.version) singleDocHost.setDirty(false);
+        if (rw && rw.settled && rw.version === note.version) {
+          singleDocHost.setDirty(false);
+          // This window keeps the crash journal; what it guarded is on disk.
+          if (rw.primary) void clearCurrentJournal().catch(() => {});
+        }
         updateWindowTitle();
       }
     },
@@ -6868,7 +6901,7 @@ async function hasSiblingWindowsNow(): Promise<boolean> {
  *  location and clean state in step). */
 function announceSavedToSiblingWindows(): void {
   const rw = remoteWindow;
-  if (!rw || multiDocActive || !rw.primary || singleDocHost.dirty) return;
+  if (!rw || multiDocActive || singleDocHost.dirty) return;
   rw.note({
     t: 'saved',
     version: rw.version,
@@ -6887,6 +6920,7 @@ async function leaveSiblingWindows(): Promise<void> {
   if (!rw) return;
   await rw.whenSettled();
   const wasPrimary = rw.primary;
+  if (getSpeechDocResolver().isSpeechByUid(singleDocHost.uid)) rw.note({ t: 'take-speech' } satisfies SiblingNote);
   await rw.leaveConfirmed();
   remoteWindow = null;
   if (wasPrimary) {
@@ -6895,9 +6929,15 @@ async function leaveSiblingWindows(): Promise<void> {
     // The journal belongs to this window's session id; the window that
     // takes over writes its own.
     await clearCurrentJournal().catch(() => {});
+    // The path is NOT released here: the window taking over inherits
+    // the claim together with its on-disk baseline, and needs this
+    // window to still hold it at that moment. Main drops whatever is
+    // left when the window closes; the delayed release covers a window
+    // that stays open (Close Document), and is a no-op once the other
+    // window owns the path.
     const handle = singleDocHost.handle;
-    if (typeof handle === 'string' && handle) releaseDocPath(handle);
     singleDocHost.handle = null;
+    if (typeof handle === 'string' && handle) window.setTimeout(() => releaseDocPath(handle), 3000);
   }
 }
 
@@ -8036,6 +8076,9 @@ let lastWorkspaceEnabledSeen = settings.get('lastWorkspaceEnabled');
  *  funnels through it) and from `setCurrentDocHandle`. */
 function reportSingleDocWorkspace(): void {
   if (multiDocActive) return;
+  // An extra window of a document is not part of the workspace to
+  // remember: the window doing the file work reports it, once.
+  if (fileWorkIsElsewhere()) return;
   const path = typeof singleDocHost.handle === 'string' ? singleDocHost.handle : null;
   const key = `${path ?? ''}|${singleDocHost.filename ?? ''}|${singleDocHost.format ?? ''}`;
   if (key === lastReportedWorkspaceKey) return;
@@ -8336,7 +8379,14 @@ export function commitSaveResultFor(uid: string, filename: string, handle: unkno
     else multiDocSetFocusedFile?.({ filename, handle, format });
   } else if (uid === singleDocHost.uid) {
     singleDocHost.filename = filename;
-    setCurrentDocHandle(handle);
+    if (fileWorkIsElsewhere()) {
+      // The path claim belongs to the window doing the file work; it
+      // takes this one when the "saved" note reaches it.
+      singleDocHost.handle = handle;
+      if (view) setViewDocPath(view, typeof handle === 'string' ? handle : null);
+    } else {
+      setCurrentDocHandle(handle);
+    }
     singleDocHost.format = format;
   } else {
     console.warn('[save] result for a doc no longer mounted; identity not updated');
@@ -8379,7 +8429,12 @@ function pushSingleDocInfo(): void {
   // Only push for the single-doc layout's main view. Multi-pane
   // pushes per-record from its own filename-change hooks.
   if (registeredSingleDocUid === null) return;
-  void electronHost.docInfoUpdate(registeredSingleDocUid, singleDocHost.filename);
+  // The numbered name while the document has several windows, so Select
+  // Speech Document can tell them apart.
+  void electronHost.docInfoUpdate(
+    registeredSingleDocUid,
+    singleDocHost.filename ? withViewNumber(singleDocHost.filename) : singleDocHost.filename,
+  );
 }
 
 /** Last path pushed to main for the macOS title-bar proxy icon.
@@ -8645,10 +8700,8 @@ async function confirmDocxDropsLiveLinks(): Promise<boolean> {
  *  2026-07-12: "click Save As → nothing happens"). A crash anywhere in the
  *  flow now surfaces as an explicit dialog and reads as a failed save. */
 export async function runSaveAsFlow(): Promise<boolean> {
-  if (fileWorkIsElsewhere()) {
-    remoteWindow!.note({ t: 'please-save', as: true });
-    return true;
-  }
+  // Save As runs in whichever window asked (its dialog shows there);
+  // the window doing the file work then takes the new path over.
   try {
     await remoteWindow?.whenSettled();
     const ok = await runSaveAsFlowInner();
@@ -9076,7 +9129,11 @@ function setSaveInProgress(on: boolean): void {
 
 export async function runSaveFlow(): Promise<boolean> {
   if (fileWorkIsElsewhere()) {
-    remoteWindow!.note({ t: 'please-save', as: false });
+    // Never saved: there is no file to write in place, so this is a
+    // Save As, and its dialog belongs in THIS window.
+    if (!singleDocHost.handle || !singleDocHost.format) return runSaveAsFlow();
+    delegatedSavePending = true;
+    remoteWindow!.note({ t: 'please-save' });
     return true;
   }
   setSaveInProgress(true);
@@ -9421,6 +9478,7 @@ function flashSavedGlyph(el: HTMLElement): void {
  *  `autosaveStateForActive` so multi-pane's per-DocRecord flag is
  *  consulted in addition to the single-doc transient setting. */
 export function flashSaveSuccess(): void {
+  if (quietSaveFlash) return;
   flashSavedGlyph(exportBtn);
   if (autosaveBtn && autosaveStateForActive()) {
     flashSavedGlyph(autosaveBtn);

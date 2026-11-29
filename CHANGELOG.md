@@ -9,15 +9,16 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
-- **New Window: a second view of the same document** *(three-pane
-  workspace; no default shortcut).* The **New Window** command opens
-  another view of the focused document in a pane you pick, so you can
-  read one part of a file while writing in another. Both views are the
-  same document: typing in one appears in the other, and they share one
-  undo history, one Save and one autosave setting. Views are named
-  `Name:1`, `Name:2` as in Word. Closing a view that isn't the last one
-  never asks to save. Not yet available for a document in a co-editing
-  session.
+- **New Window: a second view of the same document** *(no default
+  shortcut).* The **New Window** command opens another view of the
+  document you are in, so you can read one part of a file while writing
+  in another: in the three-pane workspace it opens in a pane you pick,
+  and in single-pane on desktop it opens a second window. Both views
+  are the same document: typing in one appears in the other, and they
+  share one undo history, one Save and one autosave setting. Views are
+  named `Name:1`, `Name:2` as in Word. Closing a view that isn't the
+  last one never asks to save. Not yet available for a document in a
+  co-editing session, or in single-pane on the web.
 - **Move Window and Snap Window commands** *(desktop; unbound, no ribbon
   buttons by default)*. **Move Window Left / Right / Up / Down** place the
   window you are in the way Win+Arrow does on Windows, depending on where

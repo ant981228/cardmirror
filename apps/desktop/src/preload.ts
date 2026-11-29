@@ -564,7 +564,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       name: string;
       handle: string;
     }>,
-  openPathRegister: (path: string, opts?: { journaledBase?: { mtimeMs: number; size: number; contentHash?: string } | null }) =>
+  openPathRegister: (path: string, opts?: { journaledBase?: { mtimeMs: number; size: number; contentHash?: string } | null; inherit?: boolean }) =>
     ipcRenderer.invoke('host:open-path-register', path, opts) as Promise<{
       claim: 'fresh' | 'journaled' | 'changed' | 'unknown';
       provider: 'dropbox' | 'onedrive' | 'gdrive' | 'icloud' | 'other' | null;

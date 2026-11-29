@@ -83,6 +83,12 @@ export class RemoteWindow {
     return this.views.length === 0 || this.views[0] === this.line.view;
   }
 
+  /** Whether this window is the lowest-numbered one once `leaving` is
+   *  gone. */
+  lowestAfter(leaving: string): boolean {
+    return this.views.filter((v) => v !== leaving)[0] === this.line.view;
+  }
+
   /** The host version this window has applied; with `settled`, what a
    *  save made now contains. */
   get version(): number {

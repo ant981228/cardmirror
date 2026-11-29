@@ -73,6 +73,7 @@ import {
   recordDiskStateFromDisk,
   refreshOwnedBaseline,
   claimBaseline,
+  transferBaseline,
   releaseBaseline,
   releaseBaselinesForWindow,
   baselineFor,
@@ -2798,7 +2799,7 @@ ipcMain.handle(
   async (
     event,
     p: string,
-    opts?: { journaledBase?: DiskState | null },
+    opts?: { journaledBase?: DiskState | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null } | null> => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || typeof p !== 'string' || !p) return null;
@@ -2816,7 +2817,17 @@ ipcMain.handle(
       }
       set.add(norm);
     }
-    const claim = await claimBaseline(norm, win.id, opts?.journaledBase ?? null);
+    // `inherit`: this window takes over the file work of a document
+    // another window was writing (New Window views): keep that
+    // window's baseline rather than claim a new one.
+    const inherited =
+      opts?.inherit === true &&
+      prevOwner !== undefined &&
+      prevOwner !== win.id &&
+      transferBaseline(norm, prevOwner, win.id);
+    const claim: ClaimResult = inherited
+      ? 'fresh'
+      : await claimBaseline(norm, win.id, opts?.journaledBase ?? null);
     const provider = await cloudProviderFor(norm);
     if (provider) diskWatch.start();
     return { claim, provider };

@@ -1213,10 +1213,12 @@ to snap to it.
 ### A second view of the same document (New Window)
 
 **New Window** (command palette; no default shortcut) opens another view
-of the focused document in a pane you pick. Both panes show the same
-document: type in either and the other follows, with each pane keeping
-its own scroll position, cursor, zoom, read mode and outline. Use it to
-read one part of a long file while writing in another.
+of the document you are in. In the three-pane workspace it opens in a
+pane you pick; in single-pane on desktop it opens a second window.
+Both views show the same document: type in either and the other
+follows, with each view keeping its own scroll position, cursor, zoom,
+read mode and outline. Use it to read one part of a long file while
+writing in another.
 
 - **Names.** The views are labelled `Name:1`, `Name:2`, … on the pane
   chips and in the window title, as in Word. The number goes away when
@@ -1241,6 +1243,11 @@ read one part of a long file while writing in another.
 - **Co-editing.** A document in a co-editing session cannot have a
   second view yet, and a session cannot be started (by command or by
   invite) on a document that has one. Close the extra views first.
+
+- **Separate windows (single-pane).** Save works from any of the
+  document's windows, and Save As shows its dialog in the window where
+  you asked. Single-pane New Window needs the desktop app; on the web,
+  use the three-pane workspace.
 
 Opening the same file a second time still focuses the copy that is
 already open; New Window is how you get a second view on purpose.
