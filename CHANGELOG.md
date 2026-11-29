@@ -94,6 +94,11 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **Send pill while dragging a card.** "Send by code" and "Recent
+  senders" now fill the bottom row (there was a blank gap to their
+  left), and the recent senders list opens on top of the Send menu
+  instead of behind it. Where the two overlap, a drop goes to the
+  sender you can see.
 - **The outline's search box matches dashes the way Find does.** A
   hyphen typed in "Search headings" now finds en and em dashes (and the
   reverse), and `...` finds the ellipsis character, as in the Find bar.

@@ -15325,11 +15325,20 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
    left, "Recent senders" (the session footprint) on the right. */
 .pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions-grid {
   display: flex;
+  /* Equal halves with the "Send by code" zone, whatever each one's text. */
+  flex: 1 1 0;
 }
 .pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions-side {
   order: -1;
   flex: 1 1 0;
   flex-direction: row;
+}
+/* Without a live session Add contact is not IN the side column (it is the
+   row's first child), and the column's only other child, the gear, is
+   hidden during a drag. Left alone the empty column still took its share
+   of the row — a blank third to the left of the two zones. */
+.pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions:not(.pmd-send-actions-live) .pmd-send-actions-side {
+  display: none;
 }
 .pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-action-contact {
   flex: 1 1 0;
@@ -15348,7 +15357,10 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
   border: 1px solid var(--pmd-c-border);
   border-radius: 10px;
   box-shadow: 0 6px 18px var(--pmd-c-shadow-fade);
-  z-index: 1;
+  /* Above the Send popup (`.pmd-pill-popup`, z-index 2): in a narrow
+     window the flyout has to overlap it, and it is the thing being
+     pointed at, so it goes on top. */
+  z-index: 3;
 }
 .pmd-send-recent-row {
   font-style: italic;

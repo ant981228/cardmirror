@@ -235,7 +235,9 @@ export class SendPillController {
           // as the click buttons). Send-by-code captures the slices at
           // drop time, THEN prompts — the doc can change while the
           // prompt is open.
+          const underFlyout = this.overRecentFlyout(clientX, clientY);
           if (
+            !underFlyout &&
             this.addContactEl &&
             pointInRect(this.addContactEl.getBoundingClientRect(), clientX, clientY)
           ) {
@@ -691,8 +693,23 @@ export class SendPillController {
     return row;
   }
 
+  /** Whether the pointer is over the recent-senders flyout. The flyout
+   *  is drawn ABOVE the panel where the two overlap (a narrow window),
+   *  so there it — not the panel row or zone underneath — is what the
+   *  pointer is on. */
+  private overRecentFlyout(x: number, y: number): boolean {
+    return (
+      !!this.recentSection &&
+      !this.recentSection.hidden &&
+      pointInRect(this.recentSection.getBoundingClientRect(), x, y)
+    );
+  }
+
   private targetRowAt(x: number, y: number): HTMLElement | null {
+    const inFlyout = this.overRecentFlyout(x, y);
     for (const el of this.targets.keys()) {
+      // What is on top wins: over the flyout only its rows count.
+      if (inFlyout !== this.recentRows.has(el)) continue;
       if (pointInRect(el.getBoundingClientRect(), x, y)) return el;
     }
     return null;
