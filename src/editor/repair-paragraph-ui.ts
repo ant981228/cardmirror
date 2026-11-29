@@ -11,7 +11,7 @@
 
 import type { EditorView } from 'prosemirror-view';
 import type { ResolvedPos } from 'prosemirror-model';
-import { undo } from 'prosemirror-history';
+import { docUndo as undo } from './doc-views.js';
 import {
   repairParagraphKey,
   getRepairParagraphState,

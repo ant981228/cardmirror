@@ -1,6 +1,6 @@
 {
   "name": "cardmirror",
-  "version": "1.17.2-bcb.8",
+  "version": "1.18.0-bcb.1",
   "description": "CardMirror — ProseMirror-based editor that interoperates with Advanced Verbatim",
   "license": "SEE LICENSE IN LICENSE",
   "author": "Anthony Trufanov",

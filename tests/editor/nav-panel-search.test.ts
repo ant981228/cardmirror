@@ -184,6 +184,37 @@ describe('nav pane search', () => {
     expect(hits(panel)).toEqual(['They don’t solve']);
   });
 
+  it('matches every kind of dash against a hyphen, both ways, as the find bar does', () => {
+    open();
+    // The heading has an em dash; the query a plain hyphen.
+    search(panel, 'warming - ext');
+    expect(hits(panel)).toEqual(['Warming — Extensions']);
+    // The matched text is marked as it appears in the heading.
+    expect(rootOf(panel).querySelector('.pmd-nav-search-match')!.textContent).toBe('Warming — Ext');
+    // And an en dash in the query finds the em dash too.
+    search(panel, 'warming – ext');
+    expect(hits(panel)).toEqual(['Warming — Extensions']);
+  });
+
+  it('matches "..." against an ellipsis character, and marks the right text after one', () => {
+    view = makeView([h('block', 'Wait… then Warming'), h('block', 'Other')]);
+    panel = new NavigationPanel(document.createElement('div'));
+    panel.attach(view);
+    panel.setSearchMode(true);
+    search(panel, 'wait... then');
+    expect(hits(panel)).toEqual(['Wait… then Warming']);
+    expect(rootOf(panel).querySelector('.pmd-nav-search-match')!.textContent).toBe('Wait… then');
+    view.destroy();
+    panel.destroy();
+    // Three dots in the heading: a match AFTER them is still marked exactly.
+    view = makeView([h('block', 'Wait... then Warming')]);
+    panel = new NavigationPanel(document.createElement('div'));
+    panel.attach(view);
+    panel.setSearchMode(true);
+    search(panel, 'warming');
+    expect(rootOf(panel).querySelector('.pmd-nav-search-match')!.textContent).toBe('Warming');
+  });
+
   it('skeleton rows are real outline rows — clicking one jumps to it', () => {
     open();
     search(panel, 'extensions');

@@ -74,6 +74,20 @@ export function docFromSliceJson(sliceJson: unknown): PMNode {
   return docFromSlice(checkedSliceFromJSON(sliceJson));
 }
 
+export function countCards(doc: PMNode): number {
+  let n = 0;
+  doc.descendants((node) => {
+    if (node.type.name === 'card') n++;
+    return node.type.name !== 'card';
+  });
+  return n;
+}
+
+export function copiedLabel(cards: number): string {
+  if (cards === 0) return 'Copied to the clipboard';
+  return `Copied ${cards} card${cards === 1 ? '' : 's'} to the clipboard`;
+}
+
 /**
  * Open the preview. Returns false (with a toast) when the stored payload
  * cannot be rebuilt — the row's insert would fail the same way.

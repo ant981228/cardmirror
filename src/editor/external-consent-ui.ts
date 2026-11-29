@@ -101,12 +101,13 @@ export function installExternalConsent(): () => void {
         ? `${req.appName}${req.appVersion ? ` v${req.appVersion}` : ''}`
         : req.appId;
       const choice = await promptForRouteChoice<'allow-always' | 'allow-once' | 'deny'>({
-        message: `${label} wants to insert content into your documents.`,
+        message: `${label} wants to insert content into your documents and update lines it has taken from them.`,
         choices: [
           {
             value: 'allow-always',
             label: 'Always Allow',
-            description: 'Let it insert content and jump to sources from now on.',
+            description:
+              'Let it insert content, update or add to lines it took, and jump to sources from now on.',
           },
           {
             value: 'allow-once',

@@ -115,12 +115,12 @@ const enterChain: Command[] = [
 ];
 const backspaceChain: Command[] = [
   crossContainerDeleteSelection, backspaceAtTagStart, backspaceAtFirstBodyStart,
-  keepCursorInLeadingBlockOnBlockedMerge, neverThrow(blockBackspaceNodeSelect),
+  neverThrow(keepCursorInLeadingBlockOnBlockedMerge), neverThrow(blockBackspaceNodeSelect),
   neverThrow(baseKeymap['Backspace']!),
 ];
 const deleteChain: Command[] = [
   crossContainerDeleteSelection, deleteAtTagEnd, deleteAtContainerEnd,
-  keepCursorInLeadingBlockOnBlockedMerge, neverThrow(blockDeleteNodeSelect),
+  neverThrow(keepCursorInLeadingBlockOnBlockedMerge), neverThrow(blockDeleteNodeSelect),
   neverThrow(baseKeymap['Delete']!),
 ];
 
@@ -176,7 +176,12 @@ export function runHeadingIdFuzz(seeds: number, opsPerSeed: number): FuzzResult 
   const randomPos = (): number => int(rng, 1, Math.max(1, state.doc.content.size - 1));
   const setSel = (from: number, to: number): boolean => {
     try {
-      state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, Math.min(from, to), Math.max(from, to))));
+      const sel = TextSelection.create(state.doc, Math.min(from, to), Math.max(from, to));
+      // An end BETWEEN blocks (not in text) is a selection ProseMirror
+      // only warns about and the app can never produce; fuzzing it
+      // reports crashes no user can reach.
+      if (!sel.$from.parent.inlineContent || !sel.$to.parent.inlineContent) return false;
+      state = state.apply(state.tr.setSelection(sel));
       return true;
     } catch { return false; }
   };
@@ -236,8 +241,14 @@ export function runHeadingIdFuzz(seeds: number, opsPerSeed: number): FuzzResult 
         try {
           dispatch(state.tr.replaceSelection(reids));
         } catch {
-          const closed = healHeadlessContainersInSlice(new Slice(reids.content, 0, 0));
-          dispatch(state.tr.replaceSelection(closed));
+          // …and when even that cannot fit, the app drops the paste
+          // (with a notice). Not a finding.
+          try {
+            const closed = healHeadlessContainersInSlice(new Slice(reids.content, 0, 0));
+            dispatch(state.tr.replaceSelection(closed));
+          } catch {
+            opLabel += '(no fit)';
+          }
         }
       } else if (kind === 'undo') {
         undo(state, dispatch);

@@ -11,7 +11,7 @@ describe('stack button amber when the stack holds the speech doc', () => {
   it('is decided from every doc in the stack, on each speech refresh', () => {
     const fn = shell.slice(shell.indexOf('refreshSpeechChips(): void'));
     expect(fn.slice(0, fn.indexOf('\n  }\n'))).toContain(
-      'slot.stack.some((r) => getSpeechDocResolver().isSpeechByUid(r.uid))',
+      'slot.stack.some((r) => getSpeechDocResolver().isSpeechByUid(r.host.uid))',
     );
     expect(shell).toContain("this.chipStackBtn.classList.toggle('pmd-has-speech', has)");
   });

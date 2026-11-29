@@ -36,10 +36,57 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/** EXPERIMENT (document/view split): with `CM_HEADLESS_PEERS=1` every
+ *  collab-test peer is driven WITHOUT an EditorView — a stand-in with
+ *  only state, dispatch, the plugins' own `view()` hooks and the few
+ *  members tests poke. Running the whole collab suite this way shows
+ *  how much of co-editing needs a real window. */
+const HEADLESS = process.env['CM_HEADLESS_PEERS'] === '1';
+
+function mkHeadlessView(plugins: Plugin[]): EditorView {
+  type PluginView = { update?: (view: EditorView, prev: EditorState) => void; destroy?: () => void };
+  const pluginViews: PluginView[] = [];
+  let props: { dispatchTransaction?: (tr: import('prosemirror-state').Transaction) => void } = {};
+  const view = {
+    state: EditorState.create({ schema, plugins }),
+    isDestroyed: false,
+    composing: false,
+    editable: true,
+    dom: typeof document !== 'undefined' ? document.createElement('div') : null,
+    get props() {
+      return props;
+    },
+    hasFocus: () => false,
+    focus: () => {},
+    setProps(next: typeof props) {
+      props = { ...props, ...next };
+    },
+    updateState(state: EditorState) {
+      const prev = view.state;
+      view.state = state;
+      for (const pv of pluginViews) pv.update?.(view as unknown as EditorView, prev);
+    },
+    dispatch(tr: import('prosemirror-state').Transaction) {
+      if (props.dispatchTransaction) props.dispatchTransaction.call(view, tr);
+      else view.updateState(view.state.apply(tr));
+    },
+    destroy() {
+      view.isDestroyed = true;
+      for (const pv of pluginViews) pv.destroy?.();
+    },
+  };
+  for (const plugin of plugins) {
+    const make = plugin.spec.view;
+    if (make) pluginViews.push(make.call(plugin, view as unknown as EditorView) as PluginView);
+  }
+  return view as unknown as EditorView;
+}
+
 export function mkView(
   plugins: Plugin[],
   nodeViews?: Record<string, NodeViewConstructor>,
 ): EditorView {
+  if (HEADLESS) return mkHeadlessView(plugins);
   const el = document.createElement('div');
   document.body.appendChild(el);
   const state = EditorState.create({ schema, plugins });

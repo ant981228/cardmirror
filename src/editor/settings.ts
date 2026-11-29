@@ -556,6 +556,11 @@ export interface Settings {
   /** First cut-in-place notice (shared documents) shown. Auto-set; no
    *  settings row. See cut-in-place.ts. */
   hasSeenCutInPlaceNotice: boolean;
+  /** macOS desktop: the one-time offer to bind Move Window Left /
+   *  Right / Up / Down to ⌘ + arrows was shown (or was moot because
+   *  those commands or keys were already bound). Auto-set; no settings
+   *  row. See window-keys-offer.ts. */
+  hasSeenWindowKeysOffer: boolean;
   /** Desktop-only. When set, "New Speech Document" saves into this
    *  directory by default (instead of leaving the doc unsaved until
    *  the user picks a location). Empty string means no default — the
@@ -844,6 +849,11 @@ export interface Settings {
    *  hierarchy. Display-only; doesn't touch the underlying doc.
    *  Symmetric in single-doc and multi-pane layouts. */
   formatNavPaneByType: boolean;
+  /** Text size of nav pane entries, as a percentage of the built-in
+   *  size (50-200). Scales the entry text only; indentation and the
+   *  pane header are unchanged. Applied as the `--pmd-nav-font-scale`
+   *  CSS variable (see `applyNavFontScale`). */
+  navFontScalePct: number;
   /** Built-in countdown timer settings. (Panel visibility lives
    *  in `timer-state.ts`, not here — shared via BroadcastChannel
    *  so toggling the timer on in one window opens it in every
@@ -1174,6 +1184,11 @@ export interface Settings {
    *  paste). Applies to every key bound to Redo. Off by default: Redo is
    *  plain Redo. */
   repeatWithModY: boolean;
+  /** Single-click drag (and shift+click after a single click) snaps to
+   *  whole words once it leaves the word it started in
+   *  (word-selection-plugin.ts). Off = character-precise throughout;
+   *  double- and triple-click drags are unaffected. On by default. */
+  dragSelectsWholeWords: boolean;
   /** When true, tint every run of card body text that falls AFTER a
    *  reading-position marker red, a visual record of what you didn't reach
    *  in a round. Bounded per-card; display-only (a decoration, never a doc
@@ -2035,6 +2050,7 @@ const DEFAULTS: Settings = {
   showOnboardingStarter: true,
   hasSeenUiTour: false,
   hasSeenCutInPlaceNotice: false,
+  hasSeenWindowKeysOffer: false,
   defaultSpeechDocFolder: '',
   defaultSpeechDocFormat: 'docx',
   speechDocFilenameTemplate: DEFAULT_SPEECH_FILENAME_TEMPLATE,
@@ -2087,6 +2103,7 @@ const DEFAULTS: Settings = {
   customColorOverrides: {},
   navPaneVisible: true,
   formatNavPaneByType: true,
+  navFontScalePct: 100,
   timerProfile: 'college',
   timerProfiles: {
     highSchool: { speechPresets: [3, 5, 8, 10], prepMinutes: 8 },
@@ -2166,6 +2183,7 @@ const DEFAULTS: Settings = {
   readModeShowUndertags: false,
   readModeShowBackground: false,
   repeatWithModY: false,
+  dragSelectsWholeWords: true,
   markUnreadAfterMarker: false,
   defaultZoomPct: 100,
   chromeScalePct: 100,
@@ -2346,7 +2364,11 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = DEFAULTS;
  *  presence-based — boot code persisting an all-defaults store must
  *  not disqualify a genuinely fresh profile. */
 export function hasCustomizedSettings(
-  ignore: readonly (keyof Settings)[] = ['hasSeenUiTour', 'hasSeenCutInPlaceNotice'],
+  ignore: readonly (keyof Settings)[] = [
+    'hasSeenUiTour',
+    'hasSeenCutInPlaceNotice',
+    'hasSeenWindowKeysOffer',
+  ],
 ): boolean {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as Record<
@@ -2555,6 +2577,11 @@ export interface SettingMeta {
   /** Floor for `kind: 'number'` editors — the input's `min` and the
    *  clamp applied on change. Defaults to 0 when unset. */
   min?: number;
+  /** Ceiling for `kind: 'number'` editors. Unbounded when unset. */
+  max?: number;
+  /** Spinner / arrow-key increment for `kind: 'number'` editors
+   *  (typed values need not be multiples). Defaults to 1. */
+  step?: number;
   /** Extra search terms for the command palette. The label often
    *  uses one name for a thing the user might search by another
    *  ("Theme" vs "dark mode", "Line spacing" vs "line height"); these
@@ -2784,6 +2811,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'general',
     section: 'Editor behavior',
     aliases: ['repeat', 'repeat last action', 'mod-y', 'ctrl y', 'cmd y', 'word repeat', 'f4'],
+  },
+  {
+    key: 'dragSelectsWholeWords',
+    label: 'Dragging selects whole words',
+    description:
+      'Word-style drag selection. When on, a click-and-drag that leaves the word it started in snaps to whole words as you move away from the starting point (dragging back toward it is always exact). Turn it off to select exactly the characters you drag over, so a drag can start or stop in the middle of a word. Double-click drags still go word by word and triple-click drags paragraph by paragraph either way. On by default.',
+    kind: 'toggle',
+    category: 'general',
+    section: 'Editor behavior',
+    aliases: ['word selection', 'snap to word', 'select whole word', 'automatically select entire word', 'drag selection', 'mouse selection', 'character selection'],
   },
   // ─── General ────────────────────────────────────────────────────
   {
@@ -3686,7 +3723,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'markUnreadAfterMarker',
     label: 'Turn text after a mark red',
     description:
-      "When on, all card body text after a mark turns red, which visually denotes portions you didn't read. This is bounded per card, and is preserved in exported versions of the document. Its color follows the reading-marker Style color.",
+      "When on, all card body text after a mark turns red, which visually denotes portions you didn't read. This is bounded per card. The red is written into Send Docs, Read Docs and Marked Docs saved as Word files; your own document and other saves do not carry it. Its color follows the reading-marker Style color.",
     kind: 'toggle',
     category: 'appearance',
     section: 'Document typography',
@@ -3737,6 +3774,19 @@ export const SETTING_METADATA: SettingMeta[] = [
     kind: 'toggle',
     category: 'appearance',
     section: 'Nav pane & indicators',
+  },
+  {
+    key: 'navFontScalePct',
+    label: 'Nav pane text size (%)',
+    description:
+      'Make the text of nav pane entries larger or smaller, as a percentage of the default size (50-200).',
+    kind: 'number',
+    category: 'appearance',
+    section: 'Nav pane & indicators',
+    min: 50,
+    max: 200,
+    step: 10,
+    aliases: ['sidebar font size', 'outline font size', 'nav font size'],
   },
   {
     key: 'showCitePreview',
@@ -5275,6 +5325,7 @@ function sanitize(s: Settings): Settings {
     showOnboardingStarter: s.showOnboardingStarter === false ? false : true,
     hasSeenUiTour: s.hasSeenUiTour === true,
     hasSeenCutInPlaceNotice: s.hasSeenCutInPlaceNotice === true,
+    hasSeenWindowKeysOffer: s.hasSeenWindowKeysOffer === true,
     defaultSpeechDocFolder:
       typeof s.defaultSpeechDocFolder === 'string'
         ? s.defaultSpeechDocFolder
@@ -5391,6 +5442,8 @@ function sanitize(s: Settings): Settings {
     navPaneVisible: s.navPaneVisible === false ? false : true,
     // Default-on: only an explicit `false` disables it.
     formatNavPaneByType: s.formatNavPaneByType === false ? false : true,
+    navFontScalePct:
+      typeof s.navFontScalePct === 'number' ? clamp(Math.round(s.navFontScalePct), 50, 200) : 100,
     timerProfile:
       s.timerProfile === 'highSchool' || s.timerProfile === 'pomodoro'
         ? s.timerProfile
@@ -5515,6 +5568,7 @@ function sanitize(s: Settings): Settings {
     readModeShowUndertags: !!s.readModeShowUndertags,
     readModeShowBackground: !!s.readModeShowBackground,
     repeatWithModY: !!s.repeatWithModY,
+    dragSelectsWholeWords: s.dragSelectsWholeWords === false ? false : true,
     markUnreadAfterMarker: !!s.markUnreadAfterMarker,
     // A legacy persisted `zoomPct` is deliberately ignored — live body
     // zoom is transient; documents open at this default.
@@ -6077,6 +6131,15 @@ export const CUSTOMIZABLE_COLOR_TOKENS: readonly CustomizableColorToken[] = [
   { group: 'Document text', name: 'pmd-color-analytic', label: 'Analytic text' },
   { group: 'Document text', name: 'pmd-color-undertag', label: 'Undertag text' },
   { group: 'Document text', name: 'pmd-color-reading-marker', label: 'Reading marker & unread text' },
+  // Underline LINE colors, never the text. Plain overrides (not
+  // displayColors-backed) that style.css leaves unset, so with no pick
+  // the line keeps following the text color. Each applies only inside
+  // its context: analytics; tag paragraphs; text bearing the cite MARK
+  // (not the unmarked text of a cite paragraph). Highlight and shading
+  // still force the line to the band's black/white for contrast.
+  { group: 'Document text', name: 'pmd-c-analytic-underline', label: 'Analytic underline' },
+  { group: 'Document text', name: 'pmd-c-tag-underline', label: 'Tag underline' },
+  { group: 'Document text', name: 'pmd-c-cite-underline', label: 'Cite underline' },
 
   // Live-zone chrome — also backed by displayColors (linked to the Appearance
   // Style-colors picker), grouped apart from document text.

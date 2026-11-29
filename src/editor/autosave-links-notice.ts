@@ -9,7 +9,27 @@
  * were removed or unlinked) and a link is added again.
  */
 
+import type { Node as PMNode } from 'prosemirror-model';
 import { showToast } from './toast.js';
+import { isSelfRef } from './self-transclusion.js';
+import { isTransclusionNode } from './transclusion.js';
+
+/** Live views and linked copies in `doc` — what a Word file can't hold. */
+export function docLiveLinkCounts(doc: PMNode): { views: number; copies: number } {
+  const counts = { views: 0, copies: 0 };
+  doc.descendants((node) => {
+    if (isSelfRef(node)) {
+      counts.views++;
+      return false;
+    }
+    if (isTransclusionNode(node)) {
+      counts.copies++;
+      return false;
+    }
+    return true;
+  });
+  return counts;
+}
 
 const told = new Set<string>();
 

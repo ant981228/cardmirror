@@ -8,7 +8,7 @@ this fork has added and how to use them, see [FORK_FEATURES.md](./FORK_FEATURES.
 For a shorter summary of upstream releases, each upstream section
 below links to `DETAILED_CHANGELOG.md`'s own detailed entry.
 
-## Unreleased
+## 1.18.0-bcb.1 — 2026-11-29
 
 ### Added
 
@@ -17,6 +17,25 @@ below links to `DETAILED_CHANGELOG.md`'s own detailed entry.
 ### Fixed
 
 - **Turning Auto-Scroll off no longer stops the timer.** With **Start and pause Auto-Scroll with the timer** on, stopping Auto-Scroll with its button, the speed card's **Stop**, **Esc** or by reaching the end of the document also paused the speech clock. Now stopping Auto-Scroll, however you do it, leaves the clock running. The **Auto-Scroll** button still starts the clock, and pausing the clock still stops Auto-Scroll.
+
+- **A window that opens straight into the three-pane workspace now notices when a file changes on disk.** The panes' file badges only learned about outside changes once the window had shown a single document first, so a window that started in three panes never offered **See what changed**, **Keep their changes** and the rest. It now does from the start.
+
+### Changed
+
+- **Starred Doc carries the "unread" red, like Send, Read and Marked Doc.** Upstream now writes the red only into copies made for someone else; this fork's Starred Doc counts as one of them.
+
+### From upstream
+
+Synced through upstream CardMirror 1.18.0 (full notes in the `## 1.18.0` section further down this file). The highlights:
+
+- **Inbox** (**Receive** pill → **Inbox**): everything you've been sent in one window, with names, tags, notes, an Archive, search and filters. **Manage Quick Cards** is rebuilt in the same layout.
+- **Subjects on card sends** and a **Send custom** dialog.
+- **Quick cards from a file**: a quick card can point at a header in a file and always insert what's there now.
+- **New Window**: a second, live view of the document you're in, named `Name:1` and `Name:2`, sharing one undo history and one Save. A document open in two views can't be moved to another window until its other views are closed.
+- **Move Window** and **Snap Window** commands, a **Nav pane text size** setting, underline colour overrides, the **Dragging selects whole words** setting, any installed font in the font pickers, and companion apps that can send edits back.
+- Fixes: a crashed window reloads instead of closing the app, undo next to a live view, word counts for a word whose formatting changes mid-word, and more.
+
+Not taken from upstream: the grab handle on each slot (dragging a pane's title already moves documents, between panes and to other windows). Kept in this fork: autosave on by default, and autosave for Word files (upstream autosaves `.cmir` only).
 
 ## 1.17.2-bcb.8 — 2026-11-25
 
@@ -1376,6 +1395,219 @@ user report, but each was a real race with a real bad outcome if hit:
 
 *The sections below are upstream CardMirror's own release notes, synced into
 this fork. This fork's own changes are the release sections above.*
+
+## 1.18.0 — 2026-11-29
+
+### Added
+
+- **Subjects on card sends, and a Send Custom dialog.** A send can
+  carry a one-line subject, shown in bold at the top of its row in the
+  recipient's Receive pill. While dragging a card over the Send pill,
+  drop on the **pencil** at the end of a person's or group's row to add
+  a subject for that send, or drop on **Send custom** (formerly "Send
+  by code") to tick any of your contacts, paste a one-off pairing code,
+  and add a subject. Both dialogs show the row the recipient will see
+  and redraw it as you type. Recipients on older versions get the card
+  without the subject.
+- **Inbox** *(Receive pill → Inbox, or the Open Inbox command)*.
+  Everything you have been sent in one window: cards and session
+  invites in a list, and the selected card shown beside it on a page
+  with the document's own styling, with a collapsible outline and Read
+  mode. A row's **Preview** button and the Preview Received Card
+  command now open the Inbox on that item.
+  - **Name** any message by editing its subject, **tag** it, and keep a
+    private **note** on it.
+  - **Archive** messages you want to keep but not see: they leave the
+    inbox and the Receive pill and sit under the Archive tab (also the
+    Open Archive command). Clear now empties the inbox only.
+  - **Search** the inbox and the Archive together, with the same
+    matching as Find, and **filter** by sender, date or tag.
+  - Tick several messages to archive, restore or delete them at once.
+  - **Copy to clipboard**, **Send to speech** (while there is a speech
+    document) and **Send to dropzone** (while the shelf is on) put a
+    card where you need it without opening a document.
+  - **Make quick card** turns a message into a quick card, carrying its
+    name, tags, note and content.
+  - Click the sender's name to copy their pairing code.
+  - **Block sender** hides everything from a sender and adds them to
+    Blocked senders in Settings, where it can be undone.
+- **Quick cards from a file** *(Add Quick Card from File; desktop)*. A
+  quick card can now point at a header in a file instead of holding its
+  own copy. Using it inserts whatever is under that header at that
+  moment, so a block can be kept and edited in an ordinary document and
+  found by its quick-card name and tags. It is never out of date: the
+  file's last-edited time is checked on every use, and the file is read
+  again whenever it has changed. Word files get a small bookmark at the
+  header (with your OK) so the card follows the header even if it is
+  renamed.
+- **The version number on the home screen**, beside the CardMirror
+  name.
+- **"benchmark" and "update" in the search palette.** Typing
+  "benchmark" jumps to the performance benchmark in Settings, and
+  "update" shows the running version and jumps to Check for updates.
+- **Grab handle on each slot** *(three-pane workspace)*. A grid of
+  nine dots in a slot's title bar, after the slot number, moves that
+  slot's document to another slot. Click it for a small picker of the
+  three slots, or drag it onto the picker, onto any other pane that is
+  showing, or onto another slot's section of the outline; the slot you
+  are over lights up before you let go.
+- **Export and import contacts** *(Settings → Collaboration →
+  Recipients)*. **Export contacts…** saves your recipients to a file
+  after asking who to include, with everyone selected to start.
+  **Import contacts…** adds the recipients in a contacts file that you
+  don't already have, and leaves the ones you do untouched. Handy for
+  giving a team's contacts to a new member without sharing the rest of
+  your settings.
+- **New Window: a second view of the same document** *(no default
+  shortcut).* The **New Window** command opens another view of the
+  document you are in, so you can read one part of a file while writing
+  in another: in the three-pane workspace it opens in a pane you pick,
+  and in single-pane on desktop it opens a second window. Both views
+  are the same document: typing in one appears in the other, and they
+  share one undo history, one Save and one autosave setting. Views are
+  named `Name:1`, `Name:2` as in Word. Closing a view that isn't the
+  last one never asks to save. Not yet available for a document in a
+  co-editing session, or in single-pane on the web.
+- **Move Window and Snap Window commands** *(desktop; unbound, no ribbon
+  buttons by default)*. **Move Window Left / Right / Up / Down** place the
+  window you are in the way Win+Arrow does on Windows, depending on where
+  it already sits: halves, corners, maximize, minimize, and restore —
+  switching sides goes through the restored middle, so it takes two
+  taps. **Window: Left Half / Right Half / the four Corners / Left,
+  Middle, Right Third / Left, Right Two Thirds / six Sixths**, plus
+  **Maximize Window** and **Restore Window Size**, snap straight to a
+  fixed place. All act on the whole CardMirror window, in the three-pane
+  workspace too. Find them in the palette, bind keys under Settings →
+  Keyboard shortcuts, add custom ribbon buttons, or use voice. The
+  shortcuts reference gains a **Window** group (Minimize Window and
+  Switch Window moved there from View).
+- **Nav pane text size.** A new setting under Settings → Appearance →
+  Nav pane & indicators makes the text of navigation-pane entries larger
+  or smaller, from 50% to 200% of the default. Thanks to Shreeram
+  (@shreerammodi)!
+- **Underline color overrides.** Three new entries under Settings →
+  Accessibility → Color overrides → Document text give underlines their
+  own color without changing the words: **Analytic underline**
+  (underlined text in analytics), **Tag underline** (underlined text in
+  tags) and **Cite underline** (text carrying the cite style). All are
+  unset by default, so nothing changes until you pick a color, and over
+  highlighted text the line stays black or white so it remains readable.
+  Display-only. Thanks to Shreeram (@shreerammodi) for the analytic
+  override!
+- **Dragging selects whole words can be turned off.** A click-and-drag
+  that leaves the word it started in snaps to whole words, so dragging
+  to the middle of "technology" selects the whole word. New setting
+  **Dragging selects whole words** (Settings → General, on by default):
+  turn it off and a drag selects exactly the characters you drag over.
+  Double-click drags still extend word by word. Thanks to Shreeram
+  (@shreerammodi)!
+- **Any installed font in the font pickers.** The Body font and
+  Interface font settings gain **Other font...**: type the name of any
+  font on your computer, with suggestions as you type. If the font is
+  not found, CardMirror says so and shows a fallback. Thanks to Shreeram
+  (@shreerammodi)!
+- **Companion apps can send edits back** *(desktop)*. An app that took
+  lines from your document over the local bridge (ebb, for one) could
+  already jump you back to them. It can now also update the text of a
+  line it took, add a new line right after one, and keep track of the
+  heading lines it inserts so it can update those later. These changes
+  arrive quietly: no window is raised, nothing scrolls, your cursor does
+  not move, and Undo reverses them like your own edits. **The body of a
+  card is never touched**: only pockets, hats, blocks, tags, analytics,
+  undertags and cites can be changed this way, and formatting on the
+  part of a line that did not change is kept. The same per-app
+  permission under Settings → Plugins → External apps governs it, and
+  the permission prompt now says so; an app you already allowed can do
+  this without being asked again. Thanks to Shreeram (@shreerammodi)!
+
+### Changed
+
+- **Manage Quick Cards is rebuilt, in the Inbox's layout.** It opens
+  as a window over the app instead of replacing the screen.
+  - The list has a search box (through names, tags, content and notes,
+    with Find's matching), a tag filter, and tick-boxes for exporting
+    or deleting several cards at once.
+  - A card's content is edited on a page with the document's own
+    styling, so it looks as it will in a file, and can be viewed in
+    Read mode.
+  - Each card has a **Notes** box for your own notes about it; a note
+    travels in an export and is never inserted with the card.
+  - **Copy to clipboard**, **Send to speech** and **Send to dropzone**
+    work as in the Inbox.
+  - Save shows whether there is anything to save, and deleting asks
+    first.
+  - An **Active tags** button opens the search palette's tag picker,
+    which controls which quick cards appear in search results.
+- **Receive pill rows end with Archive and a bin** in place of the ×.
+  The bin deletes, as the × did; Archive keeps the item out of sight.
+- **The "unread" red is written only into Send Docs, Read Docs and Marked
+  Docs saved as Word files.** With "Turn text after a mark red" on, a
+  Save As to Word wrote the red into the file as real red text, while
+  an ordinary Save to the same file did not. Now Save, Save As and
+  Save Custom never write it; only the three copies made for someone
+  else do. Files already saved with the red in them keep it.
+
+### Fixed
+
+- **Receive and recent-senders pop-ups in a narrow window.** On the
+  home page the Receive pop-up now follows the window's width instead
+  of hanging off its right edge, and the Send pill's recent senders
+  list slides back over the menu to stay inside the window.
+- **Send pill while dragging a card.** "Send custom" and "Recent
+  senders" now fill the bottom row (there was a blank gap to their
+  left), and the recent senders list opens on top of the Send menu
+  instead of behind it. Where the two overlap, a drop goes to the
+  sender you can see.
+- **The outline's search box matches dashes the way Find does.** A
+  hyphen typed in "Search headings" now finds en and em dashes (and the
+  reverse), and `...` finds the ellipsis character, as in the Find bar.
+  Before, only quotes were matched loosely there.
+- **No more false "changed on disk" notice after saving to a synced
+  folder.** Sync clients such as Dropbox touch a file's timestamp after
+  it is written, and the cloud badge took that for an outside edit. It
+  now compares the file's contents first and stays quiet when they are
+  what CardMirror wrote.
+- **Reading view in the three-pane workspace no longer shows a stray
+  scroll bar.** The page-flip zones were slightly taller than the pane,
+  so the pane could scroll a few pixels. They now match the page.
+- **The reading view button follows the focused pane.** In the
+  three-pane workspace it stayed lit after you clicked into a pane that
+  wasn't in reading view.
+- **Select Speech Document wraps long document names** instead of
+  cutting them off.
+- **A window whose page crashes now reloads instead of taking the whole
+  app down.** CardMirror is built to recover from a crashed window by
+  reloading it and offering your unsaved work back. That reload was
+  itself crashing the app, closing every window. It now waits a moment
+  before reloading, and the window comes back.
+- **Undo no longer removes the wrong text in a document with a live
+  view.** After you undid an edit to a live view's source, the next
+  Undo could delete a different character further down the document, or
+  stop working. The same could happen with Redo. Undo and Redo now land
+  on the right text.
+- **Word counts no longer double-count a word whose formatting changes
+  partway through.** A word with an underline that ended mid-word, a
+  highlight that changed color mid-word, or half in the cite style
+  counted as two words, inflating word counts and read times. It now
+  counts as one. Partly highlighted words (the U and S of "United
+  States") still count each highlighted piece. Thanks to @Jaydewg!
+- **Jumping from a companion app to an undertag or a cite lands on that
+  line.** It used to land on the card's tag. If the line has since been
+  reworded and can no longer be found, the jump goes to its card instead
+  of failing.
+- **A paste that cannot go where the cursor is now says so.** In rare
+  cases copied content has no valid place to land at the cursor, and
+  the paste did nothing with no explanation. A notice now tells you
+  nothing was pasted and suggests pasting on a line of its own.
+- **Autosave stays on for a file when you turn it on with the ribbon
+  button.** The button turned autosave on for the session only, so it
+  was off again after reopening the file or switching between single
+  and three-pane layouts. It is now remembered for the file, as it was
+  when turned on by command.
+- **Three-pane autosave shows that it saved.** The save and autosave
+  buttons now flash when the focused document autosaves, as they do in
+  single-pane.
+
 
 ## 1.17.2 — 2026-11-01
 

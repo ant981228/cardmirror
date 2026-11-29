@@ -357,6 +357,12 @@ export interface Host {
  *  renderer to mount the doc without re-prompting via the file
  *  picker. */
 export interface SpawnWindowPayload {
+  /** New Window: the spawned window shows a document held by the
+   *  background document host (remote-window.ts) instead of mounting
+   *  `bytes`. The value names the document there. */
+  linkDoc?: string;
+  /** With `linkDoc`: the document's persistent docId. */
+  linkDocId?: string | null;
   /** Journal-carried baseline of a recovered doc being respawned. */
   diskBase?: DiskBase;
   filename: string;

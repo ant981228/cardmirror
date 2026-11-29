@@ -17,6 +17,17 @@
 
 import { arrangementRects, type ArrangeOptions } from './arrange-windows.js';
 import {
+  fallbackRestoreRect,
+  isWindowPlaceRequest,
+  matchPlacement,
+  moveStateFor,
+  nextMove,
+  placementRect,
+  rectVisibleIn,
+  type MoveOutcome,
+  type Rect as PlacementRect,
+} from './window-placement.js';
+import {
   app,
   BrowserWindow,
   Menu,
@@ -62,6 +73,7 @@ import {
   writeAccessibilityTreeEnabled,
 } from './accessibility-pref.js';
 import { installMacAccessibilitySuppression } from './ax-suppress-mac.js';
+import { assistiveProcessesIn, describeAxState } from './ax-diagnostics.js';
 import { resolveCmirCandidates, isWithin } from './transclusion-path.js';
 import {
   storeHistorySnapshot,
@@ -79,6 +91,8 @@ import {
   recordDiskStateFromDisk,
   refreshOwnedBaseline,
   claimBaseline,
+  transferBaseline,
+  contentStillMatchesBaseline,
   releaseBaseline,
   transferDiskState,
   releaseBaselinesForWindow,
@@ -128,6 +142,7 @@ import {
   type HistoryHeader,
 } from './session-history-file.js';
 import * as path from 'node:path';
+import { execFile } from 'node:child_process';
 import { gzip as zlibGzip, gunzip as zlibGunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import {
@@ -248,6 +263,41 @@ if (!rendererAccessibilityEnabled) {
   app.commandLine.appendSwitch('disable-renderer-accessibility');
 }
 
+/** Accessibility bookkeeping for the crash diagnostics (ax-diagnostics.ts). */
+let axLastChange: { enabled: boolean; at: number } | null = null;
+let axSuppressorInstalled = false;
+
+/** Names of running programs (command names only), or null when the
+ *  listing is unavailable. macOS / Linux `ps`; nothing on Windows. */
+function listProcessNames(): Promise<string | null> {
+  if (process.platform === 'win32') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile('ps', ['-axco', 'comm'], { timeout: 3000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      resolve(err ? null : stdout);
+    });
+  });
+}
+
+/** Append one line about accessibility state to `renderer-crashes.log`
+ *  (and the console). Best-effort; never throws. */
+async function recordAxState(tag: string): Promise<void> {
+  try {
+    const now = Date.now();
+    const snapshot = {
+      supportActive: app.isAccessibilitySupportEnabled(),
+      lastChange: axLastChange,
+      treeDisabled: !rendererAccessibilityEnabled,
+      suppressorInstalled: axSuppressorInstalled,
+    };
+    const ps = await listProcessNames();
+    const line = `${new Date(now).toISOString()} ${tag} ${describeAxState(snapshot, now, ps === null ? null : assistiveProcessesIn(ps))}`;
+    console.error(`[main:ax] ${line}`);
+    await fs.appendFile(path.join(app.getPath('userData'), 'renderer-crashes.log'), line + '\n');
+  } catch {
+    /* diagnostics only */
+  }
+}
+
 interface FileFilter {
   name: string;
   extensions: string[];
@@ -260,6 +310,10 @@ let mainWindow: BrowserWindow | null = null;
  *  spawning renderer pre-load a file into the new window without
  *  going through the file dialog again. Keyed by `BrowserWindow.id`. */
 interface InitialDocPayload {
+  /** New Window: the spawned window joins a document held by the
+   *  document host. Passed through opaquely. */
+  linkDoc?: string;
+  linkDocId?: string | null;
   filename: string;
   bytes: unknown; // arrives from renderer as Uint8Array / Buffer / ArrayBuffer
   handle: string | null;
@@ -721,6 +775,8 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
   // white screen into a blink-and-recover: the reloaded renderer's startup
   // flow restores unsaved work from the crash journal.
   const recentReloads: number[] = [];
+  /** How long after a page process dies before its window is reloaded. */
+  const RENDERER_RELOAD_DELAY_MS = 100;
   win.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit') return;
     const stamp =
@@ -730,6 +786,9 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
     void fs
       .appendFile(path.join(app.getPath('userData'), 'renderer-crashes.log'), stamp + '\n')
       .catch(() => {});
+    // A native crash (not a kill): record what accessibility looked like,
+    // for the AX-tree crash that slips past the suppression (ax-diagnostics.ts).
+    if (details.reason !== 'killed') void recordAxState('at-renderer-crash');
     if (win.isDestroyed()) return;
     // Loop guard: if the doc deterministically re-crashes on load, don't
     // spin — preserve the journal and tell the user to restart.
@@ -744,7 +803,18 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
       );
       return;
     }
-    win.webContents.reload();
+    // NOT from inside this event. Reloading here, while Chromium is still
+    // tearing the dead process down, restarts the page on a process host
+    // that has not finished being cleaned up, and the browser process
+    // itself then dies on a CHECK in
+    // extensions::RendererStartupHelper::OnRenderProcessLaunched — the
+    // "recovery" took the whole app down every time (symbolicated from
+    // crash dumps, 2026-11-28; in the field since at least 2026-11-01).
+    // Reloading on a later tick is enough: verified by killing the page
+    // process repeatedly, with a 0 ms and a 400 ms delay.
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }, RENDERER_RELOAD_DELAY_MS);
   });
 
   // Hung-renderer recovery. A renderer whose main thread is stuck in a
@@ -1795,6 +1865,33 @@ function openElsewhere(target: string, selfPath?: string): boolean {
 
 const SAVE_OVER_OPEN_MESSAGE =
   'That file is open in CardMirror as a different document. Saving onto it would replace its contents. Choose another name or close it first.';
+// ── Document host (documents shown in more than one window) ─────────
+// Same shape as the file-index service: main forks the process and
+// hands out one MessagePort per request, then stays out of the loop.
+// Each port is a VIEW of a document; main names it so the service can
+// tell views apart. Lazy; if the process dies its documents are gone
+// (each window still holds the full document and its own journal).
+let docHostService: Electron.UtilityProcess | null = null;
+let docHostViewCounter = 0;
+
+function ensureDocHostService(): Electron.UtilityProcess {
+  if (docHostService) return docHostService;
+  const svc = utilityProcess.fork(path.join(__dirname, 'doc-host.cjs'), [], {
+    serviceName: 'cardmirror-doc-host',
+  });
+  svc.on('exit', () => {
+    if (docHostService === svc) docHostService = null;
+  });
+  docHostService = svc;
+  return svc;
+}
+
+ipcMain.on('host:doc-host-port', (event) => {
+  const { port1, port2 } = new MessageChannelMain();
+  const view = `w${event.sender.id}-${++docHostViewCounter}`;
+  ensureDocHostService().postMessage({ type: 'port', view }, [port1]);
+  event.sender.postMessage('host:doc-host-port', { view }, [port2]);
+});
 
 ipcMain.handle(
   'host:write-file-at-path',
@@ -2467,6 +2564,12 @@ ipcMain.handle('host:spawn-window', async (_event, payload: InitialDocPayload | 
   // (Stale-owner override handles the rare case where the path
   // was previously owned by a window that died without
   // releasing.)
+  // A New Window view of a document another window already owns: that
+  // window keeps the path claim (it does the file work).
+  if (payload && typeof payload.linkDoc === 'string' && payload.linkDoc) {
+    if (typeof payload.handle === 'string' && payload.handle) grantReadPath(payload.handle);
+    return;
+  }
   if (payload && typeof payload.handle === 'string' && payload.handle) {
     grantReadPath(payload.handle); // doc handed to a new window stays readable there
     const norm = canonicalOpenPath(payload.handle);
@@ -3079,6 +3182,8 @@ interface QuickCardIpc {
   name: string;
   tags: string[];
   contentJson: unknown;
+  /** The user's own note about the card. Stored as given. */
+  note?: string;
   nameLower: string;
   tagsLower: string[];
   textLower: string;
@@ -3244,9 +3349,15 @@ const diskWatch = createDiskWatch({
       .filter((b) => !!cloudProviders.get(b.path))
       .map((b) => ({ path: b.path, owner: b.owner, state: { mtimeMs: b.state.mtimeMs, size: b.state.size } })),
   onChanged: (change) => {
-    const win = BrowserWindow.fromId(change.owner);
-    if (!win || win.isDestroyed()) return;
-    win.webContents.send('host:disk-changed', { path: change.path, mtimeMs: change.mtimeMs, size: change.size });
+    // Stat-only up to here. A sync client touching the timestamp of a
+    // file whose content is still what CardMirror wrote is not a change
+    // worth a notice: compare content before telling the window.
+    void contentStillMatchesBaseline(change.path, change.owner).then((unchanged) => {
+      if (unchanged) return;
+      const win = BrowserWindow.fromId(change.owner);
+      if (!win || win.isDestroyed()) return;
+      win.webContents.send('host:disk-changed', { path: change.path, mtimeMs: change.mtimeMs, size: change.size });
+    });
   },
 });
 
@@ -3267,7 +3378,7 @@ ipcMain.handle(
   async (
     event,
     p: string,
-    opts?: { journaledBase?: DiskState | null },
+    opts?: { journaledBase?: DiskState | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null; compareWindowId?: number } | null> => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win || typeof p !== 'string' || !p) return null;
@@ -3286,7 +3397,17 @@ ipcMain.handle(
       }
       set.add(norm);
     }
-    const claim = await claimBaseline(norm, win.id, opts?.journaledBase ?? null);
+    // `inherit`: this window takes over the file work of a document
+    // another window was writing (New Window views): keep that
+    // window's baseline rather than claim a new one.
+    const inherited =
+      opts?.inherit === true &&
+      prevOwner !== undefined &&
+      prevOwner !== win.id &&
+      transferBaseline(norm, prevOwner, win.id);
+    const claim: ClaimResult = inherited
+      ? 'fresh'
+      : await claimBaseline(norm, win.id, opts?.journaledBase ?? null);
     const provider = await cloudProviderFor(norm);
     if (provider) diskWatch.start();
     return compareWindowId === undefined ? { claim, provider } : { claim, provider, compareWindowId };
@@ -4230,8 +4351,24 @@ ipcMain.handle('host:arrange-windows', async (event, opts: ArrangeOptions) => {
   }
   const area = screen.getDisplayMatching(sender.getBounds()).workArea;
   const rects = arrangementRects(area, opts);
+  await leaveSpecialWindowStates(windows);
+  for (const w of windows) {
+    if (w.isDestroyed()) continue;
+    w.setBounds(w.id === speechWindowId ? rects.speech : rects.docs, false);
+  }
+  if (!sender.isDestroyed()) sender.focus();
+  return { speechFound: speechWindowId !== null, arranged: windows.length };
+});
+
+/** Take windows out of full-screen / minimized / maximized so a
+ *  following `setBounds` sticks (Linux window managers and macOS both
+ *  ignore it on a window that is not in the normal state). macOS
+ *  animates the exit from full-screen and drops bounds set during the
+ *  animation, so wait a beat when any window needed it. */
+async function leaveSpecialWindowStates(windows: BrowserWindow[]): Promise<void> {
   let leftFullScreen = false;
   for (const w of windows) {
+    if (w.isDestroyed()) continue;
     if (w.isFullScreen()) {
       w.setFullScreen(false);
       leftFullScreen = true;
@@ -4239,15 +4376,68 @@ ipcMain.handle('host:arrange-windows', async (event, opts: ArrangeOptions) => {
     if (w.isMinimized()) w.restore();
     if (w.isMaximized()) w.unmaximize();
   }
-  // macOS animates the exit from full-screen; bounds set during the
-  // animation are dropped. Give it a beat when any window needed it.
   if (leftFullScreen) await new Promise((r) => setTimeout(r, 700));
-  for (const w of windows) {
-    if (w.isDestroyed()) continue;
-    w.setBounds(w.id === speechWindowId ? rects.speech : rects.docs, false);
+}
+
+/** Move / Snap Window: the bounds a window had the last time one of
+ *  these commands took it out of a free (unsnapped) position, so Restore
+ *  can bring it back. Keyed by BrowserWindow id; pruned of closed
+ *  windows on each call. Deliberately not persisted — a fresh launch
+ *  starts with no history, and Restore then centres the window. */
+const freeBoundsByWindow = new Map<number, PlacementRect>();
+
+/** Move / Snap Window (one handler for both sets). `place` applies a
+ *  fixed target; `move` classifies where the window sits now and looks
+ *  the step up in the Win+Arrow-style table (window-placement.ts). A
+ *  move with no transition resolves `done: false` and touches nothing.
+ *  Acts on the invoking window only, on its own display's work area. */
+ipcMain.handle('host:place-window', async (event, req: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed() || isTimerWindow(win)) return { done: false };
+  if (!isWindowPlaceRequest(req)) return { done: false };
+  for (const id of freeBoundsByWindow.keys()) {
+    if (!BrowserWindow.fromId(id)) freeBoundsByWindow.delete(id);
   }
-  if (!sender.isDestroyed()) sender.focus();
-  return { speechFound: speechWindowId !== null, arranged: windows.length };
+  const area = screen.getDisplayMatching(win.getBounds()).workArea;
+  const maximized = win.isMaximized() || win.isFullScreen();
+  // Classify on the normal-state bounds so a maximized window still
+  // remembers (and restores to) the rectangle underneath.
+  const current = matchPlacement(win.getNormalBounds(), area);
+  let outcome: MoveOutcome;
+  if (req.kind === 'move') {
+    outcome = nextMove(moveStateFor(current, maximized), req.direction);
+    if (outcome === null) return { done: false };
+  } else {
+    outcome = req.action;
+  }
+  if (outcome === 'minimize') {
+    win.minimize();
+    return { done: true };
+  }
+  // Leaving a free position for a snapped one: remember where we were.
+  if (current === null && !maximized && outcome !== 'restore') {
+    freeBoundsByWindow.set(win.id, win.getNormalBounds());
+  }
+  await leaveSpecialWindowStates([win]);
+  if (win.isDestroyed()) return { done: false };
+  if (outcome === 'maximize') {
+    win.maximize();
+  } else if (outcome === 'restore') {
+    const saved = freeBoundsByWindow.get(win.id);
+    const usable =
+      saved && screen.getAllDisplays().some((d) => rectVisibleIn(saved, d.workArea));
+    if (usable && saved) {
+      win.setBounds(saved, false);
+    } else if (!maximized) {
+      // Snapped by hand or in an earlier session, nothing to go back to.
+      win.setBounds(fallbackRestoreRect(area), false);
+    }
+    // Maximized with nothing saved: unmaximize (above) already returned
+    // the window to the bounds underneath — leave those alone.
+  } else {
+    win.setBounds(placementRect(area, outcome), false);
+  }
+  return { done: true };
 });
 
 /** Close the pop-out when the last DOCUMENT window goes away — a
@@ -4747,12 +4937,15 @@ void app.whenReady().then(() => {
   // NSApplication to exist; before createWindow so no webContents is exposed
   // to the crash path first. No-op off macOS.
   if (!rendererAccessibilityEnabled) {
-    installMacAccessibilitySuppression();
+    axSuppressorInstalled = installMacAccessibilitySuppression();
   }
   // An assistive-tech client connecting mid-session — another
   // confirmation signal for the AX crash trigger.
   app.on('accessibility-support-changed', (_event, enabled) => {
     console.log(`[cardmirror] ax-support-changed enabled=${enabled}`);
+    axLastChange = { enabled, at: Date.now() };
+    // Persisted too: the console is gone by the time anyone asks.
+    void recordAxState(`support-changed-${enabled ? 'on' : 'off'}`);
   });
   // macOS only — see the note at the other setApplicationMenu call. Windows/Linux
   // get no native menu bar so it can't swallow Alt-key editor shortcuts.

@@ -51,6 +51,7 @@ import {
 import type { EditorView } from 'prosemirror-view';
 import { schema, newHeadingId } from '../schema/index.js';
 import { prepareSelectionForReplace } from './type-over-boundary.js';
+import { postNotice } from './status-notices.js';
 import { settings } from './settings.js';
 import { freshHeadingIds } from './drag-controller.js';
 import { takePendingCutForPlainPaste } from './cut-in-place.js';
@@ -403,6 +404,20 @@ export function clipboardHasMeaningfulText(cd: DataTransfer): boolean {
  *  dropping or merging content. Only CLOSED nodes are touched — the
  *  slice's open spine is legitimately partial and is the fitter's
  *  business. */
+/** A paste with no legal place to land is dropped. Say so — in the
+ *  notice chip and a toast, like other errors — because a paste that
+ *  silently does nothing reads as "paste is broken". One keyed entry,
+ *  so repeated attempts count up instead of stacking. */
+export function noticePasteNoFit(): void {
+  postNotice({
+    severity: 'warning',
+    title: 'Nothing was pasted',
+    body: 'That content cannot go at this spot. Try pasting it on a line of its own.',
+    key: 'paste:no-fit',
+    toast: true,
+  });
+}
+
 const HEAD_OF_CONTAINER: Record<string, string> = { card: 'tag', analytic_unit: 'analytic' };
 
 export function healHeadlessContainersInSlice(slice: Slice): Slice {
@@ -522,7 +537,10 @@ export function buildPastePlugin(ctx: PastePluginCtx): Plugin<PluginState> {
         // container shape) must be merge-collapsed BEFORE any paste
         // branch replaces over it — otherwise replaceSelection throws
         // "Cannot join …" uncaught and the paste dies silently.
-        if (!prepareSelectionForReplace(view)) return true;
+        if (!prepareSelectionForReplace(view)) {
+          noticePasteNoFit();
+          return true;
+        }
         // And a SLICE whose open container edges can't fit at this
         // cursor (copy from mid-analytic-unit pasted inside a card)
         // makes PM's own default replaceSelection throw. Probe it; on
@@ -546,6 +564,7 @@ export function buildPastePlugin(ctx: PastePluginCtx): Plugin<PluginState> {
               view.dispatch(view.state.tr.replaceSelection(closed).scrollIntoView());
             } catch (err) {
               console.warn('[cardmirror] paste could not fit at this position:', err);
+              noticePasteNoFit();
             }
             return true;
           }

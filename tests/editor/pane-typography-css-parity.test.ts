@@ -42,7 +42,7 @@ describe('underlined cites in panes', () => {
   it('keep their underline over highlighted and shaded words, in both bands', () => {
     for (const band of ['light', 'dark']) {
       const selector = new RegExp(
-        `:is\\(\\.pmd-underline, \\.pmd-emphasis, #editor\\.pmd-cite-underlined \\.pmd-cite,\\s*html\\.pmd-cite-underlined \\.pmd-pane-editor \\.pmd-cite\\)\\s*:is\\(\\[data-highlight-band="${band}"\\], \\[data-shading-band="${band}"\\]\\)`,
+        `:is\\(\\s*\\.pmd-underline,\\s*\\.pmd-emphasis,\\s*\\.ProseMirror u,\\s*#editor\\.pmd-cite-underlined \\.pmd-cite,\\s*html\\.pmd-cite-underlined \\.pmd-pane-editor \\.pmd-cite\\s*\\)\\s*:is\\(\\[data-highlight-band="${band}"\\], \\[data-shading-band="${band}"\\]\\)`,
       );
       expect(css).toMatch(selector);
     }

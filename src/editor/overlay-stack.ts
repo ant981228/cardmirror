@@ -44,3 +44,9 @@ export function isTopOverlay(token: symbol): boolean {
 export function isAnyOverlayOpen(): boolean {
   return stack.length > 0;
 }
+
+/** How many overlays are open. An overlay that is itself on the stack
+ *  uses this to tell whether another one is open beneath it. */
+export function overlayDepth(): number {
+  return stack.length;
+}

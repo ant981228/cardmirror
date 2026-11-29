@@ -59,6 +59,11 @@ const MAP = {
   minus: { svg: 'minus', glyph: '−' },
   'read-mode': { svg: 'eye', glyph: '👁' },
   'nav-toggle': { svg: 'menu-02', glyph: '☰' },
+  // "Send to dropzone" in the Inbox / Manage Quick Cards toolbars: a
+  // stack (the shelf pill's lidded box is the Inbox's Archive there).
+  shelf: { svg: 'layers-three-01', glyph: '☰' },
+  // The pane strip's grab handle: a 3×3 grid of dots.
+  grip: { svg: 'dots-grid', glyph: '⠿' },
   comments: { svg: 'message-square-01', glyph: '💬' },
   shortcuts: { svg: 'keyboard-01', glyph: '📖' },
   timer: { svg: 'clock-stopwatch', glyph: '⏱' },
@@ -117,6 +122,7 @@ const MAP = {
   book: { svg: 'book-open-01', glyph: '📖' },
   coins: { svg: 'coins-01', glyph: '🪙' },
   archive: { svg: 'archive', glyph: '🗄' },
+  block: { svg: 'slash-circle-01', glyph: '🚫' },
   infinity: { svg: 'infinity', glyph: '∞' },
   anchor: { svg: 'anchor', glyph: '⚓' },
   hash: { svg: 'hash-02', glyph: '#' },

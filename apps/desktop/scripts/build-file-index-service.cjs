@@ -24,6 +24,18 @@ buildSync({
   logLevel: 'warning',
 });
 
+// The document host (utilityProcess entry): holds documents shown in
+// more than one window. Bundled because it imports the editor's schema
+// and document plugins from src/.
+buildSync({
+  entryPoints: [path.join(__dirname, '..', 'src', 'doc-host-main.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  outfile: path.join(__dirname, '..', 'dist', 'doc-host.cjs'),
+  logLevel: 'warning',
+});
+
 // The learn-store owner (main-process side of the flashcard store) is
 // bundled for the same reason: it imports the shared LearnStore from
 // src/editor. main.ts `require`s the bundle at runtime.
