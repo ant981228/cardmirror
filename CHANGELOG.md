@@ -130,6 +130,10 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **Receive and recent-senders pop-ups in a narrow window.** On the
+  home page the Receive pop-up now follows the window's width instead
+  of hanging off its right edge, and the Send pill's recent senders
+  list slides back over the menu to stay inside the window.
 - **Send pill while dragging a card.** "Send by code" and "Recent
   senders" now fill the bottom row (there was a blank gap to their
   left), and the recent senders list opens on top of the Send menu

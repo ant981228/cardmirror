@@ -4841,6 +4841,23 @@ html.pmd-undoredo-hidden #undo-redo-stack {
 .pmd-home-pill-dock > * {
   pointer-events: auto;
 }
+/* The pop-up of a pill in the home dock. In the editor a pop-up's width
+   follows the editor (`--pmd-pill-popup-max`, set by positionDropzone);
+   there is no editor here, so it follows the WINDOW: centred in it, and
+   never wider than the window less a small gap — a narrow window used
+   to leave it hanging off the right edge. The dock (fixed, full width)
+   is the pop-up's frame, so the pill itself is not positioned. */
+.pmd-home-pill-dock > .pmd-pill {
+  position: static;
+}
+.pmd-home-pill-dock .pmd-pill-popup {
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 0;
+  width: min(420px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
+  max-height: min(340px, calc(100vh - 6rem));
+}
 
 /* When any tray pill (dropzone / send / receive) is showing it floats
    over the editor's bottom-left, covering whatever doc content is there —
@@ -15357,7 +15374,10 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
 .pmd-send-recent-flyout {
   position: absolute;
   min-width: 160px;
-  max-width: 260px;
+  /* Its own width, kept in a narrow window (it slides over the panel
+     instead: send-pill-ui.ts `recentFlyoutLeft`); only a window narrower
+     than the flyout itself makes it give. */
+  max-width: min(260px, calc(100vw - 16px));
   max-height: 320px;
   overflow-y: auto;
   padding: 0.25rem;

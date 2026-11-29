@@ -46,6 +46,15 @@ interface SendPillMountOptions {
   parent: HTMLElement;
 }
 
+/** Where the recent-senders flyout's left edge goes, in window
+ *  coordinates: at `wanted` (just right of the Send panel) when it fits,
+ *  otherwise slid left so its right edge is `margin` inside the window —
+ *  but never past the window's left edge. Its width is not changed. */
+export function recentFlyoutLeft(wanted: number, width: number, windowWidth: number, margin = 8): number {
+  const latest = windowWidth - margin - width;
+  return Math.max(margin, Math.min(wanted, latest));
+}
+
 interface SendTarget {
   /** Recipient codes this row resolves to (one for a partner, many for a
    *  group). */
@@ -795,6 +804,17 @@ export class SendPillController {
       const panelRect = this.panel.getBoundingClientRect();
       this.recentSection.style.left = `${panelRect.right - baseRect.left + 6}px`;
       this.recentSection.style.bottom = `${baseRect.bottom - panelRect.bottom}px`;
+      // Shown before measuring: a hidden element has no width.
+      this.recentSection.hidden = false;
+      // In a narrow window "beside the panel" is past the window's edge.
+      // The flyout is its own surface (and draws above the panel), so
+      // rather than squeeze it, slide it back over the panel until it
+      // fits — keeping its width.
+      this.recentSection.style.left = `${recentFlyoutLeft(
+        panelRect.right + 6,
+        this.recentSection.getBoundingClientRect().width,
+        window.innerWidth,
+      ) - baseRect.left}px`;
     }
     this.recentSection.hidden = !visible;
   }
