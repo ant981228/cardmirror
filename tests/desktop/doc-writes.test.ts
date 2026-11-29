@@ -27,6 +27,8 @@ import {
   chainDocWrite,
   recordDiskStateFromDisk,
   claimBaseline,
+  contentStillMatchesBaseline,
+  baselineFor,
   resetDocWritesForTests,
   nearestExistingDir,
   CHANGED_ON_DISK_MARKER,
@@ -180,6 +182,38 @@ describe('saveExistingDoc — changed-on-disk guard', () => {
     expect(await claimBaseline(p, 1), 'the candidate from the write').toBe('fresh');
     await saveExistingDoc(p, Buffer.from('second'));
     expect(await read(p)).toBe('second');
+  });
+});
+
+describe('contentStillMatchesBaseline — the poller checks content before a notice', () => {
+  it('a timestamp touch with the same content is not a change, and the baseline follows the new timestamp', async () => {
+    const p = docPath('touched.cmir');
+    await saveNewDoc(p, Buffer.from('written by CardMirror'));
+    await claimBaseline(p, 1);
+    const st = await fs.stat(p);
+    await fs.utimes(p, st.atime, new Date(st.mtimeMs + 5000)); // the sync client's touch
+    expect(await contentStillMatchesBaseline(p, 1)).toBe(true);
+    expect(baselineFor(p)!.state.mtimeMs).toBe((await fs.stat(p)).mtimeMs);
+    // And the next save is accepted as usual.
+    await saveExistingDoc(p, Buffer.from('v2'), { ownerId: 1 });
+    expect(await read(p)).toBe('v2');
+  });
+
+  it('a real edit by another program is a change', async () => {
+    const p = docPath('edited.cmir');
+    await saveNewDoc(p, Buffer.from('written by CardMirror'));
+    await claimBaseline(p, 1);
+    await fs.writeFile(p, 'edited somewhere else');
+    expect(await contentStillMatchesBaseline(p, 1)).toBe(false);
+  });
+
+  it('cannot vouch for another window\'s file or a missing one', async () => {
+    const p = docPath('other.cmir');
+    await saveNewDoc(p, Buffer.from('x'));
+    await claimBaseline(p, 1);
+    expect(await contentStillMatchesBaseline(p, 2)).toBe(false);
+    await fs.rm(p);
+    expect(await contentStillMatchesBaseline(p, 1)).toBe(false);
   });
 });
 

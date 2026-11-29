@@ -220,6 +220,32 @@ export function transferBaseline(filePath: string, fromOwner: number, toOwner: n
   return true;
 }
 
+/** The disk poller saw `filePath`'s timestamp or size differ from its
+ *  baseline. Before the owning window is told the file changed, check
+ *  whether the CONTENT did: sync clients rewrite timestamps without
+ *  touching content (see `DiskState.contentHash`), and a "changed on
+ *  disk" notice for a file only CardMirror has written is a false
+ *  alarm. True when the bytes on disk are still the baseline's; the
+ *  baseline then adopts the new timestamp so the poller settles.
+ *  False when the content differs, or cannot be compared (no hash on
+ *  the baseline, unreadable file): the notice goes out as before. */
+export async function contentStillMatchesBaseline(filePath: string, ownerId: number): Promise<boolean> {
+  const key = keyFor(filePath);
+  const held = baselines.get(key);
+  if (!held || held.owner !== ownerId || !held.state.contentHash) return false;
+  try {
+    const [buf, st] = await Promise.all([fs.readFile(filePath), fs.stat(filePath)]);
+    if (hashOf(buf) !== held.state.contentHash) return false;
+    // Re-check: a save may have replaced the baseline while we read.
+    const now = baselines.get(key);
+    if (now !== held) return true; // the owner wrote; its own baseline is current
+    baselines.set(key, { owner: held.owner, state: { ...held.state, mtimeMs: st.mtimeMs, size: st.size } });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The window released the path (close, replace, Save-As away). */
 export function releaseBaseline(filePath: string, ownerId: number): void {
   const key = keyFor(filePath);

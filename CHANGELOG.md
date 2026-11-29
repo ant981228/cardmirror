@@ -81,6 +81,11 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **No more false "changed on disk" notice after saving to a synced
+  folder.** Sync clients such as Dropbox touch a file's timestamp after
+  it is written, and the cloud badge took that for an outside edit. It
+  now compares the file's contents first and stays quiet when they are
+  what CardMirror wrote.
 - **Reading view in the three-pane workspace no longer shows a stray
   scroll bar.** The page-flip zones were slightly taller than the pane,
   so the pane could scroll a few pixels. They now match the page.
