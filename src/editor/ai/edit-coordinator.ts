@@ -49,7 +49,7 @@ export interface CoordRange {
   to: number;
 }
 
-interface LeaseRecord {
+export interface LeaseRecord {
   id: string;
   label: string;
   /** positions[0] = region.from, positions[1] = region.to, the rest are
@@ -82,12 +82,23 @@ let leaseCounter = 0;
  *  Does NOT touch `addToHistory` — an AI content edit stays undoable (the
  *  feature controls that); only the coordinator's own bookkeeping
  *  transactions add the off-history meta, and those carry no steps anyway. */
-function markBypass(tr: Transaction): Transaction {
+export function markBypass(tr: Transaction): Transaction {
   return tr.setMeta(bypassKey, true);
 }
 
 function isBypass(tr: Transaction): boolean {
   return tr.getMeta(bypassKey) === true;
+}
+
+/** Every live lease as the plugin holds it (ids, labels, positions) —
+ *  for a document host to send to the windows showing the document,
+ *  which mirror lock state from it (remote-doc.ts). */
+export function leaseRecords(state: EditorState): LeaseRecord[] {
+  return (coordinatorKey.getState(state)?.leases ?? []).map((l) => ({
+    id: l.id,
+    label: l.label,
+    positions: l.positions.slice(),
+  }));
 }
 
 /** True when a non-bypass transaction would change content *inside* any
@@ -233,7 +244,9 @@ export function claimRegion(
   for (const l of cs.leases) {
     if (from < l.positions[1]! && l.positions[0]! < to) return null;
   }
-  const id = `lease-${++leaseCounter}`;
+  // Unique across windows too: two windows of one document (remote-doc.ts)
+  // each count from 1, and the document holds both their leases.
+  const id = `lease-${++leaseCounter}-${Math.random().toString(36).slice(2, 8)}`;
   const originFrom = from;
   const lease: LeaseRecord = { id, label: opts.label, positions: [from, to, ...(opts.points ?? [])] };
   try {
