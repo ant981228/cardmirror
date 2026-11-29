@@ -389,7 +389,37 @@ describe('quick cards from a file', () => {
   it('there is an Add from file button in the header, and the command exists', async () => {
     await quickCardsManageUI.open();
     await wait();
-    expect([...win().querySelectorAll('.pmd-qc-manage-header-actions button')].map((b) => b.textContent)).toEqual(['Add from file…', 'Import…', 'Export all']);
+    expect([...win().querySelectorAll('.pmd-qc-manage-header-actions button')].map((b) => b.textContent)).toEqual([
+      'Add from file…',
+      'Active tags: all',
+      'Import…',
+      'Export all',
+    ]);
+  });
+
+  it('Active tags edits the setting the search palette\'s Tab picker edits, and says what it is for', async () => {
+    const { settings } = await import('../../src/editor/settings.js');
+    settings.set('quickCardActiveTags', []);
+    for (const c of quickCardsStore.list()) await quickCardsStore.remove(c.id);
+    await quickCardsStore.upsert({ ...card('Tagged', 'x'), tags: ['econ'], tagsLower: ['econ'] });
+    await quickCardsManageUI.open();
+    await wait();
+    const btn = win().querySelector<HTMLButtonElement>('.pmd-qc-manage-active-tags')!;
+    expect(btn.textContent).toBe('Active tags: all');
+    expect(btn.title).toBe('This controls which quick cards appear in search results');
+    btn.click();
+    await wait();
+    const pop = document.querySelector<HTMLElement>('.pmd-qctags-popover')!;
+    expect(pop).not.toBeNull();
+    expect(pop.textContent).toContain('econ');
+    // The setting changing (as the picker does) shows on the button.
+    settings.set('quickCardActiveTags', ['econ']);
+    expect(btn.textContent).toBe('Active tags: 1');
+    // Esc closes the picker first, not the manager.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(document.querySelector('.pmd-qctags-popover')).toBeNull();
+    expect(quickCardsManageUI.isOpen()).toBe(true);
+    settings.set('quickCardActiveTags', []);
   });
 });
 

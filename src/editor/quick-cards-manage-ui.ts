@@ -169,6 +169,9 @@ class QuickCardsManageUI {
       return;
     }
     this.closePopup?.();
+    document.querySelector('.pmd-qctags-popover')?.remove();
+    this.unsubActiveTags?.();
+    this.unsubActiveTags = null;
     this.sendButtons?.dispose();
     this.sendButtons = null;
     this.teardownEditor();
@@ -194,7 +197,9 @@ class QuickCardsManageUI {
       e.preventDefault();
       e.stopPropagation();
       // A pop-up first; then the window.
-      if (this.closePopup) this.closePopup();
+      const activeTagsPopup = document.querySelector('.pmd-qctags-popover');
+      if (activeTagsPopup) activeTagsPopup.remove();
+      else if (this.closePopup) this.closePopup();
       else void this.close();
     }
   };
@@ -263,6 +268,22 @@ class QuickCardsManageUI {
     });
     fromFileBtn.title = 'Make a quick card that points at a header in a file: using it inserts whatever is under that header at the time';
     host.append(fromFileBtn);
+    // Active tags: which quick cards the SEARCH PALETTE offers. The same
+    // setting, and the same picker, as Tab on an empty palette. (Not a
+    // filter on this window's list — that is the Filter button's.)
+    const activeBtn = button('', () => {
+      void import('./quick-card-search-ui.js').then((m) => m.openQuickCardTagPicker(activeBtn));
+    });
+    activeBtn.classList.add('pmd-qc-manage-active-tags');
+    activeBtn.title = 'This controls which quick cards appear in search results';
+    const labelActive = (): void => {
+      const n = settings.get('quickCardActiveTags').length;
+      activeBtn.textContent = n > 0 ? `Active tags: ${n}` : 'Active tags: all';
+    };
+    labelActive();
+    this.unsubActiveTags?.();
+    this.unsubActiveTags = settings.subscribe(labelActive);
+    host.append(activeBtn);
     const importBtn = button('Import…', () => void this.doImport());
     const exportAllBtn = button('Export all', () => void this.doExport(this.cards));
     host.append(importBtn, exportAllBtn);
@@ -612,6 +633,7 @@ class QuickCardsManageUI {
 
   /** Called on every edit to the open card: the Save button shows
    *  whether there is anything to save. */
+  private unsubActiveTags: (() => void) | null = null;
   private linkNotice: HTMLElement | null = null;
   private refreshDirty: () => void = () => {};
   private applyReadMode: (on: boolean) => void = () => {};

@@ -1179,6 +1179,10 @@ available from **any window**.
   - A card from a file shows a link mark, says which header and file it
     comes from, shows the file's current content read-only, and has an
     **Open file** button. Edit its content in the file.
+  - **Active tags**, at the top, controls which quick cards appear in
+    search results. It is the same setting, and the same picker, as
+    pressing Tab on an empty search palette. (The **Filter** beside the
+    search box only narrows the list in this window.)
   - **Import…** and **Export all** are at the top.
 
 ---

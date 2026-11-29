@@ -136,7 +136,9 @@ see `DETAILED_CHANGELOG.md`.
   tag Filter above the list; the card's name as an editable heading
   with a Tags pop-up; one row of buttons (Save, Delete, Copy, Export,
   the two sends, Read mode); tick-boxes with a bulk bar. Save shows
-  whether there is anything to save, and deleting asks first.
+  whether there is anything to save, and deleting asks first. An
+  **Active tags** button there opens the search palette's own tag
+  picker, which controls which quick cards appear in search results.
 - **Read mode in the Inbox is an eye button**, at the end of its row,
   and Manage Quick Cards has one too.
 - **Manage Quick Cards is a window, with a document-styled editor.** It
