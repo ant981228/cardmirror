@@ -1750,6 +1750,22 @@ the pill; **Send to Recipient** (unbound by default — run it from the
 command bar or give it a key) does the same but asks which contact or
 group to send to first.
 
+**Subjects.** A send can carry a one-line subject (up to 120
+characters), shown in bold at the top of its row in the recipient's
+Receive pill, above the card's name. Two ways to add one while dragging
+a card over the Send pill:
+
+- Drop on the **pencil** at the end of a recipient's or group's row.
+  A small dialog asks for the subject and shows the row they will see;
+  leave it blank to send without one.
+- Drop on **Send custom** (bottom left of the pill). Its dialog lets
+  you tick any number of your contacts, and/or paste a pairing code
+  for a one-off send to someone who isn't a contact, then add a
+  subject. The preview redraws as you type.
+
+Someone on an older version still receives the card; they just don't
+see the subject. Co-editing invites have no subject.
+
 The pill's bottom does more than send. **Clicking** the pill opens it
 with **Start session** (the same flow as the Start Collaboration Session
 command, for the current document) and, in a column on the right, the

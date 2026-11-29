@@ -135,7 +135,18 @@ interface InnerPayload {
   senderCode?: string;
   senderName?: string;
   via?: string;
+  /** Optional subject of the send. Older receivers ignore the field. */
+  subject?: string;
   item?: SendItem;
+}
+
+/** Same rule as src/editor/pairing/send-subject.ts (which this build
+ *  root cannot import): one line, trimmed, capped. Parity is pinned by
+ *  tests/desktop/pairing-subject-parity.test.ts. */
+const SUBJECT_MAX_LENGTH = 120;
+export function cleanSubject(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, ' ').trim().slice(0, SUBJECT_MAX_LENGTH);
 }
 
 interface InboxItem {
@@ -146,6 +157,7 @@ interface InboxItem {
   senderName: string;
   senderCode: string;
   via?: string;
+  subject?: string;
   receivedAt: number;
   read: boolean;
 }
@@ -618,6 +630,7 @@ async function processMessages(messages: RelayMessage[]): Promise<void> {
             senderName: typeof inner.senderName === 'string' ? inner.senderName : '',
             senderCode: typeof inner.senderCode === 'string' ? inner.senderCode : '',
             via: typeof inner.via === 'string' && inner.via ? inner.via : undefined,
+            ...(cleanSubject(inner.subject) ? { subject: cleanSubject(inner.subject) } : {}),
             receivedAt: Date.now(),
             read: false,
           },
@@ -863,6 +876,7 @@ export function registerPairingIpc(): void {
         item: SendItem;
         via?: string;
         minReceiverVersion?: string;
+        subject?: string;
       },
     ): Promise<{ ok: number; fail: number; authFail: number }> => {
       const targets = Array.isArray(payload?.recipientCodes)
@@ -896,6 +910,9 @@ export function registerPairingIpc(): void {
               senderCode,
               senderName: config.displayName,
               via: payload.via,
+              // Omitted when blank: a send with no subject is byte-for-byte
+              // what it was before subjects existed.
+              subject: cleanSubject(payload.subject) || undefined,
               item: {
                 label: payload.item.label,
                 type: payload.item.type,

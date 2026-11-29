@@ -15321,11 +15321,11 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
 .pmd-send-invite-mode .pmd-send-actions-live .pmd-send-action-contact > span:last-child {
   display: none;
 }
-/* Drag mode: back to the two-zone row — "Send by code" (Add contact) on the
+/* Drag mode: back to the two-zone row — "Send custom" (Add contact) on the
    left, "Recent senders" (the session footprint) on the right. */
 .pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions-grid {
   display: flex;
-  /* Equal halves with the "Send by code" zone, whatever each one's text. */
+  /* Equal halves with the "Send custom" zone, whatever each one's text. */
   flex: 1 1 0;
 }
 .pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions-side {
@@ -15467,6 +15467,18 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.82rem;
+}
+/* A send's subject: leads the row; the card's label drops beneath it. */
+.pmd-receive-row-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.pmd-receive-row-label-under {
+  font-size: 0.76rem;
+  color: var(--pmd-c-text-secondary);
 }
 .pmd-receive-row-meta {
   overflow: hidden;
@@ -17022,4 +17034,88 @@ body.pmd-multi-doc #collab-chip {
   overflow: hidden;
   text-overflow: ellipsis;
   box-shadow: 0 2px 8px var(--pmd-c-shadow);
+}
+
+/* ── Send Custom dialog (send-custom-ui.ts) ────────────────────────── */
+.pmd-send-custom-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+}
+.pmd-send-custom-label {
+  margin: 0.7rem 0 0.25rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-send-custom-contacts {
+  max-height: 9.5rem;
+}
+.pmd-send-custom-empty,
+.pmd-send-custom-note {
+  font-size: 0.76rem;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-send-custom-empty {
+  padding: 0.35rem 0.6rem;
+}
+.pmd-send-custom-note {
+  margin-top: 0.2rem;
+  min-height: 0;
+}
+.pmd-send-custom-note:empty {
+  display: none;
+}
+.pmd-send-custom-code {
+  margin-top: 0.35rem;
+}
+.pmd-send-custom-code,
+.pmd-send-custom-subject {
+  width: 100%;
+  box-sizing: border-box;
+}
+/* The read-only copy of the recipient's Receive pill rows. */
+.pmd-send-custom-preview {
+  list-style: none;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 10px;
+  background: var(--pmd-c-bg);
+  max-height: 9rem;
+  overflow-y: auto;
+}
+.pmd-send-custom-preview-row {
+  cursor: default;
+}
+
+/* Subject pencil on each Send-pill row: only while a card is being
+   dragged over the pill (a click-open has the invite buttons there). */
+.pmd-send-target-subject {
+  display: none;
+  order: 99;
+  margin-left: auto;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  align-self: stretch;
+  margin-top: -0.25rem;
+  margin-bottom: -0.25rem;
+  margin-right: -0.2rem;
+  border-radius: 5px;
+  border: 1px dashed var(--pmd-c-border-soft);
+  color: var(--pmd-c-text-muted);
+}
+.pmd-send-target-subject > .pmd-icon {
+  font-size: 14px;
+}
+.pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-target-subject {
+  display: inline-flex;
+}
+.pmd-send-target-subject.pmd-send-target-subject-hot {
+  border-style: solid;
+  border-color: var(--pmd-c-accent);
+  background: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
 }

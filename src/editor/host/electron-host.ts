@@ -104,6 +104,8 @@ export interface PairingSendIpc {
   /** Per-message compatibility floor override (session invites carry the
    *  first invite-aware version; cards keep the config-level floor). */
   minReceiverVersion?: string;
+  /** Optional subject for this send (send-subject.ts). */
+  subject?: string;
 }
 export interface PairingInboxItemIpc {
   id: string;
@@ -113,6 +115,8 @@ export interface PairingInboxItemIpc {
   senderName: string;
   senderCode: string;
   via?: string;
+  /** The sender's subject for this send, when they gave one. */
+  subject?: string;
   receivedAt: number;
   read: boolean;
 }

@@ -11,6 +11,7 @@
  * driven by the main poller; this is purely display + drag-out.
  */
 
+import { appendReceiveRowContent } from './receive-row.js';
 import { Slice } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 import { dragController, type DragItem } from '../drag-controller.js';
@@ -310,43 +311,21 @@ export class ReceivePillController {
     row.className = 'pmd-receive-row';
     if (!item.read) row.classList.add('pmd-receive-row-unread');
 
-    const badge = document.createElement('span');
-    const { kind, label: typeLabel } = typeBadge(item.type);
-    badge.className = `pmd-dropzone-row-type pmd-dropzone-row-type-${kind}`;
-    badge.textContent = typeLabel;
-    row.appendChild(badge);
-
-    // Bundled multi-selection send → ×N count beside the type chip.
-    // Everything about the row stays atomic: click, drag-out, and ✕
-    // all act on the whole bundle (partial grabs are deliberately not
-    // a thing — the sender chose what travels together).
-    const cardCount = inboxItemCardCount(item);
-    if (cardCount > 1) {
-      const count = document.createElement('span');
-      count.className = 'pmd-receive-row-count';
-      count.textContent = `×${cardCount}`;
-      count.title = `${cardCount} cards — inserted together`;
-      row.appendChild(count);
-    }
-
-    const main = document.createElement('span');
-    main.className = 'pmd-receive-row-main';
-    const label = document.createElement('span');
-    label.className = 'pmd-receive-row-label';
-    label.textContent = item.label;
-    label.title = item.label;
-    main.appendChild(label);
-    const meta = document.createElement('span');
-    meta.className = 'pmd-receive-row-meta';
-    meta.textContent = `${resolveSender(item)} · ${relTime(item.receivedAt)}`;
-    meta.title = meta.textContent;
-    main.appendChild(meta);
-    row.appendChild(main);
+    // Chip, bundle count and text column: shared with the Send Custom
+    // dialog's preview (receive-row.ts).
+    const metaText = `${resolveSender(item)} · ${relTime(item.receivedAt)}`;
+    appendReceiveRowContent(row, item, metaText);
 
     // Look before you insert: a full-size read-only preview with Copy.
-    const subtitle = meta.textContent;
+    const subtitle = metaText;
     row.appendChild(
-      previewRowButton(() => openCardPreview({ title: item.label, subtitle, sliceJson: item.sliceJson })),
+      previewRowButton(() =>
+        openCardPreview({
+          title: item.subject ? `${item.subject} — ${item.label}` : item.label,
+          subtitle,
+          sliceJson: item.sliceJson,
+        }),
+      ),
     );
 
     const del = document.createElement('button');

@@ -35,6 +35,9 @@ export interface InboxItem {
   senderCode: string;
   /** Optional group label the sender fanned this out through. */
   via?: string;
+  /** The sender's subject for this send, when they gave one
+   *  (send-subject.ts). Absent from older senders. */
+  subject?: string;
   /** Epoch ms this card landed in the inbox. */
   receivedAt: number;
   /** Whether the user has seen it (opened the Receive pill since). */

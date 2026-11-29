@@ -69,7 +69,7 @@ class RelayClient {
   async send(
     recipientCodes: string[],
     item: SendItem,
-    opts?: { via?: string; minReceiverVersion?: string },
+    opts?: { via?: string; minReceiverVersion?: string; subject?: string },
   ): Promise<SendResult> {
     const targets = Array.from(new Set(recipientCodes.filter(Boolean)));
     if (targets.length === 0) return { ok: 0, fail: 0, authFail: 0 };
@@ -85,6 +85,7 @@ class RelayClient {
             item,
             via: opts?.via,
             minReceiverVersion: opts?.minReceiverVersion,
+            subject: opts?.subject,
           });
         } catch {
           return { ok: 0, fail: targets.length, authFail: 0 };
@@ -98,6 +99,7 @@ class RelayClient {
         item,
         via: opts?.via,
         minReceiverVersion: opts?.minReceiverVersion,
+        subject: opts?.subject,
       });
       // authFail ?? 0 keeps an older main (no decline counting) working.
       return { ok: res?.ok ?? 0, fail: res?.fail ?? 0, authFail: res?.authFail ?? 0 };

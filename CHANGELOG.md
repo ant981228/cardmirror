@@ -9,6 +9,15 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Subjects on card sends, and a Send Custom dialog.** A send can
+  carry a one-line subject, shown in bold at the top of its row in the
+  recipient's Receive pill. While dragging a card over the Send pill,
+  drop on the **pencil** at the end of a person's or group's row to add
+  a subject for that send, or drop on **Send custom** (formerly "Send
+  by code") to tick any of your contacts, paste a one-off pairing code,
+  and add a subject. Both dialogs show the row the recipient will see
+  and redraw it as you type. Recipients on older versions get the card
+  without the subject.
 - **Grab handle on each slot** *(three-pane workspace)*. A grid of
   nine dots in a slot's title bar, after the slot number, moves that
   slot's document to another slot. Click it for a small picker of the
