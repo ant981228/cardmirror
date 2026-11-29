@@ -116,6 +116,21 @@ function pruneQueue(): void {
   for (const [id, v] of queuedAdds) if (v.at < cutoff) queuedAdds.delete(id);
 }
 
+/** The threads currently waiting for their span to land. A view of a
+ *  document that lives in ANOTHER process sends these along with the
+ *  paste it forwards: the queue is module state, and the document's
+ *  own process has a different copy of it. */
+export function queuedThreadAdds(): Thread[] {
+  pruneQueue();
+  return [...queuedAdds.values()].map((v) => v.thread);
+}
+
+/** Stage threads on this side (the document's process receiving a
+ *  forwarded paste — see `queuedThreadAdds`). */
+export function queueThreadAdds(threads: readonly Thread[]): void {
+  for (const thread of threads) queueThreadAdd(thread);
+}
+
 /** Is a thread-add staged for this id? The comment guard consults
  *  this so it never strips or re-ids a span whose thread is arriving
  *  from the clipboard restore in the same batch. */
