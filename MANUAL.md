@@ -1916,7 +1916,9 @@ has no preview: it shows what you were invited to and a **Join** (or
   list or create a new one. Tags are yours alone.
 - **Archive**, **Delete**, **Make quick card**, **Copy to clipboard**,
   **Send to speech** (live while there is a speech document), **Send to
-  dropzone** (live while the shelf is on in Settings), and the **Read
+  dropzone** (live while the shelf is on in Settings), **Block sender**
+  (hides everything from that sender; undo it under Settings →
+  Collaboration → Blocked senders), and the **Read
   mode** eye (shows only the marked text; stays on for later messages
   until you turn it off).
 
@@ -2495,7 +2497,7 @@ Keyboard shortcuts**. They appear only on Windows.
 
 ## 15. Voice control
 
-> **Experimental — and, as of 1.17.2, commands are still unreliable.** Dictation works
+> **Experimental — and, as of 1.18.0, commands are still unreliable.** Dictation works
 > well. The single-word commands do not yet: the recognizer decodes an open
 > vocabulary, so a one-word utterance often comes back as some other word
 > and nothing fires. Calibration helps only a little. A keyword-spotting pass

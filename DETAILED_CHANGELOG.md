@@ -5,7 +5,116 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
-## Unreleased
+## 1.18.0 — 2026-11-29
+
+### Added: subjects on card sends; Send Custom; subject pencils
+
+- **Wire.** `subject` is an optional field of the sealed `InnerPayload`
+  (inside the ciphertext; the relay is unchanged and never sees it).
+  Old clients ignore the field and deliver the card as before. One
+  subject per send; co-editing invites carry none. Cleaned and capped
+  in `send-subject.ts`.
+- **Send pill.** While a card is dragged over the pill each person and
+  group row shows a pencil drop target: dropping there asks for a
+  subject only. "Send by code" is renamed **Send custom** and opens a
+  dialog with a contact list, a one-off pairing code box and a subject
+  box. Both dialogs draw the recipient's Receive-pill row live.
+- **Receive pill.** A subject is the bold first line of a row and
+  wraps. Rows end with Archive and a bin in place of the ×.
+
+### Added: Inbox window
+
+- `pairing/inbox-modal.ts`, opened from the Receive pill, the row
+  Preview button, Preview Received Card, and the `openInbox` /
+  `openArchive` commands. List on the left (Inbox / Archive tabs,
+  search, Filter by sender / date / tag, tick-boxes with a bulk bar);
+  the selected item on the right on a read-only page built with the
+  document's plugins, with a collapsible, resizable outline whose
+  open state is remembered per message, and Read mode.
+- `InboxItem` gains `subject` (editable; a local name that replaces
+  the sender's), `note`, `archived`, `tags`; persisted through
+  `host:pairing-inbox-set-note / -set-subject / -set-archived /
+  -set-tags`. Archived items leave the Receive pill; Clear empties the
+  inbox only.
+- Search (`inbox-search.ts`) folds text with Find's `normalizeForMatch`
+  and ranks subject, then sender, then content (heading, cite, body),
+  then the user's own tags and note; inbox results precede archive
+  results.
+- Toolbar: Archive, Delete, Make quick card
+  (`inbox-to-quick-card.ts`: subject or first heading as the name,
+  tags, note, content), Copy to clipboard, Send to speech, Send to
+  dropzone (`card-send-buttons.ts`; each live only while its
+  destination exists), Block sender (adds the code to
+  `pairingBlockedCodes`; items are hidden, not deleted), Read mode.
+  The sender's name copies their pairing code.
+- The search palette joins the overlay stack while open, so a modal
+  window under it neither swallows its keys nor takes its Esc.
+
+### Changed: Manage Quick Cards rebuilt as a window
+
+- `quick-cards-manage-ui.ts` is an overlay window in the Inbox's
+  layout instead of a full-screen replacement. Search covers name,
+  tags, content and notes (same folding and ranking helpers as the
+  Inbox); Filter is by tag; sort by updated or name; rows have
+  tick-boxes, with bulk Export / Delete.
+- Content is edited in a real editor with the app's document plugins.
+  Name, tags, content and note are a draft committed by Save; leaving
+  dirty asks first. `QuickCard.note` is new, exported with the card and
+  never inserted.
+- Header: Add from file…, Active tags (opens the palette's tag picker;
+  edits `quickCardActiveTags`), Import…, Export all.
+
+### Added: quick cards linked to a header in a file (desktop)
+
+- `QuickCard.link { path, fileName, headingId, headingText,
+  headingType, fileStamp? }`. `quick-card-link.ts` (pure) finds the
+  header by id, then text and kind, then text, and slices its section.
+- **Freshness.** `resolveQuickCard` stats the file on every use. The
+  stored copy is used only when mtime and size equal the stamp AND the
+  copy was read at least `RACY_WINDOW_MS` (2 s) after that mtime;
+  otherwise the file is read and parsed, the copy and stamp refreshed,
+  and the fresh section inserted. A missing file or header falls back
+  to the stored copy with a message. Reads the saved file, not an open
+  document's unsaved state.
+- **Word files.** `ensureDocxHeaderBookmark` writes a `pmd-heading`
+  bookmark at the header (with consent; `ensureHeadingAnchor` +
+  the guarded `writeSourceAnchor` path used by linked copies), so the
+  id is stable. Declined or unwritable: no id is stored and the header
+  is found by text.
+- Palette: a pick-a-header mode (`pickHeader`) behind the
+  `addQuickCardFromFile` command; linked cards are resolved before
+  insert. The manager shows such a card read-only with Open file.
+
+### Added: slot grab handle (three-pane)
+
+- A nine-dot handle after the slot number. Click opens a picker of the
+  three slots directly beneath it; dragging it shows the same picker
+  and also accepts a drop on any visible pane or on a slot's section of
+  the outline. Targets highlight under the pointer.
+
+### Added: export / import contacts
+
+- Settings → Collaboration → Recipients. Export asks who to include
+  (all ticked); Import adds recipients whose code is not already
+  present and leaves existing ones untouched (`contacts-file.ts`).
+
+### Added: version on the home screen; palette "benchmark" / "update"
+
+- The home screen title carries `v<appVersion>`.
+- `searchSettingsSource` offers "Performance benchmark"
+  (`data-anchor="performance-benchmark"`) and, for "update", a result
+  named with the running version that targets the Check for updates
+  button (`data-anchor="check-for-updates"`), or the About section
+  where that button does not exist (web, Lite).
+
+### Fixed: outline search folding; Send pill and narrow-window layout
+
+- The outline's "Search headings" box uses `normalizeForMatch`, so
+  hyphen / en dash / em dash and `...` / ellipsis match as in Find.
+- Send pill while dragging: the bottom row's two buttons fill the row,
+  and the recent-senders list stacks above the menu.
+- Home-page Receive pop-up follows the window width; the recent-senders
+  pop-up shifts to stay inside a narrow window.
 
 ### Added: New Window — several views of one document
 

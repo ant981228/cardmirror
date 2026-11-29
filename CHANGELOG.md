@@ -5,7 +5,7 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
-## Unreleased
+## 1.18.0 — 2026-11-29
 
 ### Added
 
@@ -38,6 +38,8 @@ see `DETAILED_CHANGELOG.md`.
   - **Make quick card** turns a message into a quick card, carrying its
     name, tags, note and content.
   - Click the sender's name to copy their pairing code.
+  - **Block sender** hides everything from a sender and adds them to
+    Blocked senders in Settings, where it can be undone.
 - **Quick cards from a file** *(Add Quick Card from File; desktop)*. A
   quick card can now point at a header in a file instead of holding its
   own copy. Using it inserts whatever is under that header at that
