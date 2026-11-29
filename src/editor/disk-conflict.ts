@@ -53,6 +53,23 @@ const PROVIDER_LABEL: Record<CloudProvider, string> = {
   other: 'a synced folder',
 };
 
+/** Called whenever any document's disk state may have changed. A
+ *  document shown in several windows has ONE window doing its file work
+ *  (and so holding this state); that window uses the listener to send
+ *  the state to the others, which adopt it with `setDiskInfo`. */
+let changeListener: (() => void) | null = null;
+export function setDiskInfoListener(listener: (() => void) | null): void {
+  changeListener = listener;
+}
+
+/** Adopt disk state decided elsewhere (see `setDiskInfoListener`).
+ *  Null forgets the handle. */
+export function setDiskInfo(handle: string, info: DocDiskInfo | null): void {
+  if (info) byHandle.set(handle, info);
+  else byHandle.delete(handle);
+  refreshDiskBadge();
+}
+
 export function diskInfoFor(handle: unknown): DocDiskInfo | null {
   return typeof handle === 'string' ? (byHandle.get(handle) ?? null) : null;
 }
@@ -268,6 +285,7 @@ function render(): void {
  *  pane with the timer popped out, kept the previous document's pill
  *  (field report 2026-09-09, three-pane). */
 export function refreshDiskBadge(): void {
+  changeListener?.();
   if (!badgeEl || !badgeDeps) return;
   if (badgeDeps.isSuppressed() && badgeDeps.getActive().handle === lastRenderedHandle) return;
   render();

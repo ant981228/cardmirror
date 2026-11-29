@@ -1246,8 +1246,11 @@ writing in another.
 
 - **Separate windows (single-pane).** Save works from any of the
   document's windows, and Save As shows its dialog in the window where
-  you asked. Single-pane New Window needs the desktop app; on the web,
-  use the three-pane workspace.
+  you asked. The cloud badge shows in every window, and a "changed on
+  disk" choice made in any of them applies to the document. Reload
+  from disk replaces the document in all of its windows as one step
+  you can undo. Single-pane New Window needs the desktop app; on the
+  web, use the three-pane workspace.
 
 Opening the same file a second time still focuses the copy that is
 already open; New Window is how you get a second view on purpose.

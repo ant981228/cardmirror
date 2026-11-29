@@ -325,6 +325,10 @@ import {
   noteKeptCopy,
   noteReloaded,
   noteDocReleased,
+  setDiskInfo,
+  setDiskInfoListener,
+  diskInfoFor,
+  type DocDiskInfo,
   conflictedCopyUserName,
 } from './disk-conflict.js';
 import type { DiskBase } from './host/types.js';
@@ -6815,6 +6819,11 @@ type SiblingNote =
   /** The window closing held the speech-document pin: the lowest-
    *  numbered window left takes it. */
   | { t: 'take-speech' }
+  /** The cloud badge's state, from the window doing the file work. */
+  | { t: 'disk'; handle: string; info: DocDiskInfo | null }
+  /** A "changed on disk" decision made in a window that does not do
+   *  the file work. */
+  | { t: 'disk-choice'; choice: 'theirs' | 'mine' | 'both' }
   | { t: 'saved'; version: number; filename: string | null; handle: unknown | null; format: 'cmir' | 'docx' | null; docId: string | null };
 
 function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
@@ -6837,6 +6846,9 @@ function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
         if (singleDocHost.dirty) notifyEditForAutosave();
       }
       if (rw) wasPrimary = rw.primary;
+      // A window that just joined needs the badge's current state.
+      lastDiskInfoSent = null;
+      sendDiskInfoToSiblingWindows();
       updateWindowTitle();
     },
     onHistory: () => scheduleSelectionChromeRefresh(),
@@ -6849,6 +6861,17 @@ function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
         void runSaveFlow().finally(() => {
           quietSaveFlash = false;
         });
+      } else if (note.t === 'disk') {
+        if (!remoteWindow?.primary) setDiskInfo(note.handle, note.info);
+      } else if (note.t === 'disk-choice') {
+        const handle = singleDocHost.handle;
+        if (!remoteWindow?.primary || typeof handle !== 'string' || !handle) return;
+        void (async () => {
+          if (note.choice === 'theirs') await reloadActiveFromDisk(handle);
+          else if (note.choice === 'mine') await saveActiveForcingDisk();
+          else await saveActiveAsConflictedCopy();
+          announceSavedToSiblingWindows();
+        })();
       } else if (note.t === 'take-speech') {
         if (remoteWindow?.lowestAfter(from)) getSpeechDocResolver().setSpeechByUid(singleDocHost.uid);
       } else if (note.t === 'saved') {
@@ -6895,6 +6918,21 @@ function remoteWindowDeps(): Parameters<typeof RemoteWindow.handOff>[1] {
 async function hasSiblingWindowsNow(): Promise<boolean> {
   if (multiDocActive || !remoteWindow) return false;
   return (await remoteWindow.freshCount()) > 1;
+}
+
+/** The window doing the file work holds the cloud badge's state; the
+ *  document's other windows show the same badge from what it sends. */
+let lastDiskInfoSent: string | null = null;
+function sendDiskInfoToSiblingWindows(): void {
+  const rw = remoteWindow;
+  if (!rw || multiDocActive || !rw.primary || rw.count < 2) return;
+  const handle = singleDocHost.handle;
+  if (typeof handle !== 'string' || !handle) return;
+  const note = { t: 'disk', handle, info: diskInfoFor(handle) } satisfies SiblingNote;
+  const key = JSON.stringify(note);
+  if (key === lastDiskInfoSent) return;
+  lastDiskInfoSent = key;
+  rw.note(note);
 }
 
 /** Tell the document's other windows a save landed (they keep the name,
@@ -9259,6 +9297,25 @@ async function reloadActiveFromDisk(handle: string): Promise<void> {
       docThreads = result.threads;
       docId = result.docId;
     }
+    if (remoteWindow && view) {
+      // The document is shown in several windows: replace its CONTENT
+      // (every window follows) rather than remount this one window,
+      // which would cut it off from the others. One undoable step.
+      const v = view;
+      v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, docNode.content));
+      if (!v.state.doc.eq(docNode)) {
+        showToast('Couldn\'t reload — part of the document is locked right now. Try again in a moment.');
+        return;
+      }
+      v.dispatch(loadThreads(v.state, docThreads ?? []));
+      await remoteWindow?.whenSettled();
+      singleDocHost.setDirty(false);
+      await clearCurrentJournal().catch(() => {});
+      await registerDocPath(file.handle);
+      noteReloaded(file.handle);
+      announceSavedToSiblingWindows();
+      return;
+    }
     mountOpenedSingleDoc({
       docNode,
       docThreads,
@@ -9297,12 +9354,26 @@ function ensureDiskBadge(): void {
     isDirty: () => (multiDocActive ? (multiDocGetFocusedFile?.()?.dirty ?? false) : singleDocHost.dirty),
     isSessionHost: () => collabCopresenceFor(activeDocIdentity().sessionUid)?.role === 'host',
     reveal: (handle) => void getElectronHost()?.showItemInFolder?.(handle),
-    reloadFromDisk: reloadActiveFromDisk,
-    keepMineAsCopy: () => saveActiveAsConflictedCopy(),
-    overwrite: () => saveActiveForcingDisk(),
+    // In a window that leaves the file work to another window of the
+    // same document, the choice is made here and carried out there.
+    reloadFromDisk: async (handle) => {
+      if (fileWorkIsElsewhere()) return void remoteWindow!.note({ t: 'disk-choice', choice: 'theirs' } satisfies SiblingNote);
+      await reloadActiveFromDisk(handle);
+    },
+    keepMineAsCopy: async () => {
+      if (fileWorkIsElsewhere()) return void remoteWindow!.note({ t: 'disk-choice', choice: 'both' } satisfies SiblingNote);
+      await saveActiveAsConflictedCopy();
+      announceSavedToSiblingWindows();
+    },
+    overwrite: async () => {
+      if (fileWorkIsElsewhere()) return void remoteWindow!.note({ t: 'disk-choice', choice: 'mine' } satisfies SiblingNote);
+      await saveActiveForcingDisk();
+      announceSavedToSiblingWindows();
+    },
     openOriginal: (original) => openFileByPath(original, original.split(/[\\/]/u).pop() ?? original),
   });
   getElectronHost()?.onDiskChanged(({ path }) => noteDiskChanged(path));
+  setDiskInfoListener(sendDiskInfoToSiblingWindows);
   subscribeTimer(() => refreshDiskBadge());
 }
 

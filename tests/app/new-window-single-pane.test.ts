@@ -155,6 +155,36 @@ describe('New Window in single-pane (whole app, in-process document host)', () =
     expect(app.textOnDisk(PATH)).not.toContain('AFTER');
   });
 
+  it('the cloud badge state reaches the other window, and its decisions are carried out here', async () => {
+    const disk = await import('../../src/editor/disk-conflict.js');
+    const handle = 'Renamed.cmir';
+    const P = '/docs/Renamed.cmir';
+    void handle;
+    const diskNotes = (): Array<{ info: { state: string } | null }> =>
+      second.notes.filter((n) => (n as { t: string }).t === 'disk') as never;
+    disk.noteDocRegistered(P, 'fresh', 'dropbox');
+    await app.until(() => diskNotes().at(-1)?.info?.state === 'synced', 'the synced state');
+    disk.noteDiskChanged(P);
+    await app.until(() => diskNotes().at(-1)?.info?.state === 'changed', 'the changed state');
+
+    // "Keep my changes", chosen in the other window: this window overwrites the file.
+    app.type(' MINE');
+    await app.until(() => second.state.doc.textContent.includes('MINE'), 'the edit to reach the document');
+    second.line.send({ t: 'note', doc: second.doc, note: { t: 'disk-choice', choice: 'mine' } });
+    await app.until(() => app.textOnDisk(P).includes('MINE'), 'the forced save');
+
+    // "Keep their changes", chosen in the other window: the file's content
+    // replaces the document in BOTH windows, and they stay linked.
+    const { cmirBytes } = await import('./_harness.js');
+    app.disk.files.set(P, cmirBytes(sampleDoc('From the other device'), 'doc-id-1'));
+    second.line.send({ t: 'note', doc: second.doc, note: { t: 'disk-choice', choice: 'theirs' } });
+    await app.until(() => text().includes('From the other device'), 'the reload here');
+    await app.until(() => second.state.doc.textContent.includes('From the other device'), 'the reload in the other window');
+    expect(text()).not.toContain('MINE');
+    app.type(' STILL LINKED');
+    await app.until(() => second.state.doc.textContent.includes('STILL LINKED'), 'the windows to still be linked');
+  });
+
   it('takes the speech-document pin when the window that held it closes', async () => {
     const { getSpeechDocResolver } = await import('../../src/editor/speech-doc-registry.js');
     const resolver = getSpeechDocResolver();
