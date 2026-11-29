@@ -68,7 +68,9 @@ type Meta =
   | { t: 'flash'; ranges: CoordRange[] }
   | { t: 'clearFlash' };
 
-const coordinatorKey = new PluginKey<CoordState>('ai-edit-coordinator');
+/** Exported for linked views (doc-views.ts): a lock claim or release
+ *  changes no content but is the document's business. */
+export const coordinatorKey = new PluginKey<CoordState>('ai-edit-coordinator');
 /** Separate key so the bypass tag composes with a feature's own metas. */
 const bypassKey = new PluginKey('ai-edit-coordinator-bypass');
 
@@ -136,7 +138,10 @@ export const editCoordinatorPlugin = new Plugin<CoordState>({
         // A sync-origin edit inside a lease releases it (module doc):
         // the touched-check runs against pre-mapping positions, so it
         // must precede the remap below.
-        if (isSyncOrigin(tr) && leases.length) {
+        // …unless it carries the bypass tag: that is a lock's OWN write
+        // arriving from the document host of a linked view (doc-views.ts
+        // tags everything it sends sync-origin), not a partner's edit.
+        if (isSyncOrigin(tr) && !isBypass(tr) && leases.length) {
           leases = leases.filter((l) => !leaseTouched(tr, l));
         }
         // region.from biases right, region.to biases left, so insertions

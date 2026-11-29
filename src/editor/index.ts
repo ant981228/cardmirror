@@ -1107,6 +1107,9 @@ let multiDocSendToRecipient: (() => void) | null = null;
  *  user's rename back into the chip. */
 let multiDocGetFocusedFilename: (() => string | null) | null = null;
 let multiDocGetFocusedHost: (() => DocumentHost | null) | null = null;
+let multiDocNewView: (() => Promise<void>) | null = null;
+let multiDocLinkedHistory: (() => { undo: Command; redo: Command } | null) | null = null;
+let multiDocFocusedHasLinkedViews: (() => boolean) | null = null;
 let multiDocSetFocusedFilename: ((name: string) => void) | null = null;
 /** All-slots filename accessor. Used by `updateWindowTitle` so the
  *  OS window title in multi-pane mode shows EVERY open slot's
@@ -1212,6 +1215,13 @@ export function enableMultiDocMode(opts: {
   toggleReadMode?: () => void;
   toggleReaderView?: () => void;
   toggleAutosave?: () => void;
+  /** New Window: open another view of the focused pane's document. */
+  newView?: () => Promise<void>;
+  /** Undo / redo for the focused pane when its document has more than
+   *  one view (the history lives with the document, not the pane).
+   *  Null when the focused document has a single view. */
+  linkedHistory?: () => { undo: Command; redo: Command } | null;
+  focusedHasLinkedViews?: () => boolean;
   /** Zoom the focused pane's body by a percentage delta (per-pane zoom). */
   zoomFocusedBy?: (deltaPct: number) => void;
   /** Reset the focused pane's body zoom to 100%. */
@@ -1287,6 +1297,9 @@ export function enableMultiDocMode(opts: {
   multiDocToggleReadMode = opts.toggleReadMode ?? null;
   multiDocToggleReaderView = opts.toggleReaderView ?? null;
   multiDocToggleAutosave = opts.toggleAutosave ?? null;
+  multiDocNewView = opts.newView ?? null;
+  multiDocLinkedHistory = opts.linkedHistory ?? null;
+  multiDocFocusedHasLinkedViews = opts.focusedHasLinkedViews ?? null;
   multiDocZoomBy = opts.zoomFocusedBy ?? null;
   multiDocZoomResetHook = opts.zoomFocusedReset ?? null;
   multiDocNewSpeechDocument = opts.newSpeechDocument ?? null;
@@ -1530,6 +1543,13 @@ setCollabSessionJoinPrompt(() => {
 setCommentIdSessionResolver(() => collabPluginSourceFor(activeDocIdentity().sessionUid) != null);
 const collabDeps = {
   getView: () => view,
+  // Co-editing a document that is open in several views is not supported
+  // yet: the session would bind to one view's editor. Enforced where
+  // every start route arrives (see CollabUiDeps.startBlocked).
+  startBlocked: () =>
+    multiDocActive && multiDocFocusedHasLinkedViews?.()
+      ? 'This document is open in more than one view. Close the extra views to start a co-editing session.'
+      : null,
   // The uid of the doc a session is being started/joined for = the focused
   // doc's uid. Captured at install so the binding attaches only to that view.
   getOwnerUid: () => activeDocIdentity().sessionUid,
@@ -1670,9 +1690,11 @@ const ribbonContext: RibbonContext = {
   // read mode's limits. Resolved lazily — the commands are defined later
   // in this module and only run at press time.
   undoCommand: () =>
-    collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabUndo : readModeAwareUndo,
+    (multiDocActive ? multiDocLinkedHistory?.()?.undo : undefined) ??
+    (collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabUndo : readModeAwareUndo),
   redoCommand: () =>
-    collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabRedoOrRepeat : redoOrRepeat,
+    (multiDocActive ? multiDocLinkedHistory?.()?.redo : undefined) ??
+    (collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabRedoOrRepeat : redoOrRepeat),
   collabStartSession: () => {
     void loadCollabUi().then((m) => m.startSessionFlow(collabDeps));
   },
@@ -2158,6 +2180,14 @@ const ribbonContext: RibbonContext = {
     void runSaveMarkedCardsFlow();
   },
   toggleAutosave: () => toggleAutosaveForActive(),
+  newWindow: () => {
+    if (multiDocActive && multiDocNewView) {
+      void multiDocNewView();
+      return;
+    }
+    // Separate windows for single-pane are not built yet.
+    showToast('New Window currently needs the three-pane workspace (Settings → Workspace).');
+  },
   newSpeechDocument: () => {
     if (multiDocNewSpeechDocument) {
       multiDocNewSpeechDocument();
@@ -4688,6 +4718,7 @@ function runViewlessRibbon(id: AnyCommandId): void {
     case 'save': ribbonContext.save(); return;
     case 'saveAs': ribbonContext.saveAs(); return;
     case 'toggleAutosave': ribbonContext.toggleAutosave(); return;
+    case 'newWindow': ribbonContext.newWindow(); return;
     case 'openShortcutsReference': ribbonContext.openShortcutsReference(); return;
     case 'newSpeechDocument': ribbonContext.newSpeechDocument(); return;
     case 'zoomIn': ribbonContext.zoomIn(); return;
@@ -5732,7 +5763,12 @@ installCutInPlaceContext({
   clipboardBusyMessage: CLIPBOARD_BUSY_MESSAGE,
 });
 
-export function buildEditorPlugins(targetUid?: string | null): Plugin[] {
+export function buildEditorPlugins(
+  targetUid?: string | null,
+  /** `history: false` builds a VIEW's list for a document with several
+   *  views: its undo history lives with the document (doc-views.ts). */
+  opts?: { history?: boolean },
+): Plugin[] {
   const plugins: Plugin[] = [
     // First so its `editable` / read-mode tap-marker props win on the
     // mobile shell; a no-op everywhere else (the active flag is set
@@ -5762,7 +5798,7 @@ export function buildEditorPlugins(targetUid?: string | null): Plugin[] {
     // (the CRDT undo manager reverts only this peer's edits, which
     // prosemirror-history cannot guarantee once remote transactions
     // interleave); outside a session, the plain history stack as always.
-    ...(collabPluginSourceFor(targetUid)?.ownsUndo() ? [] : [editorHistory()]),
+    ...(opts?.history === false || collabPluginSourceFor(targetUid)?.ownsUndo() ? [] : [editorHistory()]),
     // Tag/analytic boundary editing rules (ARCHITECTURE.md §14.3).
     // These run before baseKeymap so they get first crack at
     // Backspace / Delete / Enter when the cursor is in a tag.
@@ -9369,6 +9405,7 @@ const NATIVE_MENU_COMMANDS: RibbonCommandId[] = [
   'save',
   'saveAs',
   'toggleAutosave',
+  'newWindow',
   'closeDocOrWindow',
   // Speech
   'newSpeechDocument',

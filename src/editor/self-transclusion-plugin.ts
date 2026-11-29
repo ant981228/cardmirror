@@ -31,6 +31,7 @@ import type { Transaction, EditorState } from 'prosemirror-state';
 import type { Node as PMNode, Fragment } from 'prosemirror-model';
 import { isSelfRef, makeProjectionResolver, typesHoldingSelfRef } from './self-transclusion.js';
 import { rewriteHeadingIdsInFragment } from './transclusion.js';
+import { isSyncOrigin } from './sync-origin.js';
 
 export const selfRefPluginKey = new PluginKey('selfRefContent');
 
@@ -114,6 +115,10 @@ export function makeSelfRefPlugin(): Plugin {
     filterTransaction(tr) {
       if (tr.getMeta(SELF_REF_REDERIVE)) return true;
       if (!tr.docChanged) return true;
+      // Already-merged content (a partner's edit, or — in a linked view —
+      // the document host's own re-derive arriving here) is a fact, not
+      // a proposal: every filter admits it (see sync-origin.ts).
+      if (isSyncOrigin(tr)) return true;
       return !editsInsideView(tr);
     },
     appendTransaction(trs, _old, newState) {

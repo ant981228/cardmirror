@@ -24,7 +24,7 @@ import { surfaceError } from '../error-surface.js';
 import { warmCausalMarkIndex } from './causal-mark-heal.js';
 import { RELAY_FIX_PATH } from '../relay-decline.js';
 import { clearNotice, postNotice } from '../status-notices.js';
-import { promptForText, promptForRouteChoice, confirmDialog } from '../text-prompt.js';
+import { promptForText, promptForRouteChoice, confirmDialog, alertDialog } from '../text-prompt.js';
 import { markSyncOrigin } from '../sync-origin.js';
 import { readModePlugin } from '../read-mode-plugin.js';
 import {
@@ -83,6 +83,12 @@ import { appVersion } from '../install-info.js';
 export interface CollabUiDeps {
   getView(): EditorView | null;
   refreshPlugins(): void;
+  /** Why a session cannot be started on the focused document right
+   *  now, or null when it can. Checked by `startSessionFlow`, the one
+   *  entry every route passes through (the command, the session
+   *  starter, and the Send pill's invite, which starts a session
+   *  first). */
+  startBlocked?(): string | null;
   /** The `DocRecord.uid` of the document this session is being started/joined
    *  for — captured at install so the binding plugins only ever attach to that
    *  one doc's view (multi-pane fusion guard). */
@@ -986,6 +992,11 @@ const startsInFlight = new Set<string>();
 
 export async function startSessionFlow(deps: CollabUiDeps): Promise<void> {
   if (!collabEnabled()) return; // desktop-only; inert on the web edition
+  const blocked = deps.startBlocked?.() ?? null;
+  if (blocked) {
+    await alertDialog(blocked, { title: 'Co-editing' });
+    return;
+  }
   const view = guardReady(deps);
   if (!view) return;
   const ownerUid = deps.getOwnerUid?.() ?? '';

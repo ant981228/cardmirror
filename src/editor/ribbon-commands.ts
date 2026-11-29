@@ -4756,6 +4756,7 @@ export type RibbonCommandId =
   | 'saveReadDoc'
   | 'saveMarkedCards'
   | 'toggleAutosave'
+  | 'newWindow'
   | 'newSpeechDocument'
   | 'markActiveAsSpeech'
   | 'sendToSpeechAtCursor'
@@ -5044,6 +5045,7 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'saveReadDoc',
   'saveMarkedCards',
   'toggleAutosave',
+  'newWindow',
   'newSpeechDocument',
   'markActiveAsSpeech',
   'sendToSpeechAtCursor',
@@ -5275,6 +5277,7 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   saveReadDoc: 'Save Read Doc',
   saveMarkedCards: 'Save Marked Cards',
   toggleAutosave: 'Toggle Autosave',
+  newWindow: 'New Window',
   newSpeechDocument: 'New Speech Document',
   markActiveAsSpeech: 'Mark / Unmark Active Doc as the Speech Doc',
   sendToSpeechAtCursor: 'Send to Speech (At Cursor)',
@@ -5460,6 +5463,7 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   arrangeWindows: ['window arranger', 'arrange for speech', 'tile windows', 'speech doc side by side', 'split screen', 'organize windows'],
   ...WINDOW_PLACE_ALIASES,
   toggleAutosave: ['enable autosave', 'disable autosave', 'turn on autosave', 'turn off autosave'],
+  newWindow: ['new view', 'second view', 'split view', 'open another view of this document', 'duplicate window'],
   markActiveAsSpeech: ['toggle speech doc', 'set speech document'],
   // vague / Word-flavored labels
   clearToNormal: ['clear formatting', 'remove formatting', 'clear to normal'],
@@ -5727,6 +5731,7 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   saveReadDoc: '',
   saveMarkedCards: 'Mod-Alt-m',
   toggleAutosave: '',
+  newWindow: '',
   insertLiveZone: '',
   insertSelfLiveZone: '',
   insertInDocCopy: '',
@@ -6017,6 +6022,8 @@ export interface RibbonContext {
   saveReadDoc: () => void;
   saveMarkedCards: () => void;
   toggleAutosave: () => void;
+  /** Open another view of the active document (Word's New Window). */
+  newWindow: () => void;
   /** Speech-doc commands (Verbatim's `Paperless.SendToSpeech` family).
    *  All four are wired via the speech-doc registry — when the host
    *  hasn't installed a real implementation, the defaults are
@@ -6230,6 +6237,7 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   saveReadDoc: () => {},
   saveMarkedCards: () => {},
   toggleAutosave: () => {},
+  newWindow: () => {},
   newSpeechDocument: () => {},
   markActiveAsSpeech: () => {},
   sendToSpeechAtCursor: () => {},
@@ -6774,6 +6782,12 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.toggleAutosave();
+        return true;
+      };
+    case 'newWindow':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.newWindow();
         return true;
       };
     case 'newSpeechDocument':
