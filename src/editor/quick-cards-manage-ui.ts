@@ -1,7 +1,8 @@
 /**
  * Quick Cards — Manage overlay.
  *
- * Full-window master/detail surface for browsing and editing the
+ * Master/detail window (dimmed backdrop, thin gap all round — the same
+ * presentation as the Inbox) for browsing and editing the
  * quick-card library (see `reference-docs/SPEC-quick-cards.md`):
  *   - List (left): every card with its name, tags, source file, and
  *     updated date; sortable; multi-select for bulk delete / export;
@@ -34,6 +35,7 @@ import {
 import { setIcon } from './icons';
 import { pushOverlay, popOverlay, isTopOverlay } from './overlay-stack.js';
 import { alertDialog, confirmDialog } from './text-prompt.js';
+import { isBackdropClick } from './backdrop-click.js';
 
 type SortMode = 'updated' | 'name' | 'source';
 
@@ -94,6 +96,11 @@ class QuickCardsManageUI {
     this.detailEl = this.root.querySelector('.pmd-qc-manage-detail')!;
     this.root.querySelector('.pmd-qc-manage-close')!
       .addEventListener('click', () => void this.close());
+    // A click on the dimmed backdrop closes, as in the Inbox (through
+    // `close`, so unsaved changes to a card still ask first).
+    this.root.addEventListener('click', (e) => {
+      if (this.root && isBackdropClick(e, this.root)) void this.close();
+    });
     // On `document` (capture) — not `this.root` — so Esc closes from
     // anywhere, including before the user has focused any control in
     // the overlay (focus is still on the doc underneath on open).
@@ -436,9 +443,28 @@ class QuickCardsManageUI {
     // double-append the footer. Only the EditorView creation is async.
     const contentField = field('Content');
     contentField.classList.add('pmd-qc-manage-field-content');
+    // The same document pane the Inbox shows a card in (the framed,
+    // scrolling page wearing the document stylesheet, so a card looks
+    // here as it does in a file) — without the outline beside it, and
+    // editable.
+    const editorPane = document.createElement('div');
+    editorPane.className = 'pmd-qc-manage-editor pmd-recover-preview-pane';
+    const editorWrap = document.createElement('div');
+    editorWrap.className = 'pmd-recover-preview-wrap';
+    const editorScroll = document.createElement('div');
+    editorScroll.className = 'pmd-recover-preview-scroll';
     const editorHost = document.createElement('div');
-    editorHost.className = 'pmd-qc-manage-editor';
-    contentField.appendChild(editorHost);
+    editorHost.className = 'pmd-pane-editor pmd-recover-preview-editor pmd-qc-manage-editor-page';
+    editorScroll.appendChild(editorHost);
+    editorWrap.appendChild(editorScroll);
+    editorPane.appendChild(editorWrap);
+    // A click in the empty space below the card still lands in it.
+    editorScroll.addEventListener('mousedown', (e) => {
+      if (e.target !== editorScroll && e.target !== editorHost) return;
+      e.preventDefault();
+      this.editor?.focus();
+    });
+    contentField.appendChild(editorPane);
     this.detailEl.appendChild(contentField);
 
     const footer = document.createElement('div');

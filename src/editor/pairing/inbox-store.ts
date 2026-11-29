@@ -19,6 +19,7 @@
 
 import { getElectronHost } from '../host/index.js';
 import { settings } from '../settings.js';
+import { cleanSubject } from './send-subject.js';
 
 export interface InboxItem {
   /** Local id minted on receipt — stable identity within this machine. */
@@ -35,13 +36,25 @@ export interface InboxItem {
   senderCode: string;
   /** Optional group label the sender fanned this out through. */
   via?: string;
-  /** The sender's subject for this send, when they gave one
-   *  (send-subject.ts). Absent from older senders. */
+  /** The item's subject: what the sender gave it (send-subject.ts;
+   *  absent from older senders), or the name the user gave it in the
+   *  Inbox, which replaces the sender's on this machine. */
   subject?: string;
+  /** A private note the user wrote about this item in the Inbox
+   *  (inbox-modal.ts). Local only — never sent anywhere. */
+  note?: string;
   /** Epoch ms this card landed in the inbox. */
   receivedAt: number;
   /** Whether the user has seen it (opened the Receive pill since). */
   read: boolean;
+}
+
+/** Longest note kept on an inbox item. */
+export const INBOX_NOTE_MAX_LENGTH = 4000;
+/** A note as stored: trailing whitespace dropped, capped. (Line breaks
+ *  inside it are the user's.) */
+export function cleanInboxNote(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, INBOX_NOTE_MAX_LENGTH) : '';
 }
 
 type Listener = (items: InboxItem[]) => void;
@@ -186,6 +199,47 @@ class InboxStore {
     const electron = getElectronHost();
     if (electron) {
       if (electron.pairingInboxMarkRead) await electron.pairingInboxMarkRead(id);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
+  }
+
+  /** Name an item: set (or, with an empty string, remove) its subject
+   *  on this machine. The sender is not told. No-op for an unknown id
+   *  or an unchanged subject. */
+  async setSubject(id: string, raw: string): Promise<void> {
+    const subject = cleanSubject(raw);
+    const item = this.items.find((it) => it.id === id);
+    if (!item || (item.subject ?? '') === subject) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { subject: _old, ...rest } = it;
+      return subject ? { ...rest, subject } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetSubject) await electron.pairingInboxSetSubject(id, subject);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
+  }
+
+  /** Save (or, with an empty string, remove) the user's private note on
+   *  one item. No-op for an unknown id or an unchanged note. */
+  async setNote(id: string, raw: string): Promise<void> {
+    const note = cleanInboxNote(raw);
+    const item = this.items.find((it) => it.id === id);
+    if (!item || (item.note ?? '') === note) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { note: _old, ...rest } = it;
+      return note ? { ...rest, note } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetNote) await electron.pairingInboxSetNote(id, note);
     } else {
       writeLocal(this.items);
     }

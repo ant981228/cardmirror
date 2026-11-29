@@ -69,7 +69,7 @@ export function docFromSliceJson(sliceJson: unknown): PMNode {
   return docFromSlice(checkedSliceFromJSON(sliceJson));
 }
 
-function countCards(doc: PMNode): number {
+export function countCards(doc: PMNode): number {
   let n = 0;
   doc.descendants((node) => {
     if (node.type.name === 'card') n++;

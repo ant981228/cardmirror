@@ -61,3 +61,51 @@ export function appendReceiveRowContent(row: HTMLElement, item: ReceiveRowConten
   main.appendChild(metaEl);
   row.appendChild(main);
 }
+
+/** A session invite's line of text ("Invited you to collaborate on …").
+ *  A `cmview` code is a SPECTATE invite: joining watches the document
+ *  live without editing. */
+export function inviteRowLabel(invite: { shareCode: string; title: string }): string {
+  const view = invite.shareCode.startsWith('cmview');
+  if (view) {
+    return invite.title ? `Invited you to watch “${invite.title}”` : 'Invited you to watch a collaboration session';
+  }
+  return invite.title ? `Invited you to collaborate on “${invite.title}”` : 'Invited you to a collaboration session';
+}
+
+/** Append a session invite's content (chip and text column) to `row`. */
+export function appendInviteRowContent(
+  row: HTMLElement,
+  invite: { shareCode: string; title: string },
+  meta: string,
+  badgeLabel: string,
+  /** The user's own name for the invite (Inbox), if they gave it one. */
+  subject?: string,
+): void {
+  const badge = document.createElement('span');
+  badge.className = 'pmd-dropzone-row-type pmd-dropzone-row-type-generic';
+  badge.textContent = badgeLabel;
+  row.appendChild(badge);
+  const main = document.createElement('span');
+  main.className = 'pmd-receive-row-main';
+  const name = (subject ?? '').trim();
+  if (name) {
+    const subjectEl = document.createElement('span');
+    subjectEl.className = 'pmd-receive-row-subject';
+    subjectEl.textContent = name;
+    subjectEl.title = name;
+    main.appendChild(subjectEl);
+  }
+  const label = document.createElement('span');
+  label.className = 'pmd-receive-row-label';
+  if (name) label.classList.add('pmd-receive-row-label-under');
+  label.textContent = inviteRowLabel(invite);
+  label.title = label.textContent;
+  main.appendChild(label);
+  const metaEl = document.createElement('span');
+  metaEl.className = 'pmd-receive-row-meta';
+  metaEl.textContent = meta;
+  metaEl.title = meta;
+  main.appendChild(metaEl);
+  row.appendChild(main);
+}

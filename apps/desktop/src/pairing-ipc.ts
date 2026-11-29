@@ -158,6 +158,8 @@ interface InboxItem {
   senderCode: string;
   via?: string;
   subject?: string;
+  /** The user's private note on this item (the Inbox). Local only. */
+  note?: string;
   receivedAt: number;
   read: boolean;
 }
@@ -989,6 +991,40 @@ export function registerPairingIpc(): void {
     await ensureInboxLoaded();
     if (!inbox.some((it) => it.id === id && !it.read)) return;
     inbox = inbox.map((it) => (it.id === id ? { ...it, read: true } : it));
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's own name for one item (the Inbox's subject field): it
+  // replaces the sender's subject on this machine. Empty removes it.
+  ipcMain.handle('host:pairing-inbox-set-subject', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const subject = cleanSubject(raw);
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.subject ?? '') === subject) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { subject: _old, ...rest } = it;
+      return subject ? { ...rest, subject } : rest;
+    });
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's private note on one item (the Inbox). Empty removes it.
+  // Same shape as the others: no change → no broadcast, no write.
+  ipcMain.handle('host:pairing-inbox-set-note', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const note = typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, 4000) : '';
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.note ?? '') === note) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { note: _old, ...rest } = it;
+      return note ? { ...rest, note } : rest;
+    });
     broadcastInbox();
     await persistInbox();
   });

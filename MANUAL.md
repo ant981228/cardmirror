@@ -1140,8 +1140,11 @@ available from **any window**.
 - **Search and insert** — open the palette with **Mod-Shift-Space** and
   the **`q`** prefix (or the **Search** ribbon button), filter by tag, and
   insert the match at your cursor.
-- **Manage** — the Manage button opens the full list to rename, retag, or
-  delete.
+- **Manage** — the Manage button opens the library in a window that
+  fills the app: the list on the left, and the selected card's name,
+  tags and content on the right. The content is a real, editable page
+  with the document's own styling, so a card looks there as it does in
+  a file. Rename, retag, edit, delete, import and export from here.
 
 ---
 
@@ -1809,22 +1812,37 @@ row:
   to spectate. A bundled
   multi-selection send shows a **×N** count and is taken as one piece —
   click, drag, and ✕ all act on the whole bundle.
-- **Preview** opens the card (or the whole bundle) full-size in a read-only
-  view with a nav pane, so you can see what someone sent before it goes
-  anywhere; **Copy to clipboard** there copies the cards for pasting, and
-  **Close** (or Esc) dismisses it.
+- **Preview** opens the **Inbox** on that card (see below), so you can
+  see what someone sent before it goes anywhere.
 - **Clear**, at the bottom of the list, removes everything received (a
   sender can always send again).
+- **Inbox**, beside it, opens everything you have received in one
+  window that fills the app. The list on the left has every card and
+  session invite, newest first; click through them or use the up and
+  down arrow keys. The right side shows the selected card full-size in
+  a read-only view with its outline, with **Read mode** and **Copy to
+  clipboard** below. A session invite has no preview: it shows what you
+  were invited to and a **Join** (or **Watch**) button. Selecting an
+  item marks it read.
+  - **Name it.** The heading above the preview is the item's subject,
+    and you can edit it: type a name for anything you received. It
+    replaces the sender's subject on your machine only, and shows in
+    bold on the item's row here and in the Receive pill. A long subject
+    wraps rather than being cut off.
+  - **Notes.** The box under the preview keeps a note about the item.
+    Notes are yours alone, stay on this machine, and go when the item
+    is removed. An item with a note shows a small note icon in the list.
+  - **Remove** takes the selected item out of the inbox.
 - Inserted cards fold in the nav pane to your current outline depth
   instead of arriving fully expanded.
 - **Mod-P** inserts the most recently received card at the cursor, and
   **Mod-Alt-P** appends it, without opening the pill (both rebindable).
   Either way the card is marked read — it is in your document now — so
   the badge and the arrival flash stop counting it; it stays in the list.
-- **Preview Received Card** opens the most recent one in the preview
+- **Preview Received Card** opens the Inbox on the most recent item
   without inserting it — unbound by default; give it a key under
-  Settings → Keyboard shortcuts. The preview's **Read mode** button shows
-  only the marked text and stays on for later previews until you turn it
+  Settings → Keyboard shortcuts. The **Read mode** button shows only
+  the marked text and stays on for later previews until you turn it
   off.
 
 The flash is configurable — **Flash the Receive pill on a new card**: once,

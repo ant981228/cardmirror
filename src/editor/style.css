@@ -10487,24 +10487,32 @@ body.pmd-recovery-active.pmd-multi-doc #app {
 }
 
 /* ─── Quick Cards — Manage overlay ────────────────────────────────── */
+/* A WINDOW over the app, like the Inbox: a dimmed backdrop, and the
+   manager filling the app window but for a thin gap all round. (It
+   used to replace the whole screen, capped at 1000px wide.) */
 .pmd-qc-manage {
   position: fixed;
   inset: 0;
   z-index: 1200;
-  background: var(--pmd-c-bg);
+  background: var(--pmd-c-overlay);
   color: var(--pmd-c-text);
   font-family: var(--pmd-ui-font);
   display: flex;
+  align-items: center;
   justify-content: center;
   overflow: hidden;
 }
 .pmd-qc-manage-inner {
-  width: 100%;
-  max-width: 1000px;
+  box-sizing: border-box;
+  width: calc(100vw - 24px);
+  height: calc(100vh - 24px);
   display: flex;
   flex-direction: column;
   padding: 1rem 1.25rem 1.25rem;
   min-height: 0;
+  background: var(--pmd-c-bg);
+  border-radius: 8px;
+  box-shadow: 0 8px 32px var(--pmd-c-shadow-deep);
 }
 .pmd-qc-manage-header {
   display: flex;
@@ -10657,17 +10665,17 @@ body.pmd-recovery-active.pmd-multi-doc #app {
   background: var(--pmd-c-bg);
   color: var(--pmd-c-text);
 }
+/* The card's content: the Inbox's document pane (`.pmd-recover-preview-*`
+   supplies the frame, the scrolling and the page padding), editable,
+   with no outline beside it. */
 .pmd-qc-manage-editor {
   flex: 1 1 auto;
   min-height: 0;
-  border: 1px solid var(--pmd-c-border);
-  border-radius: 4px;
-  background: var(--pmd-c-surface);
-  overflow-y: auto;
+}
+.pmd-qc-manage-editor .pmd-recover-preview-scroll {
+  cursor: text;
 }
 .pmd-qc-manage-editor .ProseMirror {
-  padding: 0.6rem 0.75rem;
-  min-height: 2rem;
   outline: none;
 }
 .pmd-qc-manage-detail-footer {
@@ -15468,13 +15476,16 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
   white-space: nowrap;
   font-size: 0.82rem;
 }
-/* A send's subject: leads the row; the card's label drops beneath it. */
+/* A send's subject: leads the row; the card's label drops beneath it.
+   A long one WRAPS (in the Receive pill, the Inbox's list and the Send
+   dialogs' preview alike) — it is what the sender wanted read, so it is
+   never cut off. An unbroken run of characters breaks where it must. */
 .pmd-receive-row-subject {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 0.82rem;
   font-weight: 600;
+  line-height: 1.25;
 }
 .pmd-receive-row-label-under {
   font-size: 0.76rem;
@@ -17118,4 +17129,171 @@ body.pmd-multi-doc #collab-chip {
   border-color: var(--pmd-c-accent);
   background: var(--pmd-c-accent);
   color: var(--pmd-c-text-on-accent);
+}
+
+/* ── Inbox window (inbox-modal.ts): list | preview + notes ─────────── */
+/* Nearly the whole window: a thin gap all round, whatever its size. */
+.pmd-bulk-dialog.pmd-inbox-dialog {
+  width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px);
+  height: calc(100vh - 24px);
+  max-height: calc(100vh - 24px);
+}
+.pmd-inbox-body {
+  flex-direction: row;
+  gap: 0;
+  padding: 0;
+}
+.pmd-inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem;
+  flex: 0 0 min(20rem, 34%);
+  min-width: 0;
+  overflow-y: auto;
+  border-right: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-inbox-list:focus {
+  outline: none;
+}
+.pmd-inbox-row {
+  cursor: pointer;
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+}
+.pmd-inbox-row.pmd-inbox-row-selected {
+  border-color: var(--pmd-c-accent);
+  background: color-mix(in srgb, var(--pmd-c-accent) 12%, transparent);
+}
+.pmd-inbox-row-note {
+  flex: 0 0 auto;
+  align-self: center;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-row-note > .pmd-icon {
+  font-size: 14px;
+}
+.pmd-inbox-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pmd-inbox-detail-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+/* The subject, editable in place: reads as the item's heading until
+   it is hovered or focused. */
+.pmd-inbox-subject {
+  flex: 1 1 14rem;
+  min-width: 6rem;
+  padding: 0.2rem 0.4rem;
+  margin-left: -0.4rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-weight: 600;
+}
+.pmd-inbox-subject::placeholder {
+  font-weight: 400;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-subject:hover {
+  border-color: var(--pmd-c-border-soft);
+}
+.pmd-inbox-subject:focus {
+  outline: none;
+  border-color: var(--pmd-c-accent);
+  background: var(--pmd-c-bg);
+}
+.pmd-inbox-detail-empty .pmd-inbox-detail-head {
+  display: none;
+}
+.pmd-inbox-detail-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-inbox-detail-sub {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 0.78rem;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pmd-inbox-message {
+  padding: 1.5rem;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-invite {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+.pmd-inbox-invite .pmd-inbox-message {
+  padding-bottom: 0.5rem;
+  color: var(--pmd-c-text);
+}
+.pmd-inbox-join {
+  margin-left: 1.5rem;
+}
+.pmd-inbox-notes {
+  flex: 0 0 auto;
+  padding: 0.5rem 0.75rem 0.6rem;
+  border-top: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-inbox-notes[hidden] {
+  display: none;
+}
+.pmd-inbox-notes-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.pmd-inbox-notes-hint {
+  font-weight: 400;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-notes-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 3.2rem;
+  max-height: 12rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.pmd-inbox-actions-spacer {
+  flex: 1 1 auto;
+}
+.pmd-card-preview-actions > [hidden] {
+  display: none;
 }

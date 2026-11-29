@@ -9,6 +9,13 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Inbox** *(Receive pill → Inbox)*. Everything you have been sent in
+  one window that fills the app: cards and session invites in a list,
+  the selected card previewed full-size beside it with Read mode and
+  Copy, and Join for invites. You can **name** any item by editing its
+  subject, and keep a private **note** on each. A row's **Preview**
+  button and the Preview Received Card command now open the Inbox on
+  that item.
 - **Subjects on card sends, and a Send Custom dialog.** A send can
   carry a one-line subject, shown in bold at the top of its row in the
   recipient's Receive pill. While dragging a card over the Send pill,
@@ -100,6 +107,14 @@ see `DETAILED_CHANGELOG.md`.
   permission under Settings → Plugins → External apps governs it, and
   the permission prompt now says so; an app you already allowed can do
   this without being asked again. Thanks to Shreeram (@shreerammodi)!
+
+### Changed
+
+- **Manage Quick Cards is a window, with a document-styled editor.** It
+  opens over the app like the Inbox instead of replacing the screen, and
+  the card's content is edited on a page with the document's own
+  styling, so it looks as it will in a file.
+- **Long subjects wrap** in the Receive pill instead of being cut off.
 
 ### Fixed
 

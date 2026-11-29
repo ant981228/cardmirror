@@ -117,6 +117,8 @@ export interface PairingInboxItemIpc {
   via?: string;
   /** The sender's subject for this send, when they gave one. */
   subject?: string;
+  /** The user's private note on this item (Inbox). */
+  note?: string;
   receivedAt: number;
   read: boolean;
 }
@@ -395,6 +397,8 @@ interface ElectronAPI {
   pairingInboxMarkAllRead?(): Promise<void>;
   /** Mark one inbox card read (absent on preloads older than this). */
   pairingInboxMarkRead?(id: string): Promise<void>;
+  pairingInboxSetNote?(id: string, note: string): Promise<void>;
+  pairingInboxSetSubject?(id: string, subject: string): Promise<void>;
   /** Baked relay endpoint from the main process (same base + shared
    *  token card sharing uses) — the renderer-side rooms client falls
    *  back to this when no settings/dev override is present. Optional so
@@ -1250,6 +1254,14 @@ export class ElectronHost implements Host {
 
   async pairingInboxMarkRead(id: string): Promise<void> {
     await api().pairingInboxMarkRead?.(id);
+  }
+
+  async pairingInboxSetNote(id: string, note: string): Promise<void> {
+    await api().pairingInboxSetNote?.(id, note);
+  }
+
+  async pairingInboxSetSubject(id: string, subject: string): Promise<void> {
+    await api().pairingInboxSetSubject?.(id, subject);
   }
 
   async collabRelayDefaults(): Promise<{ url: string; token: string; routingCode?: string }> {
