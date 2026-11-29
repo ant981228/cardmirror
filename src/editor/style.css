@@ -17144,14 +17144,53 @@ body.pmd-multi-doc #collab-chip {
   gap: 0;
   padding: 0;
 }
+.pmd-inbox-list-col {
+  flex: 0 0 min(20rem, 34%);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--pmd-c-border-soft);
+}
+/* Inbox | Archive */
+.pmd-inbox-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 2px;
+  padding: 0.35rem 0.35rem 0;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-inbox-tab {
+  flex: 1 1 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--pmd-c-text-muted);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.pmd-inbox-tab:hover {
+  color: var(--pmd-c-text);
+}
+.pmd-inbox-tab.pmd-inbox-tab-on {
+  border-color: var(--pmd-c-border-soft);
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font-weight: 600;
+  /* Sit on the tab bar's bottom line so the tab joins the list. */
+  margin-bottom: -1px;
+  padding-bottom: calc(0.35rem + 1px);
+}
 .pmd-inbox-list {
   list-style: none;
   margin: 0;
   padding: 0.35rem;
-  flex: 0 0 min(20rem, 34%);
-  min-width: 0;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  border-right: 1px solid var(--pmd-c-border-soft);
 }
 .pmd-inbox-list:focus {
   outline: none;
@@ -17183,18 +17222,33 @@ body.pmd-multi-doc #collab-chip {
 .pmd-inbox-detail-head {
   flex: 0 0 auto;
   display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
+  flex-direction: column;
+  gap: 0.1rem;
   padding: 0.45rem 0.75rem;
   border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+/* Second line: the card's name, then who sent it and when. */
+.pmd-inbox-detail-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-width: 0;
 }
 /* The subject, editable in place: reads as the item's heading until
    it is hovered or focused. */
 .pmd-inbox-subject {
-  flex: 1 1 14rem;
-  min-width: 6rem;
+  flex: 0 0 auto;
+  display: block;
+  width: calc(100% + 0.8rem);
+  box-sizing: border-box;
   padding: 0.2rem 0.4rem;
-  margin-left: -0.4rem;
+  margin: 0 -0.4rem;
+  font-size: 1rem;
+  line-height: 1.3;
+  /* Grows with its text (inbox-modal.ts `fitSubject`); never scrolls. */
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
@@ -17220,7 +17274,6 @@ body.pmd-multi-doc #collab-chip {
 .pmd-inbox-detail-title {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 45%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -17238,6 +17291,9 @@ body.pmd-multi-doc #collab-chip {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  /* A little air between the framed preview and the edges of the
+     message area. */
+  margin: 6px;
 }
 .pmd-inbox-message {
   padding: 1.5rem;
@@ -17296,4 +17352,444 @@ body.pmd-multi-doc #collab-chip {
 }
 .pmd-card-preview-actions > [hidden] {
   display: none;
+}
+
+/* Receive rows: Archive and Delete as icon buttons (the × glyph sat on a
+   1rem text size; the icon-set glyphs want their own). */
+.pmd-receive-row-archive,
+.pmd-receive-row-trash {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 3px;
+}
+.pmd-receive-row-archive > .pmd-icon,
+.pmd-receive-row-trash > .pmd-icon {
+  font-size: 15px;
+}
+.pmd-receive-row-trash:hover {
+  color: var(--pmd-c-danger, #c0392b);
+}
+
+/* Inbox preview's outline uses the main editor's controls: the × on the
+   outline hides it (the other previews hide that ×; the magnifier
+   beside it stays hidden here too), and a pull tab on the pane's left
+   edge brings it back. */
+.pmd-inbox-pane .pmd-recover-preview-nav .pmd-nav-close:not(.pmd-nav-search-btn) {
+  display: inline-flex;
+}
+.pmd-inbox-pane .pmd-recover-preview-wrap {
+  position: relative;
+}
+.pmd-inbox-nav-pull-tab {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 14px;
+  height: 56px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--pmd-c-surface);
+  color: var(--pmd-c-text-muted);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-left: none;
+  border-top-right-radius: 6px;
+  border-bottom-right-radius: 6px;
+  cursor: pointer;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.pmd-inbox-nav-pull-tab[hidden] {
+  display: none;
+}
+.pmd-inbox-nav-pull-tab:hover {
+  background: var(--pmd-c-hover);
+  color: var(--pmd-c-text);
+}
+/* Inbox preview's outline: collapsible, and resizable on this divider. */
+.pmd-inbox-pane .pmd-recover-preview-nav {
+  border-right: none;
+}
+.pmd-inbox-pane .pmd-recover-preview-nav[hidden] {
+  display: none;
+}
+.pmd-inbox-nav-divider {
+  flex: 0 0 7px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 2;
+  cursor: col-resize;
+  background: linear-gradient(to right, transparent 3px, var(--pmd-c-border-soft) 3px, var(--pmd-c-border-soft) 4px, transparent 4px);
+}
+.pmd-inbox-nav-divider[hidden] {
+  display: none;
+}
+.pmd-inbox-nav-divider:hover,
+.pmd-inbox-nav-resizing .pmd-inbox-nav-divider {
+  background: linear-gradient(to right, transparent 2px, var(--pmd-c-accent) 2px, var(--pmd-c-accent) 5px, transparent 5px);
+}
+.pmd-inbox-nav-resizing,
+.pmd-inbox-nav-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+/* Inbox: the message's own toolbar (under the heading, above the message). */
+.pmd-inbox-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-inbox-toolbar[hidden] {
+  display: none;
+}
+.pmd-inbox-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.pmd-inbox-tool:hover {
+  background: var(--pmd-c-hover);
+}
+.pmd-inbox-tool-icon {
+  display: inline-flex;
+}
+.pmd-inbox-tool-icon > .pmd-icon {
+  font-size: 15px;
+}
+.pmd-inbox-tool.pmd-inbox-bulk-delete:hover,
+.pmd-inbox-tool.pmd-inbox-remove:hover {
+  color: var(--pmd-c-danger, #c0392b);
+  border-color: currentColor;
+}
+/* The heading's own bottom line would double up with the toolbar's. */
+.pmd-inbox-detail-head {
+  border-bottom: none;
+  padding-bottom: 0.2rem;
+}
+.pmd-inbox-row > .pmd-dropzone-row-delete {
+  align-self: center;
+}
+
+/* Inbox toolbar: Read mode sits alone on the right and reads as pressed
+   while on; with the bottom bar gone the notes are the window's last row. */
+/* On: filled accent blue, as the ribbon's Read mode button is. */
+.pmd-inbox-tool.pmd-card-preview-readmode[aria-pressed="true"] {
+  background: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
+  border-color: var(--pmd-c-accent);
+  box-shadow: none;
+}
+.pmd-inbox-tool.pmd-card-preview-readmode[aria-pressed="true"]:hover {
+  background: var(--pmd-c-accent-hover);
+}
+.pmd-inbox-tool[hidden] {
+  display: none;
+}
+.pmd-inbox-dialog .pmd-inbox-notes {
+  padding-bottom: 0.75rem;
+}
+
+/* Manage Quick Cards: the notes box under the content. */
+.pmd-qc-manage-field-notes {
+  flex: 0 0 auto;
+}
+.pmd-qc-manage-field-hint {
+  margin-left: 0.5rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-qc-manage-notes {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 3.2rem;
+  max-height: 12rem;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+/* ── Inbox tags ────────────────────────────────────────────────────── */
+.pmd-inbox-detail-head {
+  position: relative; /* anchors the tag pop-up */
+}
+.pmd-inbox-subject-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.pmd-inbox-subject-row .pmd-inbox-subject {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-right: 0;
+}
+.pmd-inbox-tags-btn {
+  flex: 0 0 auto;
+}
+.pmd-inbox-tags-btn[aria-expanded="true"] {
+  background: var(--pmd-c-button-active);
+}
+.pmd-inbox-tag-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+.pmd-inbox-tag-chip {
+  padding: 0 6px;
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 8px;
+  background: var(--pmd-c-surface);
+  color: var(--pmd-c-text-secondary);
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.pmd-inbox-row-tags {
+  margin-top: 1px;
+}
+.pmd-inbox-tag-popup {
+  position: absolute;
+  top: 2.3rem;
+  right: 0.75rem;
+  z-index: 5;
+  width: 16rem;
+  max-width: calc(100% - 1.5rem);
+  padding: 0.4rem;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px var(--pmd-c-shadow);
+}
+.pmd-inbox-tag-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.pmd-inbox-tag-list {
+  margin-top: 0.35rem;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+.pmd-inbox-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.25rem 0.4rem;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+.pmd-inbox-tag-row:hover {
+  background: var(--pmd-c-hover);
+}
+.pmd-inbox-tag-create {
+  color: var(--pmd-c-accent);
+  font-weight: 600;
+}
+.pmd-inbox-tag-empty {
+  padding: 0.35rem 0.4rem;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-muted);
+}
+
+/* ── Inbox search + filter ─────────────────────────────────────────── */
+.pmd-inbox-list-col {
+  position: relative; /* anchors the filter pop-up */
+}
+.pmd-inbox-search-row {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 0.35rem;
+  padding: 0.45rem 0.45rem 0.1rem;
+}
+.pmd-inbox-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+.pmd-inbox-search:focus {
+  outline: none;
+  border-color: var(--pmd-c-accent);
+}
+.pmd-inbox-filter-btn {
+  flex: 0 0 auto;
+}
+.pmd-inbox-filter-btn.pmd-inbox-filter-on {
+  border-color: var(--pmd-c-accent);
+  color: var(--pmd-c-accent);
+  background: color-mix(in srgb, var(--pmd-c-accent) 10%, transparent);
+}
+/* While searching both lists are searched: neither tab is "on". */
+.pmd-inbox-tabs-searching .pmd-inbox-tab {
+  opacity: 0.6;
+}
+/* Search results: a heading over the inbox's matches and another over
+   the Archive's; the Archive's block is set off by a rule and a tint. */
+.pmd-inbox-section {
+  list-style: none;
+  padding: 0.3rem 0.45rem 0.2rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-section-archive {
+  margin-top: 0.5rem;
+  padding-top: 0.55rem;
+  border-top: 2px solid var(--pmd-c-border);
+}
+.pmd-inbox-row.pmd-inbox-row-archived {
+  background: var(--pmd-c-surface);
+  border-left: 3px solid var(--pmd-c-border);
+}
+.pmd-inbox-row.pmd-inbox-row-archived.pmd-inbox-row-selected {
+  border-color: var(--pmd-c-accent);
+  background: color-mix(in srgb, var(--pmd-c-accent) 12%, transparent);
+}
+.pmd-inbox-row-snippet {
+  font-size: 0.72rem;
+  color: var(--pmd-c-text-secondary);
+  overflow-wrap: anywhere;
+}
+.pmd-inbox-filter-popup {
+  position: absolute;
+  top: 2.4rem;
+  right: 0.45rem;
+  left: 0.45rem;
+  z-index: 6;
+  max-height: calc(100% - 3rem);
+  overflow-y: auto;
+  padding: 0.4rem;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px var(--pmd-c-shadow);
+}
+.pmd-inbox-filter-title {
+  margin: 0.35rem 0.4rem 0.1rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-filter-title:first-child {
+  margin-top: 0.1rem;
+}
+.pmd-inbox-filter-clear {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  padding: 0.3rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.pmd-inbox-filter-clear:hover {
+  background: var(--pmd-c-hover);
+}
+
+/* ── Inbox: tick-boxes and the bulk bar ────────────────────────────── */
+.pmd-inbox-row-lead {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.pmd-inbox-row-tick {
+  margin: 0;
+  cursor: pointer;
+}
+/* A generous target around the small box: 13px of padding on every
+   side (about 40px square), pulled back with negative margins so the
+   row's layout does not move. */
+.pmd-inbox-row-tick-hit {
+  display: inline-flex;
+  padding: 13px;
+  margin: -10px -13px -13px;
+  cursor: pointer;
+}
+.pmd-inbox-bulk {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.45rem;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+  background: color-mix(in srgb, var(--pmd-c-accent) 8%, transparent);
+}
+.pmd-inbox-bulk[hidden] {
+  display: none;
+}
+.pmd-inbox-bulk-count {
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-right: 0.15rem;
+}
+.pmd-inbox-bulk-clear {
+  margin-left: auto;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--pmd-c-text-muted);
+  font: inherit;
+  font-size: 0.8rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* Inbox list: a row's Archive and bin, stacked (Archive on top). */
+.pmd-inbox-row-actions {
+  flex: 0 0 auto;
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }

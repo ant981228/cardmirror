@@ -89,6 +89,8 @@ interface PairingInboxItemIpc {
   via?: string;
   subject?: string;
   note?: string;
+  archived?: boolean;
+  tags?: string[];
   receivedAt: number;
   read: boolean;
 }
@@ -747,6 +749,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   pairingInboxMarkAllRead: () => ipcRenderer.invoke('host:pairing-inbox-mark-read'),
   pairingInboxMarkRead: (id: string) => ipcRenderer.invoke('host:pairing-inbox-mark-read-one', id),
   pairingInboxSetNote: (id: string, note: string) => ipcRenderer.invoke('host:pairing-inbox-set-note', id, note),
+  pairingInboxSetTags: (id: string, tags: string[]) => ipcRenderer.invoke('host:pairing-inbox-set-tags', id, tags),
+  pairingInboxSetArchived: (id: string, archived: boolean) =>
+    ipcRenderer.invoke('host:pairing-inbox-set-archived', id, archived),
   pairingInboxSetSubject: (id: string, subject: string) =>
     ipcRenderer.invoke('host:pairing-inbox-set-subject', id, subject),
   collabRelayDefaults: () =>

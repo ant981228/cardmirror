@@ -2617,6 +2617,8 @@ interface QuickCardIpc {
   name: string;
   tags: string[];
   contentJson: unknown;
+  /** The user's own note about the card. Stored as given. */
+  note?: string;
   nameLower: string;
   tagsLower: string[];
   textLower: string;

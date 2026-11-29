@@ -11,8 +11,9 @@
  * driven by the main poller; this is purely display + drag-out.
  */
 
+import { quickCardsManageUI } from '../quick-cards-manage-ui.js';
 import { appendInviteRowContent, appendReceiveRowContent } from './receive-row.js';
-import { openInboxModal } from './inbox-modal.js';
+import { openInboxModal, type InboxView } from './inbox-modal.js';
 import { Slice } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 import { dragController, type DragItem } from '../drag-controller.js';
@@ -325,12 +326,45 @@ export class ReceivePillController {
     }
   }
 
+  /** A row's Archive button: keep the item, but take it out of the
+   *  inbox and this pill (it is then under the Inbox's Archive tab). */
+  private archiveButton(item: InboxItem): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-dropzone-row-delete pmd-receive-row-archive';
+    btn.title = 'Archive: keep it, out of your inbox';
+    btn.setAttribute('aria-label', 'Archive');
+    setIcon(btn, 'archive');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void inboxStore.setArchived(item.id, true);
+    });
+    return btn;
+  }
+
+  /** A row's Delete button (a bin: this one is for good). */
+  private deleteButton(onDelete: () => void): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-dropzone-row-delete pmd-receive-row-trash';
+    btn.title = 'Delete';
+    btn.setAttribute('aria-label', 'Delete');
+    setIcon(btn, 'trash');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onDelete();
+    });
+    return btn;
+  }
+
   /** Open the Inbox window, on `selectId` if given. */
   private openInbox(selectId?: string): void {
     openInboxModal(
       {
         metaFor: (item) => `${resolveSender(item)} · ${relTime(item.receivedAt)}`,
         sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
       },
       selectId,
     );
@@ -358,21 +392,12 @@ export class ReceivePillController {
       }),
     );
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'pmd-dropzone-row-delete';
-    del.title = 'Remove';
-    del.setAttribute('aria-label', 'Remove');
-    setIcon(del, 'close');
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void inboxStore.remove(item.id);
-    });
-    row.appendChild(del);
+    row.appendChild(this.archiveButton(item));
+    row.appendChild(this.deleteButton(() => void inboxStore.remove(item.id)));
 
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if ((e.target as HTMLElement).closest('.pmd-dropzone-row-delete, .pmd-row-preview')) return;
+      if ((e.target as HTMLElement).closest('.pmd-dropzone-row-delete, .pmd-receive-row-archive, .pmd-row-preview')) return;
       this.dragOutSource = {
         startX: e.clientX,
         startY: e.clientY,
@@ -441,20 +466,15 @@ export class ReceivePillController {
       row.appendChild(join);
     }
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'pmd-dropzone-row-delete';
-    del.title = 'Remove';
-    del.setAttribute('aria-label', 'Remove');
-    setIcon(del, 'close');
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void inboxStore.remove(item.id);
-      // Declined invite — drop its prefetched seed too.
-      const roomId = invite.shareCode.split('.')[1];
-      if (roomId) void deletePrefetch(roomId);
-    });
-    row.appendChild(del);
+    row.appendChild(this.archiveButton(item));
+    row.appendChild(
+      this.deleteButton(() => {
+        void inboxStore.remove(item.id);
+        // Declined invite — drop its prefetched seed too.
+        const roomId = invite.shareCode.split('.')[1];
+        if (roomId) void deletePrefetch(roomId);
+      }),
+    );
 
     return row;
   }
@@ -568,6 +588,21 @@ export function relTime(ts: number): string {
   return `${day}d ago`;
 }
 
+/** Open the Inbox window on its Inbox or Archive tab (the Open Inbox and
+ *  Open Archive commands). Works with the home screen up. */
+export function openReceivedInbox(view: InboxView): void {
+  openInboxModal(
+    {
+      metaFor: (it) => `${resolveSender(it)} · ${relTime(it.receivedAt)}`,
+      sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
+    },
+    undefined,
+    view,
+  );
+}
+
 /** Open the Inbox on the most-recently-received item (what a row's
  *  Preview button opens, for the newest row) without inserting anything
  *  — the keyboard twin of Insert Received Card. False when the inbox is
@@ -583,6 +618,8 @@ export function previewMostRecentReceived(): boolean {
     {
       metaFor: (it) => `${resolveSender(it)} · ${relTime(it.receivedAt)}`,
       sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
     },
     item.id,
   );

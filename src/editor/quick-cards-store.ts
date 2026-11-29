@@ -33,6 +33,9 @@ export interface QuickCard {
   tags: string[];
   /** `Slice.toJSON()` of the captured content. */
   contentJson: unknown;
+  /** The user's own note about the card (Manage Quick Cards). Not part
+   *  of what is inserted, and not searched. */
+  note?: string;
   // ── Denormalized search keys (rebuilt whenever name/tags/content
   //    change). Kept on the record so the matcher never has to walk
   //    the slice JSON per keystroke. ──
@@ -45,6 +48,14 @@ export interface QuickCard {
   /** Epoch ms. */
   createdAt: number;
   updatedAt: number;
+}
+
+/** Longest note kept on a quick card. */
+export const QUICK_CARD_NOTE_MAX_LENGTH = 4000;
+/** A note as stored: trailing whitespace dropped, capped (the same rule
+ *  as a note on a received item). */
+export function cleanQuickCardNote(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, QUICK_CARD_NOTE_MAX_LENGTH) : '';
 }
 
 type Listener = (cards: QuickCard[]) => void;
@@ -112,6 +123,8 @@ export function buildQuickCard(input: {
   plainText: string;
   sourceName: string;
   createdAt?: number;
+  /** The user's note; blank means none. */
+  note?: string;
 }): QuickCard {
   const now = Date.now();
   // De-dup tags by normalized form, keeping first display casing.
@@ -125,7 +138,9 @@ export function buildQuickCard(input: {
     }
   }
   const name = input.name.trim();
+  const note = cleanQuickCardNote(input.note);
   return {
+    ...(note ? { note } : {}),
     id: input.id ?? crypto.randomUUID(),
     name,
     tags,

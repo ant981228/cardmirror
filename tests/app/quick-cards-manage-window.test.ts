@@ -35,6 +35,48 @@ afterEach(async () => {
   await quickCardsManageUI.close();
 });
 
+describe('Manage Quick Cards notes', () => {
+  const win = (): HTMLElement => document.querySelector<HTMLElement>('.pmd-qc-manage-inner')!;
+  const notes = (): HTMLTextAreaElement => win().querySelector<HTMLTextAreaElement>('.pmd-qc-manage-notes')!;
+  const wait = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+
+  it('a card has a notes box; Save stores the note with the card and it is there next time', async () => {
+    const c = card('Noted card', 'body');
+    await quickCardsStore.upsert(c);
+    await quickCardsManageUI.open({ selectId: c.id });
+    await wait();
+    expect(notes().value).toBe('');
+    notes().value = 'Use against the econ DA  ';
+    notes().dispatchEvent(new Event('input', { bubbles: true }));
+    [...win().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'Save')!.click();
+    await wait();
+    const saved = quickCardsStore.list().find((x) => x.id === c.id)!;
+    expect(saved.note).toBe('Use against the econ DA');
+    // Unchanged otherwise.
+    expect(saved.name).toBe('Noted card');
+    await quickCardsManageUI.close();
+    await quickCardsManageUI.open({ selectId: c.id });
+    await wait();
+    expect(notes().value).toBe('Use against the econ DA');
+  });
+
+  it('an unsaved note counts as an unsaved change', async () => {
+    const c = card('Another card', 'body');
+    await quickCardsStore.upsert(c);
+    await quickCardsManageUI.open({ selectId: c.id });
+    await wait();
+    notes().value = 'not saved yet';
+    notes().dispatchEvent(new Event('input', { bubbles: true }));
+    void quickCardsManageUI.close();
+    await wait();
+    // The discard prompt is up and the manager is still open.
+    expect(document.body.textContent).toContain('Discard unsaved changes');
+    expect(quickCardsManageUI.isOpen()).toBe(true);
+    [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => /discard|ok/i.test(b.textContent ?? ''))!.click();
+    await wait();
+  });
+});
+
 describe('Manage Quick Cards window', () => {
   it('opens as a window on a backdrop; the backdrop closes it and the window does not', async () => {
     await quickCardsStore.upsert(card('Decline causes war', 'Trade collapses'));
@@ -43,7 +85,7 @@ describe('Manage Quick Cards window', () => {
     const backdrop = document.querySelector<HTMLElement>('.pmd-qc-manage')!;
     const win = backdrop.querySelector<HTMLElement>('.pmd-qc-manage-inner')!;
     expect(win).not.toBeNull();
-    expect(backdrop.querySelectorAll('.pmd-qc-manage-row').length).toBe(2);
+    expect(backdrop.querySelectorAll('.pmd-qc-manage-row').length).toBe(quickCardsStore.list().length);
     // The card's content sits in the Inbox's document pane: document
     // styling, no outline, and it can be edited.
     await new Promise((r) => setTimeout(r, 50));

@@ -30,6 +30,8 @@ import {
   distinctTags,
   findDuplicate,
   normalizeTag,
+  cleanQuickCardNote,
+  QUICK_CARD_NOTE_MAX_LENGTH,
   type QuickCard,
 } from './quick-cards-store.js';
 import { setIcon } from './icons';
@@ -58,6 +60,7 @@ class QuickCardsManageUI {
   private editor: EditorView | null = null;
   private draftName = '';
   private draftTags: string[] = [];
+  private draftNote = '';
   private contentDirty = false;
 
   isOpen(): boolean {
@@ -345,6 +348,7 @@ class QuickCardsManageUI {
 
     this.draftName = card.name;
     this.draftTags = [...card.tags];
+    this.draftNote = card.note ?? '';
     this.contentDirty = false;
 
     // Name
@@ -467,6 +471,26 @@ class QuickCardsManageUI {
     contentField.appendChild(editorPane);
     this.detailEl.appendChild(contentField);
 
+    // Notes — the user's own, about the card (as on a received item in
+    // the Inbox). Part of the card's draft: saved by Save with the rest.
+    const notesField = field('Notes');
+    notesField.classList.add('pmd-qc-manage-field-notes');
+    const notesHint = document.createElement('span');
+    notesHint.className = 'pmd-qc-manage-field-hint';
+    notesHint.textContent = 'Only you see these. Not inserted with the card.';
+    notesField.querySelector('.pmd-qc-manage-field-label')!.appendChild(notesHint);
+    const notesInput = document.createElement('textarea');
+    notesInput.className = 'pmd-qc-manage-input pmd-qc-manage-notes';
+    notesInput.rows = 3;
+    notesInput.maxLength = QUICK_CARD_NOTE_MAX_LENGTH;
+    notesInput.placeholder = 'Write a note about this card…';
+    notesInput.value = this.draftNote;
+    notesInput.addEventListener('input', () => {
+      this.draftNote = notesInput.value;
+    });
+    notesField.appendChild(notesInput);
+    this.detailEl.appendChild(notesField);
+
     const footer = document.createElement('div');
     footer.className = 'pmd-qc-manage-detail-footer';
     footer.append(
@@ -507,6 +531,7 @@ class QuickCardsManageUI {
     if (!card) return false;
     if (this.contentDirty) return true;
     if (this.draftName !== card.name) return true;
+    if (cleanQuickCardNote(this.draftNote) !== (card.note ?? '')) return true;
     return JSON.stringify(this.draftTags) !== JSON.stringify(card.tags);
   }
 
@@ -538,11 +563,13 @@ class QuickCardsManageUI {
       contentJson: json,
       plainText,
       sourceName: card.sourceName,
+      note: this.draftNote,
     });
     await quickCardsStore.upsert(updated);
     this.contentDirty = false;
     this.draftName = updated.name;
     this.draftTags = [...updated.tags];
+    this.draftNote = updated.note ?? '';
   }
 
   private async deleteCard(card: QuickCard): Promise<void> {
@@ -550,6 +577,7 @@ class QuickCardsManageUI {
     this.contentDirty = false; // skip the dirty guard during re-render
     this.draftName = card.name;
     this.draftTags = [...card.tags];
+    this.draftNote = card.note ?? '';
     await quickCardsStore.remove(card.id);
     this.checked.delete(card.id);
   }
@@ -623,6 +651,8 @@ class QuickCardsManageUI {
           contentJson: r.contentJson,
           plainText: typeof r.textLower === 'string' ? r.textLower : '',
           sourceName: typeof r.sourceName === 'string' ? r.sourceName : '',
+          // A card's note travels in an export and comes back on import.
+          note: typeof r.note === 'string' ? r.note : undefined,
         }),
       );
     }

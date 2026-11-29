@@ -1144,7 +1144,10 @@ available from **any window**.
   fills the app: the list on the left, and the selected card's name,
   tags and content on the right. The content is a real, editable page
   with the document's own styling, so a card looks there as it does in
-  a file. Rename, retag, edit, delete, import and export from here.
+  a file. Rename, retag, edit, delete, import and export from here. Each
+  card also has a **Notes** box for your own notes about it; a note is
+  saved with the card by **Save**, travels in an export, and is never
+  inserted with the card.
 
 ---
 
@@ -1807,32 +1810,22 @@ row:
   cards, a hat between hats — at the nearest such slot, or at the first slot
   after the cursor with **Insert at cursor: headings go after the current
   section** on (Settings → Editing). Inserting
-  copies — the card stays in the pill until you ✕ it. A session invite shows
+  copies — the card stays in the pill until you archive or delete it. A session invite shows
   as its own row with a **Join** button, or **Watch** when you were invited
   to spectate. A bundled
   multi-selection send shows a **×N** count and is taken as one piece —
   click, drag, and ✕ all act on the whole bundle.
 - **Preview** opens the **Inbox** on that card (see below), so you can
   see what someone sent before it goes anywhere.
-- **Clear**, at the bottom of the list, removes everything received (a
-  sender can always send again).
+- Each row ends with **Archive** (the lidded box) and **Delete** (the
+  bin). Archive keeps the item but takes it out of the pill and the
+  inbox; Delete removes it for good.
+- **Clear**, at the bottom of the list, empties the inbox (a sender can
+  always send again). Archived items are not touched.
 - **Inbox**, beside it, opens everything you have received in one
-  window that fills the app. The list on the left has every card and
-  session invite, newest first; click through them or use the up and
-  down arrow keys. The right side shows the selected card full-size in
-  a read-only view with its outline, with **Read mode** and **Copy to
-  clipboard** below. A session invite has no preview: it shows what you
-  were invited to and a **Join** (or **Watch**) button. Selecting an
-  item marks it read.
-  - **Name it.** The heading above the preview is the item's subject,
-    and you can edit it: type a name for anything you received. It
-    replaces the sender's subject on your machine only, and shows in
-    bold on the item's row here and in the Receive pill. A long subject
-    wraps rather than being cut off.
-  - **Notes.** The box under the preview keeps a note about the item.
-    Notes are yours alone, stay on this machine, and go when the item
-    is removed. An item with a note shows a small note icon in the list.
-  - **Remove** takes the selected item out of the inbox.
+  window that fills the app (also the **Open Inbox** command; **Open
+  Archive** opens it on the Archive tab). See
+  [The Inbox](#the-inbox) below.
 - Inserted cards fold in the nav pane to your current outline depth
   instead of arriving fully expanded.
 - **Mod-P** inserts the most recently received card at the cursor, and
@@ -1841,9 +1834,62 @@ row:
   the badge and the arrival flash stop counting it; it stays in the list.
 - **Preview Received Card** opens the Inbox on the most recent item
   without inserting it — unbound by default; give it a key under
-  Settings → Keyboard shortcuts. The **Read mode** button shows only
-  the marked text and stays on for later previews until you turn it
-  off.
+  Settings → Keyboard shortcuts.
+
+#### The Inbox
+
+The Inbox is a window over the app with your messages listed on the
+left and the selected one on the right. Close it with the × or Esc.
+
+**The list.** Two tabs: **Inbox** and **Archive**. Every received card
+and session invite is here, newest first; click through them or use the
+up and down arrow keys. Selecting a message marks it read. Each row has
+its own **Archive** and **bin** buttons, and a tick-box under its type
+chip: tick several messages and a bar appears above the list to
+**Archive**, **Move to inbox** or **Delete** them together (Delete asks
+once first).
+
+**The Archive** is for messages you want to keep but not look at. An
+archived message is out of the inbox, the Receive pill and its counts;
+it keeps its name, note and tags, and **Move to inbox** brings it back.
+
+**Search.** The box above the tabs searches the inbox and the Archive
+together. Inbox matches come first, the Archive's below under their own
+heading. Within each, the best match is first: a match in the subject,
+then in the sender's name, then in the content (a heading, then a cite,
+then the body), then in your own tags and note. Matching is as in Find:
+case is ignored, any dash matches a hyphen, `...` matches `…`, and
+straight and curly quotes match. A tab clicked while searching ends the
+search.
+
+**Filter**, beside the search box, narrows the list (and a search) by
+who sent the message, when it arrived (today, the last 7 or 30 days),
+and tag.
+
+**The message.** For a card: a full-size, read-only view. Its outline
+starts hidden; the small tab on the view's left edge opens it and the ×
+on the outline closes it, remembered per message, and you can drag the
+line between the outline and the card to resize it. A session invite
+has no preview: it shows what you were invited to and a **Join** (or
+**Watch**) button. Above the view:
+
+- **The subject**, which you can edit to give any message a name of
+  your own. It replaces the sender's subject on your machine only and
+  shows in bold on the message's row here and in the Receive pill.
+- **Tags**: tick any of your tags in the pop-up, or type to narrow the
+  list or create a new one. Tags are yours alone.
+- **Archive**, **Remove**, **Make quick card**, **Copy to clipboard**,
+  and, at the right, **Read mode** (shows only the marked text; stays on
+  for later messages until you turn it off).
+
+**Make quick card** saves the message to your
+[Quick Cards](#6-quick-cards): its subject becomes the name (or its
+first heading, with no subject), and its tags, note and content come
+along. The Inbox closes and Manage Quick Cards opens on the new card.
+
+**Notes.** The box under the view keeps a note about the message. Notes
+are yours alone, stay on this machine, and go when the message is
+deleted. A message with a note shows a small note icon in the list.
 
 The flash is configurable — **Flash the Receive pill on a new card**: once,
 every 10 seconds until you open the pill, or off.

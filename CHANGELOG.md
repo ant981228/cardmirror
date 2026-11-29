@@ -9,13 +9,23 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
-- **Inbox** *(Receive pill → Inbox)*. Everything you have been sent in
-  one window that fills the app: cards and session invites in a list,
-  the selected card previewed full-size beside it with Read mode and
-  Copy, and Join for invites. You can **name** any item by editing its
-  subject, and keep a private **note** on each. A row's **Preview**
-  button and the Preview Received Card command now open the Inbox on
-  that item.
+- **Inbox** *(Receive pill → Inbox, or the Open Inbox command)*.
+  Everything you have been sent in one window that fills the app: cards
+  and session invites in a list, the selected card previewed full-size
+  beside it, and Join for invites. A row's **Preview** button and the
+  Preview Received Card command now open the Inbox on that item.
+  - **Name** any message by editing its subject, **tag** it, and keep a
+    private **note** on it.
+  - **Archive** messages you want to keep but not see: they leave the
+    inbox and the Receive pill and sit under the Archive tab (also the
+    Open Archive command). Clear now empties the inbox only.
+  - **Search** the inbox and the Archive together, with the same
+    matching as Find, and **filter** by sender, date or tag.
+  - Tick several messages to archive, restore or delete them at once.
+  - **Make quick card** turns a message into a quick card, carrying its
+    name, tags, note and content.
+- **Notes on quick cards.** Each quick card has a Notes box in Manage
+  Quick Cards for your own notes about it.
 - **Subjects on card sends, and a Send Custom dialog.** A send can
   carry a one-line subject, shown in bold at the top of its row in the
   recipient's Receive pill. While dragging a card over the Send pill,
@@ -115,6 +125,8 @@ see `DETAILED_CHANGELOG.md`.
   the card's content is edited on a page with the document's own
   styling, so it looks as it will in a file.
 - **Long subjects wrap** in the Receive pill instead of being cut off.
+- **Receive pill rows end with Archive and a bin** in place of the ×.
+  The bin deletes, as the × did; Archive keeps the item out of sight.
 
 ### Fixed
 

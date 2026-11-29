@@ -119,6 +119,10 @@ export interface PairingInboxItemIpc {
   subject?: string;
   /** The user's private note on this item (Inbox). */
   note?: string;
+  /** Moved to the Archive. */
+  archived?: boolean;
+  /** The user's own tags on this item (Inbox). */
+  tags?: string[];
   receivedAt: number;
   read: boolean;
 }
@@ -398,6 +402,8 @@ interface ElectronAPI {
   /** Mark one inbox card read (absent on preloads older than this). */
   pairingInboxMarkRead?(id: string): Promise<void>;
   pairingInboxSetNote?(id: string, note: string): Promise<void>;
+  pairingInboxSetArchived?(id: string, archived: boolean): Promise<void>;
+  pairingInboxSetTags?(id: string, tags: string[]): Promise<void>;
   pairingInboxSetSubject?(id: string, subject: string): Promise<void>;
   /** Baked relay endpoint from the main process (same base + shared
    *  token card sharing uses) — the renderer-side rooms client falls
@@ -1258,6 +1264,14 @@ export class ElectronHost implements Host {
 
   async pairingInboxSetNote(id: string, note: string): Promise<void> {
     await api().pairingInboxSetNote?.(id, note);
+  }
+
+  async pairingInboxSetTags(id: string, tags: string[]): Promise<void> {
+    await api().pairingInboxSetTags?.(id, tags);
+  }
+
+  async pairingInboxSetArchived(id: string, archived: boolean): Promise<void> {
+    await api().pairingInboxSetArchived?.(id, archived);
   }
 
   async pairingInboxSetSubject(id: string, subject: string): Promise<void> {

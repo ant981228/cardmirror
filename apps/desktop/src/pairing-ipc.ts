@@ -160,6 +160,10 @@ interface InboxItem {
   subject?: string;
   /** The user's private note on this item (the Inbox). Local only. */
   note?: string;
+  /** Moved to the Archive: kept, but out of the inbox and the pill. */
+  archived?: boolean;
+  /** The user's own tags on this item (the Inbox). Local only. */
+  tags?: string[];
   receivedAt: number;
   read: boolean;
 }
@@ -968,10 +972,52 @@ export function registerPairingIpc(): void {
     await persistInbox();
   });
 
+  // Clear empties the INBOX; archived items stay (that is what the
+  // Archive is for).
   ipcMain.handle('host:pairing-inbox-clear', async () => {
     await ensureInboxLoaded();
-    if (inbox.length === 0) return;
-    inbox = [];
+    const kept = inbox.filter((it) => it.archived === true);
+    if (kept.length === inbox.length) return;
+    inbox = kept;
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's tags on one item (the Inbox). The renderer cleans them
+  // (inbox-store.ts `cleanInboxTags`); this keeps only sane strings so a
+  // bad call cannot bloat the file. An empty list removes them.
+  ipcMain.handle('host:pairing-inbox-set-tags', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const tags = Array.isArray(raw)
+      ? raw
+          .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+          .map((t) => t.slice(0, 40))
+          .slice(0, 30)
+      : [];
+    const item = inbox.find((it) => it.id === id);
+    if (!item || JSON.stringify(item.tags ?? []) === JSON.stringify(tags)) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { tags: _old, ...rest } = it;
+      return tags.length > 0 ? { ...rest, tags } : rest;
+    });
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // Move one item to the Archive (also marks it read) or back.
+  ipcMain.handle('host:pairing-inbox-set-archived', async (_event, id: string, archived: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const to = archived === true;
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.archived === true) === to) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { archived: _old, ...rest } = it;
+      return to ? { ...rest, archived: true, read: true } : rest;
+    });
     broadcastInbox();
     await persistInbox();
   });
