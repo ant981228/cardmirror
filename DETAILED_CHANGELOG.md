@@ -12,6 +12,10 @@ Upstream release details are in the sections below under
 
 ## Unreleased
 
+### Stopping Auto-Scroll leaves the clock running
+
+`pauseClockWithAutoScroll` is gone: `toggleAutoScroll`'s `onStop` only refreshes the button. The link keeps two directions (the Auto-Scroll button starts the speech clock; pausing the clock stops Auto-Scroll). The user's original spec was "start and pause together"; after the 1.17.2-bcb.8 fix for manual scrolling they reported that turning Auto-Scroll off with its button stopped the timer, so the clock now leads and is never paused from the scroll side. Rejected: pausing only a clock that Auto-Scroll itself started (the common path is starting both with the Auto-Scroll button, which would still have stopped the timer). `startAutoScroll`'s `onStop(byUser)` argument stays (tested, harmless). Not verified in the real app.
+
 ### Memory and CPU Use (measuring the multi-window cost)
 
 Step 1 of the multi-window efficiency plan: measure before changing anything. The plan's later steps were letting background windows throttle (every window has `backgroundThrottling: false`), not redrawing hidden stacked documents on a settings change, and putting long-hidden stacked documents to sleep (each keeps a live EditorView). Which of them matters depends on numbers we didn't have.

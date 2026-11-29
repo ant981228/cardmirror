@@ -1697,8 +1697,8 @@ starting the clock later does not move a running scroll.
 **(Fork)** **Start and pause together** (Settings → Appearance → Timer display →
 *Start and pause Auto-Scroll with the timer*, off by default). The Auto-Scroll button
 then also starts the speech clock (a speech time must be loaded; a prep clock is never
-touched), stopping Auto-Scroll pauses the clock, and pausing the clock stops
-Auto-Scroll. The timer's own Start button starts only the clock and the blue bar. Escape, Page Up/Down, Home, End and the up/down arrows
+touched), and pausing the clock stops Auto-Scroll. Stopping Auto-Scroll, however you
+stop it, leaves the clock running. The timer's own Start button starts only the clock and the blue bar. Escape, Page Up/Down, Home, End and the up/down arrows
 stop it as well. **(Fork)** While it runs, a small **Auto-Scroll** card shows the pace in
 words per minute with **◀** and **▶** buttons (**Shift**-click for bigger steps) and a
 **Stop** button; drag it by its title to move it. The buttons change the pace for this run

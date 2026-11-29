@@ -3887,7 +3887,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'autoScrollWithTimer',
     label: 'Start and pause Auto-Scroll with the timer',
     description:
-      "Off by default. When on, the Auto-Scroll button also starts the speech clock, and stopping Auto-Scroll (the button, Escape, or scrolling yourself) or pausing the clock pauses the other. The timer's own Start button still starts only the clock and the blue line, never Auto-Scroll. The clock only starts if a speech time is loaded (click a preset first). Whenever the speech clock has started and Show pace guides is on, Auto-Scroll keeps the blue line on the line you are reading and stops when the line reaches the end of the document; otherwise it paces by your reading speed as before.",
+      "Off by default. When on, the Auto-Scroll button also starts the speech clock, and pausing the clock stops Auto-Scroll. Stopping Auto-Scroll (its button, Escape, or scrolling yourself) leaves the clock running. The timer's own Start button still starts only the clock and the blue line, never Auto-Scroll. The clock only starts if a speech time is loaded (click a preset first). Whenever the speech clock has started and Show pace guides is on, Auto-Scroll keeps the blue line on the line you are reading and stops when the line reaches the end of the document; otherwise it paces by your reading speed as before.",
     kind: 'toggle',
     category: 'appearance',
     section: 'Timer display',

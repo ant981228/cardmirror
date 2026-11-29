@@ -2,8 +2,9 @@
 
 /**
  * "Start and pause Auto-Scroll with the timer": the Auto-Scroll button starts
- * the speech clock, the clock's own Start never starts Auto-Scroll, and a stop
- * on either side pauses the other. Off by default.
+ * the speech clock, the clock's own Start never starts Auto-Scroll, pausing the
+ * clock stops Auto-Scroll, and stopping Auto-Scroll leaves the clock running.
+ * Off by default.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EditorView } from 'prosemirror-view';
@@ -24,7 +25,6 @@ import {
 } from '../../src/editor/auto-scroll.js';
 import {
   mountAutoScrollTimerLink,
-  pauseClockWithAutoScroll,
   startClockWithAutoScroll,
 } from '../../src/editor/auto-scroll-timer-link.js';
 
@@ -60,9 +60,6 @@ describe('Auto-Scroll and the timer', () => {
     loadSpeechPreset(8);
     expect(startClockWithAutoScroll()).toBe(false);
     expect(getTimerState().running).toBe(false);
-    startTimer();
-    pauseClockWithAutoScroll();
-    expect(getTimerState().running).toBe(true);
   });
 
   it('starting Auto-Scroll starts a loaded speech clock', () => {
@@ -107,13 +104,14 @@ describe('Auto-Scroll and the timer', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
-  it('stopping Auto-Scroll pauses the clock', () => {
+  it('stopping Auto-Scroll leaves the clock running, even one Auto-Scroll started', () => {
     settings.set('autoScrollWithTimer', true);
     loadSpeechPreset(8);
-    startClockWithAutoScroll();
-    startAutoScroll(scrollableView(), { wpm: 200 }, pauseClockWithAutoScroll);
+    expect(startClockWithAutoScroll()).toBe(true);
+    startAutoScroll(scrollableView(), { wpm: 200 }, vi.fn());
     stopAutoScroll();
-    expect(getTimerState().running).toBe(false);
+    expect(isAutoScrolling()).toBe(false);
+    expect(getTimerState().running).toBe(true);
   });
 
   it('with the setting off, pausing the clock leaves Auto-Scroll running', () => {
@@ -122,13 +120,5 @@ describe('Auto-Scroll and the timer', () => {
     startAutoScroll(scrollableView(), { wpm: 200 }, vi.fn());
     pauseTimer();
     expect(isAutoScrolling()).toBe(true);
-  });
-
-  it('never pauses a prep clock', () => {
-    settings.set('autoScrollWithTimer', true);
-    selectMode('affPrep');
-    startTimer();
-    pauseClockWithAutoScroll();
-    expect(getTimerState().running).toBe(true);
   });
 });

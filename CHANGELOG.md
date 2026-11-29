@@ -14,6 +14,10 @@ below links to `DETAILED_CHANGELOG.md`'s own detailed entry.
 
 - **Memory and CPU Use: see what each window is using.** Run **Memory and CPU Use** from the command palette to get a list of your CardMirror windows with how many documents each holds (stacked ones included), whether it's the window you're in, in front, behind or minimized, and its memory and CPU. The app's other parts (the main process, graphics, file search) are listed below it, with a total. It updates every two seconds, and **Copy** puts the numbers on the clipboard as text so you can paste them into a report. Desktop app only.
 
+### Fixed
+
+- **Turning Auto-Scroll off no longer stops the timer.** With **Start and pause Auto-Scroll with the timer** on, stopping Auto-Scroll with its button, the speed card's **Stop**, **Esc** or by reaching the end of the document also paused the speech clock. Now stopping Auto-Scroll, however you do it, leaves the clock running. The **Auto-Scroll** button still starts the clock, and pausing the clock still stops Auto-Scroll.
+
 ## 1.17.2-bcb.8 — 2026-11-25
 
 ### Added

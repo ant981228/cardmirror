@@ -33,7 +33,6 @@ import { mountPaceMarker, paceBarFor, refreshPaceMarker } from './pace-marker.js
 import { clearAutosavePausedNotice, noteAutosavePausedByLinks } from './autosave-links-notice.js';
 import {
   mountAutoScrollTimerLink,
-  pauseClockWithAutoScroll,
   startClockWithAutoScroll,
 } from './auto-scroll-timer-link.js';
 import { mountAutoScrollSpeedPopup } from './auto-scroll-speed-popup.js';
@@ -2076,13 +2075,8 @@ const ribbonContext: RibbonContext = {
     // starts first, so the run (which looks at the clock on its first frame)
     // follows the blue bar.
     const clockStarted = startClockWithAutoScroll();
-    const started = startAutoScroll(view, reader, (byUser) => {
-      refreshAutoScrollBtn();
-      // Scrolling by hand only takes over the scrolling: the clock keeps
-      // running. The Auto-Scroll button, Escape and the end of the document
-      // still pause it.
-      if (!byUser) pauseClockWithAutoScroll();
-    }, {
+    // Stopping Auto-Scroll never pauses the clock (auto-scroll-timer-link.ts).
+    const started = startAutoScroll(view, reader, () => refreshAutoScrollBtn(), {
       // Follow the blue bar whenever it would show; otherwise pace by wpm.
       bar: paceBarFor,
       followClock: () => settings.get('paceGuides') && speechClockStarted(getTimerStateNow()),
