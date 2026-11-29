@@ -9,6 +9,13 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Export and import contacts** *(Settings → Collaboration →
+  Recipients)*. **Export contacts…** saves your recipients to a file
+  after asking who to include, with everyone selected to start.
+  **Import contacts…** adds the recipients in a contacts file that you
+  don't already have, and leaves the ones you do untouched. Handy for
+  giving a team's contacts to a new member without sharing the rest of
+  your settings.
 - **New Window: a second view of the same document** *(no default
   shortcut).* The **New Window** command opens another view of the
   document you are in, so you can read one part of a file while writing
@@ -81,6 +88,10 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **The outline's search box matches dashes the way Find does.** A
+  hyphen typed in "Search headings" now finds en and em dashes (and the
+  reverse), and `...` finds the ellipsis character, as in the Find bar.
+  Before, only quotes were matched loosely there.
 - **No more false "changed on disk" notice after saving to a synced
   folder.** Sync clients such as Dropbox touch a file's timestamp after
   it is written, and the cloud badge took that for an outside edit. It

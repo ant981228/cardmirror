@@ -1706,6 +1706,12 @@ edition's mobile layout has neither.
    - **Groups** — a named set of recipients; sending to a group sends to
      every member. The **↑ / ↓** arrows reorder recipients and groups, and
      the Send pill lists them in that order.
+   - **Export contacts… / Import contacts…** (under the Recipients list)
+     save some or all of your recipients to a file, and add the
+     recipients in such a file that you don't already have. Export asks
+     who to include, with everyone ticked to start. Import never removes
+     or renames anyone you already have. Groups, stars and "hidden" are
+     not part of the file.
    - **Star** one recipient or group to make it the target of the
      one-keystroke commands mentioned below (starring another moves the
      star).

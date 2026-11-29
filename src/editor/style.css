@@ -16849,3 +16849,60 @@ body.pmd-multi-doc #collab-chip {
   pointer-events: none;
   z-index: 4;
 }
+
+/* Recipients editor: Add / Export / Import in one row. */
+.pmd-pairing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+/* Tick-box list dialog (promptForChecklist). */
+.pmd-checklist-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.35rem;
+  font-size: 0.85rem;
+}
+.pmd-checklist-tool {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--pmd-c-accent, var(--pmd-c-text));
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.pmd-checklist-count {
+  margin-left: auto;
+  color: var(--pmd-c-text-muted, var(--pmd-c-text));
+}
+.pmd-checklist-list {
+  max-height: min(50vh, 22rem);
+  overflow-y: auto;
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 4px;
+  background: var(--pmd-c-surface);
+  padding: 0.25rem 0;
+}
+.pmd-checklist-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.25rem 0.6rem;
+  cursor: pointer;
+}
+.pmd-checklist-row:hover {
+  background: var(--pmd-c-hover, rgba(127, 127, 127, 0.12));
+}
+.pmd-checklist-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pmd-checklist-detail {
+  color: var(--pmd-c-text-muted, var(--pmd-c-text));
+  font-size: 0.8rem;
+  font-family: ui-monospace, monospace;
+}

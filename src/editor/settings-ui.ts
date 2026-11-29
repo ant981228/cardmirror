@@ -55,6 +55,7 @@ import {
 import { CATEGORY_TABS, visibleCategoryTabs, type SettingsTarget } from './settings-categories.js';
 import { compileSettingsQuery } from './settings-search.js';
 import { generateGroupId, normalizePairingCode } from './pairing/pairing-ids.js';
+import { exportContacts, importContacts } from './pairing/contacts-ui.js';
 import { inboxStore, recentSenders } from './pairing/inbox-store.js';
 import { regenerateOwnCode } from './pairing/pairing-wiring.js';
 import { isFontAvailable } from './font-detect.js';
@@ -3218,7 +3219,25 @@ function buildPairingPartnersEditor(): HTMLElement {
   addBtn.type = 'button';
   addBtn.className = 'pmd-readers-add';
   addBtn.textContent = '+ Add recipient';
-  wrap.appendChild(addBtn);
+
+  // Contacts on their own, without the rest of the settings: for handing
+  // your recipients to a teammate or moving them to another machine.
+  const exportBtn = document.createElement('button');
+  exportBtn.type = 'button';
+  exportBtn.className = 'pmd-readers-add';
+  exportBtn.textContent = 'Export contacts…';
+  exportBtn.title = 'Save some or all of your recipients to a file';
+  exportBtn.addEventListener('click', () => void exportContacts());
+  const importBtn = document.createElement('button');
+  importBtn.type = 'button';
+  importBtn.className = 'pmd-readers-add';
+  importBtn.textContent = 'Import contacts…';
+  importBtn.title = 'Add the recipients in a contacts file that you do not already have';
+  importBtn.addEventListener('click', () => void importContacts());
+  const actions = document.createElement('div');
+  actions.className = 'pmd-pairing-actions';
+  actions.append(addBtn, exportBtn, importBtn);
+  wrap.appendChild(actions);
 
   const commit = (partners: PairingPartner[]): void => {
     settings.set('pairingPartners', partners);
