@@ -576,6 +576,7 @@ class Slot {
   /** Title chip expand / restore toggle — fills this pane to the
    *  full editor + nav-rail surface while the others stay loaded
    *  but hidden, and back. */
+  private chipGrabBtn: HTMLButtonElement;
   private chipExpandBtn: HTMLButtonElement;
   /** Chip hide button — hides this slot's pane (the docs stay open).
    *  Only shown when the "Show a Hide button on each slot" setting is on;
@@ -669,6 +670,29 @@ class Slot {
     slotBadge.textContent = id.replace('slot', '');
     slotBadge.title = `Slot ${id.replace('slot', '')}`;
     chip.appendChild(slotBadge);
+    // Grab handle — a 3×3 grid of dots between the slot number and the
+    // expand button: moves this slot's visible document to another
+    // slot. Click opens a small picker of the three slots; dragging
+    // opens the same picker and also lets the document be dropped on
+    // any other pane that is showing (see `beginGrab`).
+    this.chipGrabBtn = document.createElement('button');
+    this.chipGrabBtn.type = 'button';
+    this.chipGrabBtn.className = 'pmd-pane-chip-grab';
+    this.chipGrabBtn.title = 'Move this document to another slot (click, or drag onto a slot)';
+    this.chipGrabBtn.setAttribute('aria-label', 'Move this document to another slot');
+    this.chipGrabBtn.setAttribute('aria-haspopup', 'true');
+    setIcon(this.chipGrabBtn, 'grip');
+    // Like the strip's other buttons: pressing it must not take the
+    // editor's focus or selection.
+    this.chipGrabBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    this.chipGrabBtn.addEventListener('pointerdown', (e) => this.beginGrab(e));
+    // Keyboard activation (Enter / Space) arrives as a click with no
+    // pointer behind it; pointer clicks are handled by `beginGrab`.
+    this.chipGrabBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.detail === 0) this.toggleSlotPicker();
+    });
+    chip.appendChild(this.chipGrabBtn);
     this.chipExpandBtn = document.createElement('button');
     this.chipExpandBtn.type = 'button';
     this.chipExpandBtn.className = 'pmd-pane-chip-expand';
@@ -1344,6 +1368,196 @@ class Slot {
     setTimeout(() => document.addEventListener('pointerdown', onDoc), 0);
   }
 
+  // ── Grab handle: move this slot's visible document ────────────────
+
+  /** Open the slot picker under the handle, or close it if it is this
+   *  slot's picker that is open. */
+  private toggleSlotPicker(): void {
+    if (openSlotPicker?.source === this) closeSlotPicker();
+    else this.openSlotPicker();
+  }
+
+  /** The picker: the three slots side by side. Clicking one moves this
+   *  slot's visible document there. The slot the document is already in
+   *  is shown but is not a destination. */
+  private openSlotPicker(): SlotPicker | null {
+    closeSlotPicker();
+    closeOpenStackDropdown();
+    if (!this.visible) return null;
+    const el = document.createElement('div');
+    el.className = 'pmd-slot-picker';
+    el.setAttribute('role', 'menu');
+    el.setAttribute('aria-label', 'Move this document to a slot');
+    const cells = new Map<SlotId, HTMLButtonElement>();
+    for (const id of SLOT_IDS) {
+      const target = this.shell.slotById(id);
+      const n = id.replace('slot', '');
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'pmd-slot-picker-cell';
+      cell.dataset['slot'] = id;
+      cell.setAttribute('role', 'menuitem');
+      const num = document.createElement('span');
+      num.className = 'pmd-slot-picker-num';
+      num.textContent = n;
+      cell.appendChild(num);
+      const count = target.stack.length;
+      if (target === this) {
+        cell.classList.add('pmd-slot-picker-here');
+        cell.disabled = true;
+        cell.title = `Slot ${n} — this document is here`;
+      } else {
+        if (count === 0) cell.classList.add('pmd-slot-picker-empty');
+        cell.title =
+          count === 0 ? `Move to slot ${n} (empty)` : `Move to slot ${n} (${count} document${count === 1 ? '' : 's'} there)`;
+        cell.addEventListener('mousedown', (e) => e.preventDefault());
+        cell.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeSlotPicker();
+          this.shell.moveVisibleToSlot(this, target);
+        });
+      }
+      cells.set(id, cell);
+      el.appendChild(cell);
+    }
+    // Out of the page's flow BEFORE measuring: as an ordinary block the
+    // picker is as wide as the window, which pushed it to the far left.
+    el.style.position = 'absolute';
+    el.style.top = '0';
+    el.style.left = '0';
+    document.body.appendChild(el);
+    // Right under the handle, centred on it, kept inside the window.
+    const rect = this.chipGrabBtn.getBoundingClientRect();
+    const width = el.getBoundingClientRect().width;
+    const left = Math.max(4, Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - 4));
+    el.style.top = `${rect.bottom + window.scrollY + 2}px`;
+    el.style.left = `${left + window.scrollX}px`;
+    this.chipGrabBtn.setAttribute('aria-expanded', 'true');
+    const onDocDown = (e: PointerEvent): void => {
+      const t = e.target as Node | null;
+      if (t && (el.contains(t) || this.chipGrabBtn.contains(t))) return;
+      closeSlotPicker();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeSlotPicker();
+    };
+    document.addEventListener('pointerdown', onDocDown, true);
+    document.addEventListener('keydown', onKey, true);
+    const picker: SlotPicker = {
+      source: this,
+      el,
+      cells,
+      dispose: () => {
+        document.removeEventListener('pointerdown', onDocDown, true);
+        document.removeEventListener('keydown', onKey, true);
+        this.chipGrabBtn.removeAttribute('aria-expanded');
+        el.remove();
+      },
+    };
+    openSlotPicker = picker;
+    return picker;
+  }
+
+  /** Pointer pressed on the handle. Released without moving: a click,
+   *  which toggles the picker. Moved first: a drag — the picker opens
+   *  and the document can be dropped on one of its cells or on any
+   *  other pane that is showing. Whatever the pointer is over lights
+   *  up, so it is plain where the document will land. */
+  private beginGrab(down: PointerEvent): void {
+    if (down.button !== 0 || !this.visible) return;
+    down.preventDefault();
+    const startX = down.clientX;
+    const startY = down.clientY;
+    const wasOpen = openSlotPicker?.source === this;
+    let dragging = false;
+    let target: Slot | null = null;
+    let ghost: HTMLElement | null = null;
+
+    const setTarget = (next: Slot | null): void => {
+      if (next === target) return;
+      if (target) {
+        target.paneEl.classList.remove('pmd-pane-drop-target');
+        target.navSectionEl.classList.remove('pmd-pane-drop-target');
+        openSlotPicker?.cells.get(target.id)?.classList.remove('pmd-slot-picker-over');
+      }
+      target = next;
+      if (target) {
+        // The slot's pane, its outline section and its picker cell all
+        // light up together, whichever of them the pointer is over.
+        target.paneEl.classList.add('pmd-pane-drop-target');
+        target.navSectionEl.classList.add('pmd-pane-drop-target');
+        openSlotPicker?.cells.get(target.id)?.classList.add('pmd-slot-picker-over');
+      }
+    };
+    /** The slot the pointer is over: a picker cell, a showing pane, or
+     *  a slot's section of the outline. */
+    const slotUnder = (e: PointerEvent): Slot | null => {
+      const at = e.target instanceof Element ? e.target : null;
+      if (!at) return null;
+      const cell = at.closest<HTMLElement>('.pmd-slot-picker-cell');
+      const pane = cell ? null : at.closest<HTMLElement>('.pmd-pane, .pmd-multi-nav-section');
+      const id = (cell?.dataset['slot'] ?? pane?.dataset['slot']) as SlotId | undefined;
+      if (!id) return null;
+      const slot = this.shell.slotById(id);
+      return slot === this ? null : slot;
+    };
+    const end = (): void => {
+      document.removeEventListener('pointermove', onMove, true);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onCancel, true);
+      document.removeEventListener('keydown', onKey, true);
+      setTarget(null);
+      ghost?.remove();
+      document.documentElement.classList.remove('pmd-pane-grabbing');
+    };
+    const onMove = (e: PointerEvent): void => {
+      if (!dragging) {
+        if (Math.hypot(e.clientX - startX, e.clientY - startY) < GRAB_DRAG_THRESHOLD_PX) return;
+        dragging = true;
+        if (!wasOpen) this.openSlotPicker();
+        document.documentElement.classList.add('pmd-pane-grabbing');
+        ghost = document.createElement('div');
+        ghost.className = 'pmd-pane-grab-ghost';
+        ghost.textContent = this.visible ? recordLabel(this.visible) : '';
+        document.body.appendChild(ghost);
+      }
+      if (ghost) {
+        ghost.style.left = `${e.clientX + 12}px`;
+        ghost.style.top = `${e.clientY + 14}px`;
+      }
+      setTarget(slotUnder(e));
+    };
+    const onUp = (e: PointerEvent): void => {
+      const dropOn = dragging ? (slotUnder(e) ?? target) : null;
+      end();
+      if (!dragging) {
+        // A click: toggle the picker.
+        if (wasOpen) closeSlotPicker();
+        else this.openSlotPicker();
+        return;
+      }
+      closeSlotPicker();
+      if (dropOn) this.shell.moveVisibleToSlot(this, dropOn);
+    };
+    const onCancel = (): void => {
+      end();
+      if (dragging) closeSlotPicker();
+    };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !dragging) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    };
+    document.addEventListener('pointermove', onMove, true);
+    document.addEventListener('pointerup', onUp, true);
+    document.addEventListener('pointercancel', onCancel, true);
+    document.addEventListener('keydown', onKey, true);
+  }
+
   /** Close a specific record (not necessarily the visible one).
    *  Prompts if the record has unsaved changes. */
   async closeRecord(rec: DocRecord): Promise<void> {
@@ -1433,6 +1647,25 @@ function flushHeavyUpdateNow(record: DocRecord): void {
     { preserveMultiSelect: true }, // positional resync, not a caret move
   );
   record.owner.refreshWordCount();
+}
+
+/** How far the pointer travels from the grab handle before a press
+ *  becomes a drag (below it, releasing is a click). */
+const GRAB_DRAG_THRESHOLD_PX = 5;
+
+/** The slot picker under a grab handle, when one is open. */
+interface SlotPicker {
+  source: Slot;
+  el: HTMLElement;
+  cells: Map<SlotId, HTMLButtonElement>;
+  dispose(): void;
+}
+let openSlotPicker: SlotPicker | null = null;
+function closeSlotPicker(): void {
+  const picker = openSlotPicker;
+  if (!picker) return;
+  openSlotPicker = null;
+  picker.dispose();
 }
 
 let openStackDropdownEl: HTMLElement | null = null;
@@ -2187,6 +2420,24 @@ class MultiPaneShell {
     if (!record) return;
     targetSlot.push(record);
     targetSlot.visible?.view.focus();
+  }
+
+  slotById(id: SlotId): Slot {
+    return this.slots[id];
+  }
+
+  /** Move `source`'s visible document to `target` (the grab handle).
+   *  The document ends up showing and focused in its new slot: expand
+   *  mode ends first, and a hidden target slot is revealed, so the
+   *  document never moves somewhere out of sight. */
+  moveVisibleToSlot(source: Slot, target: Slot): void {
+    if (source === target || !source.visible) return;
+    if (this.expandedSlot) this.setExpandedSlot(null);
+    const record = source.releaseVisible();
+    if (!record) return;
+    target.push(record);
+    this.focusSlot(target);
+    target.visible?.view.focus();
   }
 
   /** Toggle expand-mode on the focused slot. Used by the

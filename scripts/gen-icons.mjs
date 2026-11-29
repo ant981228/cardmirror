@@ -59,6 +59,8 @@ const MAP = {
   minus: { svg: 'minus', glyph: '−' },
   'read-mode': { svg: 'eye', glyph: '👁' },
   'nav-toggle': { svg: 'menu-02', glyph: '☰' },
+  // The pane strip's grab handle: a 3×3 grid of dots.
+  grip: { svg: 'dots-grid', glyph: '⠿' },
   comments: { svg: 'message-square-01', glyph: '💬' },
   shortcuts: { svg: 'keyboard-01', glyph: '📖' },
   timer: { svg: 'clock-stopwatch', glyph: '⏱' },

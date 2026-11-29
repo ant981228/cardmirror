@@ -9,6 +9,12 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Grab handle on each slot** *(three-pane workspace)*. A grid of
+  nine dots in a slot's title bar, after the slot number, moves that
+  slot's document to another slot. Click it for a small picker of the
+  three slots, or drag it onto the picker, onto any other pane that is
+  showing, or onto another slot's section of the outline; the slot you
+  are over lights up before you let go.
 - **Export and import contacts** *(Settings → Collaboration →
   Recipients)*. **Export contacts…** saves your recipients to a file
   after asking who to include, with everyone selected to start.

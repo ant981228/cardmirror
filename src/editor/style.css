@@ -11971,6 +11971,7 @@ body.pmd-multi-nav-empty.pmd-multi-doc #status-bar {
 .pmd-pane-focused .pmd-pane-chip-stack,
 .pmd-pane-focused .pmd-pane-chip-nav,
 .pmd-pane-focused .pmd-pane-chip-hide,
+.pmd-pane-focused .pmd-pane-chip-grab,
 .pmd-pane-focused .pmd-pane-chip-expand {
   color: var(--pmd-c-text-on-accent);
 }
@@ -11997,6 +11998,7 @@ body.pmd-multi-nav-empty.pmd-multi-doc #status-bar {
  * the light-mode black, pinned via --pmd-c-on-accent-hover. */
 .pmd-pane-focused .pmd-pane-chip-nav:hover,
 .pmd-pane-focused .pmd-pane-chip-hide:hover,
+.pmd-pane-focused .pmd-pane-chip-grab:hover,
 .pmd-pane-focused .pmd-pane-chip-expand:hover {
   color: var(--pmd-c-on-accent-hover);
 }
@@ -12109,6 +12111,21 @@ body.pmd-multi-nav-empty.pmd-multi-doc #status-bar {
   line-height: 1;
 }
 .pmd-pane-chip-expand:hover { color: var(--pmd-c-text-strong); }
+/* Grab handle (3×3 dots), between the slot number and the expand button. */
+.pmd-pane-chip-grab {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: grab;
+  color: var(--pmd-c-text-muted);
+  font-size: 0.9rem;
+  line-height: 1;
+}
+.pmd-pane-chip-grab:hover { color: var(--pmd-c-text-strong); }
+.pmd-pane-chip-grab:active { cursor: grabbing; }
 .pmd-pane-chip-hide {
   flex: 0 0 auto;
   width: 18px;
@@ -16905,4 +16922,92 @@ body.pmd-multi-doc #collab-chip {
   color: var(--pmd-c-text-muted, var(--pmd-c-text));
   font-size: 0.8rem;
   font-family: ui-monospace, monospace;
+}
+
+/* ── Pane grab handle: slot picker + drop targets ──────────────────── */
+/* The picker under the handle: the three slots side by side. */
+.pmd-slot-picker {
+  position: absolute;
+  width: max-content;
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 5px;
+  box-shadow: 0 4px 12px var(--pmd-c-shadow);
+  z-index: 600;
+}
+.pmd-slot-picker-cell {
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--pmd-c-border);
+  border-radius: 3px;
+  background: var(--pmd-c-surface);
+  color: var(--pmd-c-text);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* An empty slot: outlined only. */
+.pmd-slot-picker-empty {
+  border-style: dashed;
+  background: transparent;
+  color: var(--pmd-c-text-muted);
+}
+/* The slot the document is in now: not a destination. */
+.pmd-slot-picker-here {
+  border-color: transparent;
+  background: var(--pmd-c-hover-strong);
+  color: var(--pmd-c-text-muted);
+  cursor: default;
+}
+/* The destination under the pointer (hovering, or dragging over it). */
+.pmd-slot-picker-cell:not(.pmd-slot-picker-here):hover,
+.pmd-slot-picker-cell.pmd-slot-picker-over {
+  border-style: solid;
+  border-color: var(--pmd-c-accent);
+  background: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
+}
+/* A pane (and its outline section) the dragged document would land in. */
+.pmd-multi-nav-section.pmd-pane-drop-target {
+  position: relative;
+}
+.pmd-multi-nav-section.pmd-pane-drop-target::after,
+.pmd-pane.pmd-pane-drop-target::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  border: 3px solid var(--pmd-c-accent);
+  background: color-mix(in srgb, var(--pmd-c-accent) 14%, transparent);
+}
+/* While a document is being dragged by its handle. */
+.pmd-pane-grabbing,
+.pmd-pane-grabbing * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+/* The dragged document's name, following the pointer. */
+.pmd-pane-grab-ghost {
+  position: fixed;
+  z-index: 700;
+  pointer-events: none;
+  max-width: 16rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 3px;
+  background: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 2px 8px var(--pmd-c-shadow);
 }

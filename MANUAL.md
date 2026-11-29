@@ -1165,6 +1165,15 @@ as you open more.
   document history. Think of each slot as its own "document pile." 
 - **Mod-1 / Mod-2 / Mod-3** focus a slot; **Mod-Shift-1/2/3** move the
   active document into a slot.
+- **The grab handle** (the grid of nine dots in a slot's title bar,
+  after the slot number) also moves that slot's document. Click it for
+  a small picker of the three slots and click the one you want. Or
+  drag from it: the picker opens, and you can drop on one of its slots,
+  straight onto any other pane that is showing, or onto another slot's
+  section of the outline. Whatever you are over lights up, so you can
+  see where the document will land. Esc
+  cancels. A document dropped on a slot that already has one goes on
+  top of that slot's pile.
 - **Expand** a slot to full width with **Mod-Shift-F**, and restore it
   the same way.
 - **Hide Slot** (a command, unbound by default) takes the focused slot out
