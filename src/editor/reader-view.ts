@@ -502,7 +502,13 @@ export class ReaderController {
     const ox = this.host.offsetLeft;
     const oy = this.host.offsetTop;
     const vz = (px: number): number => Math.round(px * zoom);
-    const bandH = vz(viewH + 14 + 18);
+    // Exactly the strip's height. The strip is `box-sizing: border-box`
+    // with `height: viewH`, so its 14px + 18px block padding is INSIDE
+    // viewH — adding it again made these overlays 32px taller than the
+    // strip and 24px taller than the scroller they sit in, which gave
+    // the pane a vertical scrollbar in three-pane (the pane body is the
+    // scroll container there; field report 2026-11-28).
+    const bandH = vz(viewH);
     for (const el of [this.leftGutter, this.rightGutter, this.leftBtn, this.rightBtn]) {
       el.style.top = `${oy}px`;
       el.style.bottom = 'auto';
