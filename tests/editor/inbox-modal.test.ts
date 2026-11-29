@@ -424,18 +424,25 @@ describe('Inbox window', () => {
       ]);
       const tools = [...toolbar.querySelectorAll<HTMLButtonElement>('.pmd-inbox-tool')];
       // Archive, Remove and Copy on the left; Read mode alone on the right.
-      expect(tools.map((t) => t.textContent)).toEqual(['Archive', 'Remove', 'Make quick card', 'Copy to clipboard', 'Read mode']);
+      expect(tools.map((t) => t.textContent)).toEqual(['Archive', 'Delete', 'Make quick card', 'Copy to clipboard', 'Send to speech', 'Send to dropzone', '']);
       expect(tools.every((t) => t.querySelector('.pmd-icon') !== null)).toBe(true);
       expect([...toolbar.children].map((c) => c.className.split(' ').pop())).toEqual([
         'pmd-inbox-archive',
         'pmd-inbox-remove',
         'pmd-inbox-make-quick-card',
         'pmd-card-preview-copy',
-        'pmd-inbox-actions-spacer',
-        'pmd-card-preview-readmode',
+        'pmd-card-send-speech',
+        'pmd-card-send-dropzone',
+        'pmd-inbox-tool-icon-only',
       ]);
-      // Read mode wears the ribbon's eye.
-      expect(tools[4]!.querySelector('.pmd-icon-read-mode')).not.toBeNull();
+      // Read mode is the ribbon's eye alone — no word — last in the row,
+      // right after the other buttons (nothing pushes it to the far side).
+      const read = tools[6]!;
+      expect(read.classList.contains('pmd-card-preview-readmode')).toBe(true);
+      expect(read.querySelector('.pmd-icon-read-mode')).not.toBeNull();
+      expect(read.textContent).toBe('');
+      expect(read.getAttribute('aria-label')).toBe('Read mode');
+      expect(toolbar.querySelector('.pmd-inbox-actions-spacer')).toBeNull();
       // No bottom bar and no Close button: the × and Esc close.
       expect(dialog().querySelector('.pmd-bulk-actions')).toBeNull();
       expect(dialog().querySelector('.pmd-card-preview-close')).toBeNull();
@@ -720,12 +727,11 @@ describe('Inbox window', () => {
       open();
       rows()[1]!.click(); // rx-2: subject "Read before round 3", card "Decline causes war"
       const toolbar = dialog().querySelector('.pmd-inbox-toolbar')!;
-      expect([...toolbar.querySelectorAll('.pmd-inbox-tool')].map((t) => t.textContent)).toEqual([
+      expect([...toolbar.querySelectorAll('.pmd-inbox-tool')].map((t) => t.textContent).slice(0, 4)).toEqual([
         'Archive',
-        'Remove',
+        'Delete',
         'Make quick card',
         'Copy to clipboard',
-        'Read mode',
       ]);
       make().click();
       await settle();
@@ -736,7 +742,8 @@ describe('Inbox window', () => {
       expect(card.note).toBe('Use in the 1AR');
       expect(JSON.stringify(card.contentJson)).toBe(JSON.stringify(CARD2.sliceJson));
       expect(card.textLower).toContain('second body');
-      expect(card.sourceName).toBe('Received from Alex');
+      // No "Received from …" source line: a source is a file, and this has none.
+      expect(card.sourceName).toBe('');
       // The Inbox closed and Manage Quick Cards was asked to show the card.
       expect(document.querySelector('.pmd-inbox-dialog')).toBeNull();
       expect(openedQuickCards).toEqual([card.id]);
@@ -898,6 +905,51 @@ describe('Inbox window', () => {
       bulk().querySelector<HTMLButtonElement>('.pmd-inbox-bulk-clear')!.click();
       expect(bulk().hidden).toBe(true);
       expect(rows().some((r) => r.querySelector<HTMLInputElement>('.pmd-inbox-row-tick')!.checked)).toBe(false);
+    });
+  });
+
+  describe('Send to speech and Send to dropzone', () => {
+    const speech = (): HTMLButtonElement => button('.pmd-card-send-speech');
+    const shelf = (): HTMLButtonElement => button('.pmd-card-send-dropzone');
+
+    it('Send to dropzone is live only while the shelf is on, and puts the card on it', async () => {
+      const { settings } = await import('../../src/editor/settings.js');
+      const { dropzoneStore } = await import('../../src/editor/dropzone-store.js');
+      settings.set('showDropzonePill', false);
+      open();
+      rows()[1]!.click();
+      expect(shelf().disabled).toBe(true);
+      expect(shelf().title).toContain('turn it on in Settings');
+      // Turned on while the Inbox is open: the button follows.
+      settings.set('showDropzonePill', true);
+      expect(shelf().disabled).toBe(false);
+      const before = dropzoneStore.list().length;
+      shelf().click();
+      await settle();
+      const added = dropzoneStore.list().slice(before);
+      expect(added.length).toBe(1);
+      expect(JSON.stringify(added[0]!.sliceJson)).toContain('second body');
+      settings.set('showDropzonePill', false);
+    });
+
+    it('Send to speech is live only while there is a speech document', async () => {
+      const { getSpeechDocResolver } = await import('../../src/editor/speech-doc-registry.js');
+      const resolver = getSpeechDocResolver();
+      resolver.setSpeechByUid(null);
+      open();
+      rows()[1]!.click();
+      expect(speech().disabled).toBe(true);
+      expect(speech().title).toContain('No speech document');
+      resolver.setSpeechByUid('some-doc');
+      expect(speech().disabled).toBe(false);
+      resolver.setSpeechByUid(null);
+      expect(speech().disabled).toBe(true);
+    });
+
+    it('neither is offered for a session invite', () => {
+      open();
+      expect(speech().hidden).toBe(true);
+      expect(shelf().hidden).toBe(true);
     });
   });
 

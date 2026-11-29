@@ -1140,14 +1140,46 @@ available from **any window**.
 - **Search and insert** — open the palette with **Mod-Shift-Space** and
   the **`q`** prefix (or the **Search** ribbon button), filter by tag, and
   insert the match at your cursor.
-- **Manage** — the Manage button opens the library in a window that
-  fills the app: the list on the left, and the selected card's name,
-  tags and content on the right. The content is a real, editable page
-  with the document's own styling, so a card looks there as it does in
-  a file. Rename, retag, edit, delete, import and export from here. Each
-  card also has a **Notes** box for your own notes about it; a note is
-  saved with the card by **Save**, travels in an export, and is never
-  inserted with the card.
+- **Add from a file** — *Add Quick Card from File* (also **Add from
+  file…** in Manage Quick Cards) makes a quick card that POINTS at a
+  header in a file instead of holding its own copy. Pick the file in
+  the palette, then the header, then name and tag it. Using the card
+  inserts that header with whatever is under it in the file at that
+  moment — so you keep and edit the block in an ordinary document and
+  the card never needs updating. Desktop only.
+  - It is never out of date. Each time you use it, CardMirror checks
+    the file's last-edited time and size; if the file hasn't changed it
+    uses the copy it already has, and if it has, it reads the file
+    first. It reads the SAVED file, so save the document to pick up
+    edits you've just made.
+  - A header in a `.cmir` file is followed by its permanent id, so
+    renaming it doesn't break the card. A Word file has no permanent
+    ids, so CardMirror offers to add a small bookmark at the header (as
+    it does for a linked copy from a Word file); if you decline, the
+    card finds the header by its text.
+  - If the file or the header can't be found, the last copy is inserted
+    and a message says it may be out of date.
+- **Manage** — the Manage button opens the library in a window laid out
+  like the [Inbox](#the-inbox).
+  - **Left:** a search box (matching as in Find; it looks in names,
+    tags, content and notes, best match first) with a **Filter** by tag
+    beside it, a sort menu, and the list. Tick several cards for a bar
+    to **Export** or **Delete** them together; each row also has its
+    own bin.
+  - **Right:** the card's name as a heading you can edit, with **Tags**
+    at its right (tick existing tags, or type to narrow the list or
+    create one); then one row of buttons: **Save**, **Delete**, **Copy
+    to clipboard**, **Export**, **Send to speech**, **Send to dropzone**
+    and the **Read mode** eye; then the content on a real, editable
+    page with the document's own styling; then a **Notes** box for your
+    own notes (never inserted with the card).
+  - Name, tags, content and notes are a draft until **Save**, which
+    fills in when there is something to save. Leaving with unsaved
+    changes asks first.
+  - A card from a file shows a link mark, says which header and file it
+    comes from, shows the file's current content read-only, and has an
+    **Open file** button. Edit its content in the file.
+  - **Import…** and **Export all** are at the top.
 
 ---
 
@@ -1878,9 +1910,11 @@ has no preview: it shows what you were invited to and a **Join** (or
   shows in bold on the message's row here and in the Receive pill.
 - **Tags**: tick any of your tags in the pop-up, or type to narrow the
   list or create a new one. Tags are yours alone.
-- **Archive**, **Remove**, **Make quick card**, **Copy to clipboard**,
-  and, at the right, **Read mode** (shows only the marked text; stays on
-  for later messages until you turn it off).
+- **Archive**, **Delete**, **Make quick card**, **Copy to clipboard**,
+  **Send to speech** (live while there is a speech document), **Send to
+  dropzone** (live while the shelf is on in Settings), and the **Read
+  mode** eye (shows only the marked text; stays on for later messages
+  until you turn it off).
 
 **Make quick card** saves the message to your
 [Quick Cards](#6-quick-cards): its subject becomes the name (or its

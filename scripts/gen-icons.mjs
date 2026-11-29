@@ -59,6 +59,9 @@ const MAP = {
   minus: { svg: 'minus', glyph: '−' },
   'read-mode': { svg: 'eye', glyph: '👁' },
   'nav-toggle': { svg: 'menu-02', glyph: '☰' },
+  // "Send to dropzone" in the Inbox / Manage Quick Cards toolbars: a
+  // stack (the shelf pill's lidded box is the Inbox's Archive there).
+  shelf: { svg: 'layers-three-01', glyph: '☰' },
   // The pane strip's grab handle: a 3×3 grid of dots.
   grip: { svg: 'dots-grid', glyph: '⠿' },
   comments: { svg: 'message-square-01', glyph: '💬' },

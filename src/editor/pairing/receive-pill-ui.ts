@@ -11,6 +11,7 @@
  * driven by the main poller; this is purely display + drag-out.
  */
 
+import { relTime } from '../relative-time.js';
 import { quickCardsManageUI } from '../quick-cards-manage-ui.js';
 import { appendInviteRowContent, appendReceiveRowContent } from './receive-row.js';
 import { openInboxModal, type InboxView } from './inbox-modal.js';
@@ -577,16 +578,7 @@ export function resolveSender(item: InboxItem): string {
   return 'Unknown sender';
 }
 
-export function relTime(ts: number): string {
-  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (sec < 45) return 'just now';
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.round(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.round(hr / 24);
-  return `${day}d ago`;
-}
+export { relTime };
 
 /** Open the Inbox window on its Inbox or Archive tab (the Open Inbox and
  *  Open Archive commands). Works with the home screen up. */

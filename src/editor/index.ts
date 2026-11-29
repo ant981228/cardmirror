@@ -7,6 +7,9 @@
  * multi-pane / mobile shells install to take over per-pane state.
  */
 
+import { ensureDocxHeaderBookmark } from './quick-card-link-io.js';
+import { linkToHeadingAt, sliceOfHeading } from './quick-card-link.js';
+import { addPiecesToDropzone } from './dropzone-send.js';
 import { EditorState, Plugin, Selection, TextSelection, type Command } from 'prosemirror-state';
 import { serializeRangesForClipboard, serializeNodesForClipboard } from './clipboard-slice.js';
 import { EditorView } from 'prosemirror-view';
@@ -666,17 +669,97 @@ export async function sendViewToDropzone(sourceView: EditorView): Promise<void> 
   // card), matching what dragging the same headings onto the shelf does.
   const pieces = takeSendPieces(sourceView);
   if (!pieces) return;
-  for (const slice of pieces) {
-    const first = slice.content.firstChild;
-    const type = first ? first.type.name : 'text';
-    await dropzoneStore.add({
-      id: `dz-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-      label: deriveDropzoneLabel(slice, type),
-      type,
-      sliceJson: slice.toJSON(),
-      createdAt: Date.now(),
-    });
+  await addPiecesToDropzone(pieces);
+}
+
+/** Add Quick Card from File: pick a header in a file (the search
+ *  palette, in pick mode), name and tag it, and save a quick card that
+ *  POINTS at that header. Using the card inserts whatever is under the
+ *  header at that moment (quick-card-link.ts), so the block is kept and
+ *  edited in its file and the card never needs updating. */
+export function runAddQuickCardFromFile(): void {
+  if (!getElectronHost()) {
+    showToast('Adding a quick card from a file needs the desktop app.');
+    return;
   }
+  const paneEl = (view?.dom.closest('.pmd-pane') as HTMLElement | null) ?? editorEl ?? null;
+  quickCardSearchUI.open({
+    view,
+    paneEl,
+    runCommand: runRibbonCommandById,
+    openFilePath: openFileByPath,
+    docPath: view ? getViewDocPath(view) : null,
+    // Start in file search: the first thing to pick is the file.
+    initialQuery: 'f ',
+    pickHeader: (pick) => void finishAddQuickCardFromFile(pick),
+  });
+  showToast('Pick a file (Tab or Enter opens it), then the header to make a quick card from.');
+}
+
+async function finishAddQuickCardFromFile(pick: {
+  path: string;
+  fileName: string;
+  doc: PMNode;
+  from: number;
+}): Promise<void> {
+  const made = linkToHeadingAt(pick.doc, pick.from, pick.path, pick.fileName);
+  if (!made) {
+    showToast('Pick a header. A quick card from a file points at a header and what is under it.');
+    return;
+  }
+  const result = await openQuickCardAdd({
+    initialName: made.found.text,
+    existingTags: distinctTags(quickCardsStore.list()),
+    findConflict: (name, tags) => findDuplicate(quickCardsStore.list(), name, tags) ?? null,
+    onOpenConflict: (card) => {
+      void quickCardsManageUI.open({ selectId: card.id });
+    },
+  });
+  if (!result) return;
+  // A Word file has no permanent header ids: give this header one (a
+  // bookmark in the file, as a linked copy from a Word file gets), so the
+  // card follows the header itself instead of matching its text.
+  let link = made.link;
+  let bookmarkNote = '';
+  if (pick.path.toLowerCase().endsWith('.docx')) {
+    const anchor = await ensureDocxHeaderBookmark({
+      path: pick.path,
+      fileName: pick.fileName,
+      from: pick.from,
+      headingId: made.found.id,
+      headingText: made.found.text,
+    });
+    if (anchor.anchored) link = { ...link, headingId: anchor.headingId };
+    else {
+      // No permanent id: an id from this one read would never match again.
+      link = { ...link, headingId: '' };
+      bookmarkNote =
+        anchor.reason === 'declined'
+          ? ' It will find the header by its text.'
+          : ' The Word file could not be bookmarked, so it will find the header by its text.';
+    }
+  }
+  const slice = sliceOfHeading(pick.doc, made.found);
+  // The copy stored now is NOT stamped with the file's time: the palette
+  // may have parsed the file a while ago, so the first use reads the
+  // file itself and stamps what it finds.
+  const card = buildQuickCard({
+    name: result.name,
+    tags: result.tags,
+    contentJson: slice.toJSON(),
+    plainText: slice.content.textBetween(0, slice.content.size, '\n', '\n'),
+    sourceName: '',
+    link,
+  });
+  await quickCardsStore.upsert(card);
+  showToast(`Saved quick card “${card.name}”, linked to “${made.found.text}” in ${pick.fileName}.${bookmarkNote}`);
+  // Made from the manager: show it there.
+  if (quickCardsManageUI.isOpen()) void quickCardsManageUI.open({ selectId: card.id });
+}
+
+/** Open a document by path (for callers outside this module). */
+export function openDocumentAtPath(path: string, name: string): void {
+  void openFileByPath(path, name);
 }
 
 /** Text of the smallest heading enclosing the selection — the nearest
@@ -2312,6 +2395,7 @@ const ribbonContext: RibbonContext = {
   addQuickCard: () => {
     if (view) void runAddQuickCard(view);
   },
+  addQuickCardFromFile: () => runAddQuickCardFromFile(),
   manageQuickCards: () => {
     void quickCardsManageUI.open();
   },

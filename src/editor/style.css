@@ -17813,3 +17813,179 @@ body.pmd-multi-doc #collab-chip {
   align-items: center;
   gap: 2px;
 }
+
+/* ── Manage Quick Cards in the Inbox's layout ──────────────────────────
+   The window's parts wear the Inbox's classes (`.pmd-inbox-*`) for their
+   look; these rules fit that look to this window's own frame and
+   override the manager's earlier layout. */
+.pmd-qc-manage-inner {
+  padding: 0;
+  overflow: hidden;
+}
+.pmd-qc-manage-header {
+  padding: 0.9rem 1.25rem 0.7rem;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-qc-manage-cols {
+  gap: 0;
+  padding-top: 0;
+}
+.pmd-qc-manage-list-pane.pmd-inbox-list-col {
+  flex: 0 0 min(20rem, 34%);
+  padding-right: 0;
+  border-right: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-qc-manage-listbar {
+  display: block;
+  padding-bottom: 0;
+}
+.pmd-qc-manage-filter.pmd-inbox-search {
+  flex: 1 1 auto;
+}
+/* Where the Inbox has its tabs: the sort menu and the count. */
+.pmd-qc-manage-sortbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem 0.4rem;
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+.pmd-qc-manage-sortbar .pmd-qc-manage-sort {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.pmd-qc-manage-count {
+  margin-left: auto;
+  font-size: 0.78rem;
+  color: var(--pmd-c-text-muted);
+  white-space: nowrap;
+}
+.pmd-qc-manage-bulk.pmd-inbox-bulk {
+  flex: 0 0 auto;
+}
+.pmd-qc-manage-bulk-count.pmd-inbox-bulk-count {
+  color: var(--pmd-c-text);
+  margin-right: 0.15rem;
+}
+.pmd-qc-manage-list {
+  padding: 0.35rem;
+  gap: 0;
+}
+.pmd-qc-manage-list:focus {
+  outline: none;
+}
+.pmd-qc-manage-row.pmd-inbox-row {
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.4rem 0.45rem;
+  border-radius: 6px;
+}
+.pmd-qc-manage-row.pmd-inbox-row.pmd-inbox-row-selected,
+.pmd-qc-manage-row.pmd-inbox-row.pmd-inbox-row-selected:hover {
+  background: color-mix(in srgb, var(--pmd-c-accent) 12%, transparent);
+}
+.pmd-qc-manage-row-lead {
+  align-self: center;
+}
+.pmd-qc-manage-row-lead .pmd-inbox-row-tick-hit {
+  margin: -13px;
+}
+.pmd-qc-manage-row-check {
+  margin-top: 0;
+}
+.pmd-qc-manage-row-name.pmd-receive-row-subject {
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: normal;
+  overflow: visible;
+}
+.pmd-qc-manage-row-meta.pmd-receive-row-meta {
+  display: block;
+  font-size: 0.7rem;
+}
+.pmd-qc-manage-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+}
+.pmd-qc-manage-name.pmd-inbox-subject {
+  font-size: 1rem;
+}
+.pmd-qc-manage-editor.pmd-inbox-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+/* Save: quiet when there is nothing to save, filled when there is. */
+.pmd-inbox-tool.pmd-qc-manage-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.pmd-inbox-tool.pmd-qc-manage-save.pmd-qc-manage-save-dirty {
+  background: var(--pmd-c-accent);
+  border-color: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
+}
+.pmd-inbox-tool.pmd-qc-manage-save.pmd-qc-manage-save-dirty:hover {
+  background: var(--pmd-c-accent-hover);
+}
+.pmd-qc-manage-status {
+  align-self: center;
+  font-size: 0.78rem;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-qc-manage-detail > .pmd-qc-manage-empty {
+  padding: 1.5rem;
+}
+
+/* Toolbar buttons that are an icon alone (Read mode's eye). */
+.pmd-inbox-tool.pmd-inbox-tool-icon-only {
+  padding: 0.25rem 0.45rem;
+}
+.pmd-inbox-tool:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pmd-inbox-tool:disabled:hover {
+  background: var(--pmd-c-bg);
+}
+/* Read mode, on: filled accent blue wherever the eye is (Inbox, Manage
+   Quick Cards). */
+.pmd-inbox-tool.pmd-card-preview-readmode[aria-pressed="true"] {
+  background: var(--pmd-c-accent);
+  color: var(--pmd-c-text-on-accent);
+  border-color: var(--pmd-c-accent);
+  box-shadow: none;
+}
+/* The manager's "Unsaved changes" sits at the far right of its toolbar. */
+.pmd-qc-manage-toolbar .pmd-qc-manage-status {
+  margin-left: auto;
+}
+
+/* Manage Quick Cards' close ×: the Inbox's, same glyph and size (it was
+   an icon at 1.7rem, which drew far larger than the Inbox's ×). */
+.pmd-bulk-close.pmd-qc-manage-close {
+  font-size: 1.6rem;
+  padding: 0 0.25rem;
+}
+
+/* Manage Quick Cards: a card from a file. */
+.pmd-qc-manage-link-notice {
+  flex: 0 0 auto;
+  margin: 6px 6px 0;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 6px;
+  background: var(--pmd-c-surface);
+  color: var(--pmd-c-text-secondary);
+  font-size: 0.8rem;
+}
+.pmd-qc-manage-link-notice-problem {
+  border-color: var(--pmd-c-danger, #c0392b);
+  color: var(--pmd-c-danger, #c0392b);
+}
+.pmd-qc-manage-row-linked {
+  color: var(--pmd-c-accent);
+}

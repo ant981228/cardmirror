@@ -8,6 +8,9 @@
  *   note     the message's note;
  *   content  the message's content, as it was sent.
  *
+ * The card has no source line (that is for the file a card was captured
+ * from); who sent the message is not recorded on it.
+ *
  * A quick card's name-plus-tags must be unique in the library. Making a
  * quick card from the same message twice does not make a second copy:
  * the first one is returned. A DIFFERENT card that happens to share the
@@ -40,12 +43,7 @@ function firstHeading(doc: PMNode): string {
   return found;
 }
 
-export function quickCardFromInboxItem(
-  item: InboxItem,
-  /** Who sent it, for the card's "source" line. */
-  sender: string,
-  library: QuickCard[],
-): QuickCardFromInbox {
+export function quickCardFromInboxItem(item: InboxItem, library: QuickCard[]): QuickCardFromInbox {
   let doc: PMNode;
   try {
     doc = docFromSliceJson(item.sliceJson);
@@ -70,7 +68,9 @@ export function quickCardFromInboxItem(
       tags,
       contentJson: item.sliceJson,
       plainText: doc.textBetween(0, doc.content.size, '\n', '\n'),
-      sourceName: sender ? `Received from ${sender}` : 'Received',
+      // No source line: a quick card's source is the FILE it was taken
+      // from, and a received card has none.
+      sourceName: '',
       note: item.note,
     }),
   };

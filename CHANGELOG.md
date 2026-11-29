@@ -9,6 +9,17 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Quick cards from a file** *(Add Quick Card from File; desktop)*. A
+  quick card can now point at a header in a file instead of holding its
+  own copy. Using it inserts whatever is under that header at that
+  moment, so a block can be kept and edited in an ordinary document and
+  found by its quick-card name and tags. It is never out of date: the
+  file's last-edited time is checked on every use, and the file is read
+  again whenever it has changed. Word files get a small bookmark at the
+  header (with your OK) so the card follows the header even if it is
+  renamed.
+- **Send to speech and Send to dropzone** buttons in the Inbox and in
+  Manage Quick Cards, each live only while its destination exists.
 - **Inbox** *(Receive pill → Inbox, or the Open Inbox command)*.
   Everything you have been sent in one window that fills the app: cards
   and session invites in a list, the selected card previewed full-size
@@ -120,6 +131,14 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
+- **Manage Quick Cards is laid out like the Inbox.** Search (now
+  through names, tags, content and notes, with Find's matching) and a
+  tag Filter above the list; the card's name as an editable heading
+  with a Tags pop-up; one row of buttons (Save, Delete, Copy, Export,
+  the two sends, Read mode); tick-boxes with a bulk bar. Save shows
+  whether there is anything to save, and deleting asks first.
+- **Read mode in the Inbox is an eye button**, at the end of its row,
+  and Manage Quick Cards has one too.
 - **Manage Quick Cards is a window, with a document-styled editor.** It
   opens over the app like the Inbox instead of replacing the screen, and
   the card's content is edited on a page with the document's own
@@ -130,6 +149,9 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **The search palette over the Inbox or Manage Quick Cards.** Typing
+  now goes to the palette and Esc closes the palette, not the window
+  under it.
 - **Receive and recent-senders pop-ups in a narrow window.** On the
   home page the Receive pop-up now follows the window's width instead
   of hanging off its right edge, and the Send pill's recent senders

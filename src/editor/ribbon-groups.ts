@@ -57,7 +57,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
   },
   {
     title: 'Quick Cards',
-    commands: ['addQuickCard', 'manageQuickCards'],
+    commands: ['addQuickCard', 'addQuickCardFromFile', 'manageQuickCards'],
   },
   {
     title: 'Structural styles',

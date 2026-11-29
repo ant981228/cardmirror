@@ -27,6 +27,8 @@ import { readModePlugin, PMD_READ_MODE_TOGGLE } from '../read-mode-plugin.js';
 import { serializeRangesForClipboard } from '../clipboard-slice.js';
 import { writeClipboardHtml, CLIPBOARD_BUSY_MESSAGE } from '../clipboard-write.js';
 import { showToast } from '../toast.js';
+import { checkedSliceFromJSON } from '../../schema/slice-check.js';
+import { buildCardSendButtons } from '../card-send-buttons.js';
 import { settings } from '../settings.js';
 import { setIcon } from '../icons';
 import {
@@ -337,10 +339,10 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
 
   // ── The message's toolbar ─────────────────────────────────────────
   // Everything you can do to the open message is here, under its
-  // heading: Archive, Remove and Copy on the left, Read mode on the
+  // heading: Archive, Delete and Copy on the left, Read mode on the
   // right. (There is no bottom bar and no Close button: the × in the
   // corner and Esc close the Inbox.)
-  // Archive and Remove live in two places, both on the message:
+  // Archive and Delete live in two places, both on the message:
   // as icon buttons on each row of the list (as in the Receive pill),
   // and — icon plus word — in the toolbar under the heading.
   /** An icon + label toolbar button. */
@@ -358,7 +360,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
   const archiveTool = toolButton('pmd-inbox-archive', 'archive');
   const archiveBtn = archiveTool.el;
   const removeTool = toolButton('pmd-inbox-remove', 'trash');
-  removeTool.label.textContent = 'Remove';
+  removeTool.label.textContent = 'Delete';
   const removeBtn = removeTool.el;
   removeBtn.title = 'Delete this item for good';
   const copyTool = toolButton('pmd-card-preview-copy', 'copy');
@@ -372,13 +374,25 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
   quickTool.label.textContent = 'Make quick card';
   const quickBtn = quickTool.el;
   quickBtn.title = 'Save this message as a quick card and open it in Manage Quick Cards';
-  const spacer = document.createElement('span');
-  spacer.className = 'pmd-inbox-actions-spacer';
-  // Read mode: the ribbon's eye, and pressed while it is on.
-  const readTool = toolButton('pmd-card-preview-readmode', 'read-mode');
-  readTool.label.textContent = 'Read mode';
+  // Send the card to the speech document / the dropzone shelf (each
+  // live only while its destination exists: card-send-buttons.ts).
+  const sendButtons = buildCardSendButtons(() => {
+    const item = selected();
+    if (!item || parseRoomInvite(item)) return null;
+    try {
+      return checkedSliceFromJSON(item.sliceJson);
+    } catch {
+      showToast(CARD_PREVIEW_UNREADABLE_MESSAGE);
+      return null;
+    }
+  });
+  // Read mode: the ribbon's eye, alone (no word), last in the row and
+  // right against the buttons before it; filled while it is on.
+  const readTool = toolButton('pmd-card-preview-readmode pmd-inbox-tool-icon-only', 'read-mode');
+  readTool.label.remove();
   const readBtn = readTool.el;
-  toolbar.append(archiveBtn, removeBtn, quickBtn, copyBtn, spacer, readBtn);
+  readBtn.setAttribute('aria-label', 'Read mode');
+  toolbar.append(archiveBtn, removeBtn, quickBtn, copyBtn, sendButtons.speech, sendButtons.dropzone, readBtn);
 
   /** One row of the list. */
   interface Shown {
@@ -744,6 +758,8 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
     destroyPreview();
     const cardControls = (on: boolean): void => {
       quickBtn.hidden = !on || !deps.openQuickCard;
+      sendButtons.speech.hidden = !on;
+      sendButtons.dropzone.hidden = !on;
       readBtn.hidden = !on;
       copyBtn.hidden = !on;
     };
@@ -894,7 +910,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
       if (invite) appendInviteRowContent(row, invite, deps.metaFor(item), deps.sessionBadge, item.subject);
       else appendReceiveRowContent(row, item, deps.metaFor(item));
       // A tick-box under the type chip: ticking messages brings up the
-      // bulk bar. (Each row's own Archive and Remove still act on that
+      // bulk bar. (Each row's own Archive and Delete still act on that
       // row alone.)
       const chip = row.firstElementChild;
       if (chip) {
@@ -942,7 +958,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
         setIcon(flag, 'note', { label: 'Has a note' });
         row.appendChild(flag);
       }
-      // Archive and Remove on the row itself, stacked at its right end:
+      // Archive and Delete on the row itself, stacked at its right end:
       // Archive on top, the bin under it.
       const rowActions = document.createElement('span');
       rowActions.className = 'pmd-inbox-row-actions';
@@ -965,7 +981,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
       } else {
         rowButton('pmd-receive-row-archive', 'archive', 'Archive: keep it, out of your inbox', () => toggleArchived(item));
       }
-      rowButton('pmd-receive-row-trash', 'trash', 'Remove', () => removeItem(item));
+      rowButton('pmd-receive-row-trash', 'trash', 'Delete', () => removeItem(item));
       row.addEventListener('click', () => select(item.id));
       listEl.appendChild(row);
     }
@@ -1213,7 +1229,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
       ...(typedSubject !== null ? { subject: typedSubject || undefined } : {}),
       ...(typedNote !== null ? { note: typedNote || undefined } : {}),
     };
-    const made = quickCardFromInboxItem(item, deps.senderOf(item), quickCardsStore.list());
+    const made = quickCardFromInboxItem(item, quickCardsStore.list());
     if (made.kind === 'unreadable') {
       showToast(CARD_PREVIEW_UNREADABLE_MESSAGE);
       return;
@@ -1283,6 +1299,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
     closed = true;
     openInbox = null;
     window.removeEventListener('resize', onResize);
+    sendButtons.dispose();
     closeTagPopup();
     closeFilterPopup();
     unsubscribe();

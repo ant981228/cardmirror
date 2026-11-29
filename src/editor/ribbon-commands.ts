@@ -4802,6 +4802,7 @@ export type RibbonCommandId =
   // current selection as a named, tagged snippet (no default binding);
   // the search palette opens on Mod-Shift-Space.
   | 'addQuickCard'
+  | 'addQuickCardFromFile'
   | 'manageQuickCards'
   | 'openQuickCardSearch'
   | 'collabStartSession'
@@ -5083,6 +5084,7 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'copyCurrentHeading',
   'copyCardsWithMatchingCite',
   'addQuickCard',
+  'addQuickCardFromFile',
   'manageQuickCards',
   'openQuickCardSearch',
   'collabStartSession',
@@ -5317,6 +5319,7 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   copyCurrentHeading: 'Copy Current Heading',
   copyCardsWithMatchingCite: 'Copy All Cards With Matching Cite',
   addQuickCard: 'Add Quick Card',
+  addQuickCardFromFile: 'Add Quick Card from File',
   manageQuickCards: 'Manage Quick Cards',
   openQuickCardSearch: 'Search Everything',
   collabStartSession: 'Start Collaboration Session',
@@ -5780,6 +5783,7 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   copyCurrentHeading: '',
   copyCardsWithMatchingCite: '',
   addQuickCard: '',
+  addQuickCardFromFile: '',
   manageQuickCards: '',
   openQuickCardSearch: 'Mod-Shift-Space',
   collabStartSession: '',
@@ -6084,6 +6088,9 @@ export interface RibbonContext {
   /** Save the current selection as a named, tagged quick card
    *  (opens the Add dialog). No-op + toast if the selection is empty. */
   addQuickCard: () => void;
+  /** Make a quick card that points at a header in a file (its content
+   *  is read from the file whenever the card is used). */
+  addQuickCardFromFile: () => void;
   /** Open the Quick Cards manager (browse/edit the saved library). */
   manageQuickCards: () => void;
   /** Open the floating quick-card search palette. Works with no
@@ -6272,6 +6279,7 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   copyCardsWithMatchingCite: () => {},
   resetDefaultColors: () => {},
   addQuickCard: () => {},
+  addQuickCardFromFile: () => {},
   manageQuickCards: () => {},
   openQuickCardSearch: () => {},
   collabStartSession: () => {},
@@ -7012,6 +7020,12 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.resetDefaultColors();
+        return true;
+      };
+    case 'addQuickCardFromFile':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.addQuickCardFromFile();
         return true;
       };
     case 'addQuickCard':

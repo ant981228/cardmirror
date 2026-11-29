@@ -47,8 +47,8 @@ export function searchKey(text: string): string {
   return normalizeForMatch(text.toLowerCase()).text;
 }
 
-/** A message's content, split by how much a match there should count. */
-interface ContentText {
+/** A card's content, split by how much a match there should count. */
+export interface ContentText {
   headings: string[];
   cites: string[];
   body: string[];
@@ -61,16 +61,23 @@ const EMPTY_CONTENT: ContentText = { headings: [], cites: [], body: [] };
 function contentOf(item: InboxItem): ContentText {
   const invite = parseRoomInvite(item);
   if (invite) return { headings: [inviteRowLabel(invite)], cites: [], body: [] };
-  const key = item.sliceJson;
+  return sliceContentText(item.sliceJson);
+}
+
+/** The text of a stored slice (a received card, a quick card), split
+ *  into headings, cites and body. Cached per slice object: stored
+ *  content is replaced, never edited in place. */
+export function sliceContentText(sliceJson: unknown): ContentText {
+  const key = sliceJson;
   if (key && typeof key === 'object') {
     const cached = contentCache.get(key);
     if (cached) return cached;
   }
   let doc: PMNode;
   try {
-    doc = docFromSliceJson(item.sliceJson);
+    doc = docFromSliceJson(sliceJson);
   } catch {
-    return EMPTY_CONTENT; // unreadable: it can still match by subject or sender
+    return EMPTY_CONTENT; // unreadable: it can still match by its name
   }
   const out: ContentText = { headings: [], cites: [], body: [] };
   doc.descendants((node) => {
@@ -104,7 +111,7 @@ const SNIPPET_AFTER = 60;
 
 /** The first of `texts` containing `query` (a search key), with the
  *  text around the match cut out of the ORIGINAL string. */
-function findIn(texts: readonly string[], query: string): InboxSearchHit['snippet'] | undefined {
+export function findIn(texts: readonly string[], query: string): InboxSearchHit['snippet'] | undefined {
   for (const text of texts) {
     const lower = text.toLowerCase();
     const { text: key, map } = normalizeForMatch(lower);

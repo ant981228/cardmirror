@@ -44,6 +44,7 @@ export type IconName =
   | 'read-mode'
   | 'nav-toggle'
   | 'grip'
+  | 'shelf'
   | 'comments'
   | 'shortcuts'
   | 'timer'

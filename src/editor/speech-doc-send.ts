@@ -484,7 +484,38 @@ export function sendToSpeech(
   }
   const slice = takeSendSlice(sourceView);
   if (!slice) return;
+  deliverSpeechSlice(speechUid, slice, atEnd, sourceView, afterInsert);
+}
 
+/** Whether a speech document is designated right now (the "Send to
+ *  speech" buttons in the Inbox and Manage Quick Cards are live only
+ *  then). */
+export function hasSpeechDoc(): boolean {
+  return getSpeechDocResolver().getSpeechUid() !== null;
+}
+
+/** Send a slice that does not come from a document's selection — a
+ *  received card in the Inbox, a quick card in the manager — to the
+ *  speech document. False when there is no speech document. */
+export function sendSliceToSpeech(slice: Slice, atEnd: boolean): boolean {
+  const speechUid = getSpeechDocResolver().getSpeechUid();
+  if (!speechUid) return false;
+  deliverSpeechSlice(speechUid, slice, atEnd, null);
+  return true;
+}
+
+/** Route `slice` to the speech document `speechUid`: insert it if the
+ *  document is in this window, else hand it to the window (or tab) that
+ *  has it. `sourceView` is the document the slice was taken from, if
+ *  any. */
+function deliverSpeechSlice(
+  speechUid: string,
+  slice: Slice,
+  atEnd: boolean,
+  sourceView: EditorView | null,
+  afterInsert?: AfterInsertHook,
+): void {
+  const resolver = getSpeechDocResolver();
   const localView = resolver.viewForUid(speechUid);
   if (localView) {
     // Same-window path. No-op if the user is sending FROM the speech
@@ -499,7 +530,7 @@ export function sendToSpeech(
   const electron = getElectronHost();
   if (!electron) {
     // Web multi-tab: broadcast the slice to whichever tab owns the speech doc.
-    sendSpeechSliceCrossTab(speechUid, slice.toJSON(), atEnd, sourceView);
+    sendSpeechSliceCrossTab(speechUid, slice.toJSON(), atEnd);
     return;
   }
   const sliceJson = slice.toJSON();
@@ -530,7 +561,6 @@ function sendSpeechSliceCrossTab(
   uid: string,
   sliceJson: unknown,
   atEnd: boolean,
-  sourceView: EditorView,
 ): void {
   if (!speechChannel) {
     void alertDialog("This browser can't reach the speech document in another tab.");
