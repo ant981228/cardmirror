@@ -2077,6 +2077,8 @@ function buildInstallInfoSection(): HTMLElement {
     updatesBtn.type = 'button';
     updatesBtn.className = 'pmd-install-info-btn';
     updatesBtn.textContent = 'Check for updates';
+    // The search palette's "update" result scrolls here.
+    updatesBtn.dataset['anchor'] = 'check-for-updates';
     updatesBtn.addEventListener('click', () => {
       updatesBtn.disabled = true;
       updatesBtn.textContent = 'Checking…';
@@ -2226,6 +2228,8 @@ function buildDocLinksSection(): HTMLElement {
 function buildBenchmarkSection(closeDialog: () => void): HTMLElement {
   const section = document.createElement('section');
   section.className = 'pmd-settings-benchmark';
+  // The search palette's "benchmark" result scrolls here.
+  section.dataset['anchor'] = 'performance-benchmark';
 
   const title = document.createElement('h3');
   title.className = 'pmd-settings-section-title';

@@ -807,7 +807,28 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
     subjectInput.value = item.subject ?? '';
     fitSubject();
     refreshTags();
-    detailSub.textContent = deps.metaFor(item);
+    // "sender · when": the sender is a button that copies their pairing
+    // code (what you'd add them as a contact with).
+    const meta = deps.metaFor(item);
+    const who = deps.senderOf(item);
+    detailSub.textContent = '';
+    if (item.senderCode && who && meta.startsWith(who)) {
+      const senderBtn = document.createElement('button');
+      senderBtn.type = 'button';
+      senderBtn.className = 'pmd-inbox-sender';
+      senderBtn.textContent = who;
+      senderBtn.title = 'Copy this sender’s pairing code';
+      const code = item.senderCode;
+      senderBtn.addEventListener('click', () => {
+        void navigator.clipboard.writeText(code).then(
+          () => showToast(`Copied ${who}’s pairing code.`),
+          () => showToast(CLIPBOARD_BUSY_MESSAGE),
+        );
+      });
+      detailSub.append(senderBtn, meta.slice(who.length));
+    } else {
+      detailSub.textContent = meta;
+    }
     const invite = parseRoomInvite(item);
     if (invite) {
       // No document to preview: say what it is and offer to join.

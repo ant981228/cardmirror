@@ -9,34 +9,6 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
-- **Quick cards from a file** *(Add Quick Card from File; desktop)*. A
-  quick card can now point at a header in a file instead of holding its
-  own copy. Using it inserts whatever is under that header at that
-  moment, so a block can be kept and edited in an ordinary document and
-  found by its quick-card name and tags. It is never out of date: the
-  file's last-edited time is checked on every use, and the file is read
-  again whenever it has changed. Word files get a small bookmark at the
-  header (with your OK) so the card follows the header even if it is
-  renamed.
-- **Send to speech and Send to dropzone** buttons in the Inbox and in
-  Manage Quick Cards, each live only while its destination exists.
-- **Inbox** *(Receive pill → Inbox, or the Open Inbox command)*.
-  Everything you have been sent in one window that fills the app: cards
-  and session invites in a list, the selected card previewed full-size
-  beside it, and Join for invites. A row's **Preview** button and the
-  Preview Received Card command now open the Inbox on that item.
-  - **Name** any message by editing its subject, **tag** it, and keep a
-    private **note** on it.
-  - **Archive** messages you want to keep but not see: they leave the
-    inbox and the Receive pill and sit under the Archive tab (also the
-    Open Archive command). Clear now empties the inbox only.
-  - **Search** the inbox and the Archive together, with the same
-    matching as Find, and **filter** by sender, date or tag.
-  - Tick several messages to archive, restore or delete them at once.
-  - **Make quick card** turns a message into a quick card, carrying its
-    name, tags, note and content.
-- **Notes on quick cards.** Each quick card has a Notes box in Manage
-  Quick Cards for your own notes about it.
 - **Subjects on card sends, and a Send Custom dialog.** A send can
   carry a one-line subject, shown in bold at the top of its row in the
   recipient's Receive pill. While dragging a card over the Send pill,
@@ -46,6 +18,40 @@ see `DETAILED_CHANGELOG.md`.
   and add a subject. Both dialogs show the row the recipient will see
   and redraw it as you type. Recipients on older versions get the card
   without the subject.
+- **Inbox** *(Receive pill → Inbox, or the Open Inbox command)*.
+  Everything you have been sent in one window: cards and session
+  invites in a list, and the selected card shown beside it on a page
+  with the document's own styling, with a collapsible outline and Read
+  mode. A row's **Preview** button and the Preview Received Card
+  command now open the Inbox on that item.
+  - **Name** any message by editing its subject, **tag** it, and keep a
+    private **note** on it.
+  - **Archive** messages you want to keep but not see: they leave the
+    inbox and the Receive pill and sit under the Archive tab (also the
+    Open Archive command). Clear now empties the inbox only.
+  - **Search** the inbox and the Archive together, with the same
+    matching as Find, and **filter** by sender, date or tag.
+  - Tick several messages to archive, restore or delete them at once.
+  - **Copy to clipboard**, **Send to speech** (while there is a speech
+    document) and **Send to dropzone** (while the shelf is on) put a
+    card where you need it without opening a document.
+  - **Make quick card** turns a message into a quick card, carrying its
+    name, tags, note and content.
+  - Click the sender's name to copy their pairing code.
+- **Quick cards from a file** *(Add Quick Card from File; desktop)*. A
+  quick card can now point at a header in a file instead of holding its
+  own copy. Using it inserts whatever is under that header at that
+  moment, so a block can be kept and edited in an ordinary document and
+  found by its quick-card name and tags. It is never out of date: the
+  file's last-edited time is checked on every use, and the file is read
+  again whenever it has changed. Word files get a small bookmark at the
+  header (with your OK) so the card follows the header even if it is
+  renamed.
+- **The version number on the home screen**, beside the CardMirror
+  name.
+- **"benchmark" and "update" in the search palette.** Typing
+  "benchmark" jumps to the performance benchmark in Settings, and
+  "update" shows the running version and jumps to Check for updates.
 - **Grab handle on each slot** *(three-pane workspace)*. A grid of
   nine dots in a slot's title bar, after the slot number, moves that
   slot's document to another slot. Click it for a small picker of the
@@ -82,14 +88,6 @@ see `DETAILED_CHANGELOG.md`.
   Keyboard shortcuts, add custom ribbon buttons, or use voice. The
   shortcuts reference gains a **Window** group (Minimize Window and
   Switch Window moved there from View).
-- **macOS: a one-time offer to move windows with ⌘ + arrow keys.** The
-  first time you run this version on a Mac, CardMirror asks whether to
-  bind Move Window Left / Right / Up / Down to ⌘← ⌘→ ⌘↑ ⌘↓. Those keys
-  normally jump the cursor to the start or end of the line or document,
-  so nothing changes unless you say yes. New users are asked at the end
-  of the UI tour. You can change the keys at any time under Settings →
-  Keyboard shortcuts. Windows and Linux, which have their own window
-  keys, are not asked.
 - **Nav pane text size.** A new setting under Settings → Appearance →
   Nav pane & indicators makes the text of navigation-pane entries larger
   or smaller, from 50% to 200% of the default. Thanks to Shreeram
@@ -131,34 +129,38 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
-- **Manage Quick Cards is laid out like the Inbox.** Search (now
-  through names, tags, content and notes, with Find's matching) and a
-  tag Filter above the list; the card's name as an editable heading
-  with a Tags pop-up; one row of buttons (Save, Delete, Copy, Export,
-  the two sends, Read mode); tick-boxes with a bulk bar. Save shows
-  whether there is anything to save, and deleting asks first. An
-  **Active tags** button there opens the search palette's own tag
-  picker, which controls which quick cards appear in search results.
-- **Read mode in the Inbox is an eye button**, at the end of its row,
-  and Manage Quick Cards has one too.
-- **Manage Quick Cards is a window, with a document-styled editor.** It
-  opens over the app like the Inbox instead of replacing the screen, and
-  the card's content is edited on a page with the document's own
-  styling, so it looks as it will in a file.
-- **Long subjects wrap** in the Receive pill instead of being cut off.
+- **Manage Quick Cards is rebuilt, in the Inbox's layout.** It opens
+  as a window over the app instead of replacing the screen.
+  - The list has a search box (through names, tags, content and notes,
+    with Find's matching), a tag filter, and tick-boxes for exporting
+    or deleting several cards at once.
+  - A card's content is edited on a page with the document's own
+    styling, so it looks as it will in a file, and can be viewed in
+    Read mode.
+  - Each card has a **Notes** box for your own notes about it; a note
+    travels in an export and is never inserted with the card.
+  - **Copy to clipboard**, **Send to speech** and **Send to dropzone**
+    work as in the Inbox.
+  - Save shows whether there is anything to save, and deleting asks
+    first.
+  - An **Active tags** button opens the search palette's tag picker,
+    which controls which quick cards appear in search results.
 - **Receive pill rows end with Archive and a bin** in place of the ×.
   The bin deletes, as the × did; Archive keeps the item out of sight.
+- **The "unread" red is written only into Send Docs, Read Docs and Marked
+  Docs saved as Word files.** With "Turn text after a mark red" on, a
+  Save As to Word wrote the red into the file as real red text, while
+  an ordinary Save to the same file did not. Now Save, Save As and
+  Save Custom never write it; only the three copies made for someone
+  else do. Files already saved with the red in them keep it.
 
 ### Fixed
 
-- **The search palette over the Inbox or Manage Quick Cards.** Typing
-  now goes to the palette and Esc closes the palette, not the window
-  under it.
 - **Receive and recent-senders pop-ups in a narrow window.** On the
   home page the Receive pop-up now follows the window's width instead
   of hanging off its right edge, and the Send pill's recent senders
   list slides back over the menu to stay inside the window.
-- **Send pill while dragging a card.** "Send by code" and "Recent
+- **Send pill while dragging a card.** "Send custom" and "Recent
   senders" now fill the bottom row (there was a blank gap to their
   left), and the recent senders list opens on top of the Send menu
   instead of behind it. Where the two overlap, a drop goes to the
@@ -190,12 +192,6 @@ see `DETAILED_CHANGELOG.md`.
   Undo could delete a different character further down the document, or
   stop working. The same could happen with Redo. Undo and Redo now land
   on the right text.
-- **The "unread" red is written only into Send Docs, Read Docs and Marked
-  Docs saved as Word files.** With "Turn text after a mark red" on, a
-  Save As to Word wrote the red into the file as real red text, while
-  an ordinary Save to the same file did not. Now Save, Save As and
-  Save Custom never write it; only the three copies made for someone
-  else do. Files already saved with the red in them keep it.
 - **Word counts no longer double-count a word whose formatting changes
   partway through.** A word with an underline that ended mid-word, a
   highlight that changed color mid-word, or half in the cite style

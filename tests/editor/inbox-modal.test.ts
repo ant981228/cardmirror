@@ -984,4 +984,23 @@ describe('Inbox window', () => {
     if (process.env['CM_DIALOG_SNAPSHOT']) writeFileSync(process.env['CM_DIALOG_SNAPSHOT'], document.body.innerHTML);
     expect(true).toBe(true);
   });
+
+describe('the sender in the message heading', () => {
+  it('copies the sender\'s pairing code when clicked', async () => {
+    const copied: string[] = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (t: string) => void copied.push(t) },
+      configurable: true,
+    });
+    const item = inboxStore.list().find((it) => it.senderCode)!;
+    openInboxModal({ metaFor: (it) => `${it.senderName} · then`, sessionBadge: 'SES', senderOf: (it: InboxItem) => it.senderName }, item.id);
+    const sub = document.querySelector<HTMLElement>('.pmd-inbox-detail-sub')!;
+    const btn = sub.querySelector<HTMLButtonElement>('.pmd-inbox-sender')!;
+    expect(btn.textContent).toBe(item.senderName);
+    expect(sub.textContent).toBe(`${item.senderName} · then`);
+    btn.click();
+    await Promise.resolve();
+    expect(copied).toEqual([item.senderCode]);
+  });
+});
 });

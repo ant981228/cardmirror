@@ -37,6 +37,7 @@
  * dropdown — which edits the same global active-tags filter.
  */
 
+import { isLiteBuild } from './lite.js';
 import { currentQuickCardContent } from './quick-card-link-io.js';
 import { linkProblemMessage } from './quick-card-link.js';
 import type { QuickCard } from './quick-cards-store.js';
@@ -793,7 +794,7 @@ export function searchWindowSource(windows: WindowListEntry[], query: string): P
  *  label. Selecting a tab opens it; selecting a setting opens its tab
  *  and scrolls to the row. Electron-only settings are hidden off
  *  Electron so the palette never offers a row that won't render. */
-function searchSettingsSource(query: string): PaletteResult[] {
+export function searchSettingsSource(query: string): PaletteResult[] {
   const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
   const match = (label: string): boolean =>
     tokens.length === 0 || tokens.every((t) => label.toLowerCase().includes(t));
@@ -824,6 +825,37 @@ function searchSettingsSource(query: string): PaletteResult[] {
       matchedName: true,
       snippet: null,
       settingsTarget: { category: 'general', anchor: 'about-this-install' },
+    });
+  }
+
+  // "Update" — shows the running version (as "version" does) and jumps to
+  // the Check for updates button. Where there is no such button (web,
+  // Lite) it lands on the About section instead.
+  const updateKeys = ['update', 'updates', 'check for updates', 'upgrade'];
+  if (q.length > 0 && updateKeys.some((k) => k.startsWith(q) || q.startsWith(k))) {
+    // The same condition the settings window builds the button under.
+    const canCheck = !!getElectronHost() && !isLiteBuild();
+    results.unshift({
+      source: 'settings',
+      name: `CardMirror ${appVersion}`,
+      meta: canCheck ? 'Check for updates' : 'About this install',
+      matchedName: true,
+      snippet: null,
+      settingsTarget: { category: 'general', anchor: canCheck ? 'check-for-updates' : 'about-this-install' },
+    });
+  }
+
+  // "Benchmark" — the performance benchmark is a section of General, not
+  // a setting, so it has no auto-generated entry.
+  const benchmarkKeys = ['benchmark', 'performance benchmark', 'performance'];
+  if (q.length > 0 && benchmarkKeys.some((k) => k.startsWith(q) || q.startsWith(k))) {
+    results.unshift({
+      source: 'settings',
+      name: 'Performance benchmark',
+      meta: categoryLabel('general'),
+      matchedName: true,
+      snippet: null,
+      settingsTarget: { category: 'general', anchor: 'performance-benchmark' },
     });
   }
 
