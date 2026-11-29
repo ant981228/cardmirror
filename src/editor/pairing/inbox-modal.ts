@@ -17,6 +17,7 @@
  * (something arriving, or being removed elsewhere, shows up at once).
  */
 
+import { attachNotesResize } from '../notes-resize.js';
 import type { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { popOverlay, pushOverlay } from '../overlay-stack.js';
@@ -304,6 +305,8 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
   notes.placeholder = 'Write a note about this…';
   notes.setAttribute('aria-label', 'Notes about this item');
   notesWrap.append(notesLabel, notes);
+  // The box grows upward, so its resize grip is at the top-right.
+  attachNotesResize(notesLabel, notes, 'pmd-inbox-notes-height');
   detail.append(detailHead, toolbar, pane, notesWrap);
   // The bar that appears at the top of the list while any message is
   // ticked: what to do with the ticked ones.

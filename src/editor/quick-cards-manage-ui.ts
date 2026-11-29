@@ -25,6 +25,7 @@
  * open (another window editing the library re-renders the list).
  */
 
+import { attachNotesResize } from './notes-resize.js';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { Slice } from 'prosemirror-model';
@@ -859,6 +860,8 @@ class QuickCardsManageUI {
       this.refreshDirty();
     });
     notesWrap.append(notesLabel, notesInput);
+    // The box grows upward, so its resize grip is at the top-right.
+    attachNotesResize(notesLabel, notesInput, 'pmd-qc-notes-height');
     this.detailEl.appendChild(notesWrap);
 
     fitName();

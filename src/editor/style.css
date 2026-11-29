@@ -17989,3 +17989,35 @@ body.pmd-multi-doc #collab-chip {
 .pmd-qc-manage-row-linked {
   color: var(--pmd-c-accent);
 }
+
+/* Notes box (Inbox, Manage Quick Cards): the resize grip at the TOP-right
+   of the notes area — the box sits on the window's bottom edge and grows
+   upward (notes-resize.ts). The textarea's own bottom-right grip is off. */
+.pmd-inbox-notes-input {
+  resize: none;
+  max-height: none;
+}
+.pmd-notes-resize {
+  margin-left: auto;
+  /* A few pixels in from the box's right edge. */
+  margin-right: 3px;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 12px;
+  cursor: ns-resize;
+  /* Three short lines, the usual "drag me" grip. */
+  background:
+    linear-gradient(var(--pmd-c-text-muted), var(--pmd-c-text-muted)) center 2px / 14px 1.5px no-repeat,
+    linear-gradient(var(--pmd-c-text-muted), var(--pmd-c-text-muted)) center 5.5px / 14px 1.5px no-repeat,
+    linear-gradient(var(--pmd-c-text-muted), var(--pmd-c-text-muted)) center 9px / 14px 1.5px no-repeat;
+  opacity: 0.6;
+}
+.pmd-notes-resize:hover,
+.pmd-notes-resizing .pmd-notes-resize {
+  opacity: 1;
+}
+.pmd-notes-resizing,
+.pmd-notes-resizing * {
+  cursor: ns-resize !important;
+  user-select: none !important;
+}
