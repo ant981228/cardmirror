@@ -870,6 +870,35 @@ module globals and three-pane kept on each `DocRecord`:
   undo / redo up to length 5, the internals guard),
   `tests/app/undo-live-view.test.ts` (the real Undo command).
 
+### Fixed: renderer-crash recovery killed the browser process
+
+- **Cause.** The `render-process-gone` handler called
+  `win.webContents.reload()` synchronously. With Chromium still tearing
+  the dead process down, the browser process trapped on a CHECK in
+  `extensions::RendererStartupHelper::OnRenderProcessLaunched`
+  (symbolicated from Crashpad minidumps with Electron 42.2.0's breakpad
+  symbols; same signature in a packaged-build dump from 2026-11-01).
+  Every renderer death therefore closed the whole app.
+- **Fix.** Reload on a later tick (`RENDERER_RELOAD_DELAY_MS`, 100 ms).
+  Verified by `kill -9` of the dev build's page process: before, the
+  app died every time; after, with 0 / 100 / 400 ms, it survived
+  repeated kills and restarted the page. The 3-in-30-seconds loop guard
+  is unchanged.
+
+### Diagnostics: accessibility state at a renderer crash
+
+The Electron 42 accessibility CHECK
+(`blink::AXBlockFlowData::ComputeNeighborOnLine`) got past the
+suppression twice in a dev build on 2026-11-28, with the suppressor
+installed and no `accessibility-support-changed` event. To learn what
+enables the tree, `apps/desktop/src/ax-diagnostics.ts` builds an
+`ax-state …` line (Chromium's support flag, the last change event, the
+suppressor, and which accessibility-using programs were running, from
+`ps` command names) that `main.ts` appends to
+`userData/renderer-crashes.log` at every non-kill renderer crash and on
+every `accessibility-support-changed`. Local only.
+Test: `tests/desktop/ax-diagnostics.test.ts`.
+
 ## 1.17.2 — 2026-11-01
 
 ### Fixed: co-editing window freezes on rejoin / catch-up (loro-crdt 1.13.6 diff hang)

@@ -56,6 +56,7 @@ import {
   writeAccessibilityTreeEnabled,
 } from './accessibility-pref.js';
 import { installMacAccessibilitySuppression } from './ax-suppress-mac.js';
+import { assistiveProcessesIn, describeAxState } from './ax-diagnostics.js';
 import { resolveCmirCandidates, isWithin } from './transclusion-path.js';
 import {
   storeHistorySnapshot,
@@ -113,6 +114,7 @@ import {
   type HistoryHeader,
 } from './session-history-file.js';
 import * as path from 'node:path';
+import { execFile } from 'node:child_process';
 import { gzip as zlibGzip, gunzip as zlibGunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import {
@@ -230,6 +232,41 @@ try {
 }
 if (!rendererAccessibilityEnabled) {
   app.commandLine.appendSwitch('disable-renderer-accessibility');
+}
+
+/** Accessibility bookkeeping for the crash diagnostics (ax-diagnostics.ts). */
+let axLastChange: { enabled: boolean; at: number } | null = null;
+let axSuppressorInstalled = false;
+
+/** Names of running programs (command names only), or null when the
+ *  listing is unavailable. macOS / Linux `ps`; nothing on Windows. */
+function listProcessNames(): Promise<string | null> {
+  if (process.platform === 'win32') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    execFile('ps', ['-axco', 'comm'], { timeout: 3000, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      resolve(err ? null : stdout);
+    });
+  });
+}
+
+/** Append one line about accessibility state to `renderer-crashes.log`
+ *  (and the console). Best-effort; never throws. */
+async function recordAxState(tag: string): Promise<void> {
+  try {
+    const now = Date.now();
+    const snapshot = {
+      supportActive: app.isAccessibilitySupportEnabled(),
+      lastChange: axLastChange,
+      treeDisabled: !rendererAccessibilityEnabled,
+      suppressorInstalled: axSuppressorInstalled,
+    };
+    const ps = await listProcessNames();
+    const line = `${new Date(now).toISOString()} ${tag} ${describeAxState(snapshot, now, ps === null ? null : assistiveProcessesIn(ps))}`;
+    console.error(`[main:ax] ${line}`);
+    await fs.appendFile(path.join(app.getPath('userData'), 'renderer-crashes.log'), line + '\n');
+  } catch {
+    /* diagnostics only */
+  }
 }
 
 interface FileFilter {
@@ -526,6 +563,8 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
   // white screen into a blink-and-recover: the reloaded renderer's startup
   // flow restores unsaved work from the crash journal.
   const recentReloads: number[] = [];
+  /** How long after a page process dies before its window is reloaded. */
+  const RENDERER_RELOAD_DELAY_MS = 100;
   win.webContents.on('render-process-gone', (_event, details) => {
     if (details.reason === 'clean-exit') return;
     const stamp =
@@ -535,6 +574,9 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
     void fs
       .appendFile(path.join(app.getPath('userData'), 'renderer-crashes.log'), stamp + '\n')
       .catch(() => {});
+    // A native crash (not a kill): record what accessibility looked like,
+    // for the AX-tree crash that slips past the suppression (ax-diagnostics.ts).
+    if (details.reason !== 'killed') void recordAxState('at-renderer-crash');
     if (win.isDestroyed()) return;
     // Loop guard: if the doc deterministically re-crashes on load, don't
     // spin — preserve the journal and tell the user to restart.
@@ -549,7 +591,18 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
       );
       return;
     }
-    win.webContents.reload();
+    // NOT from inside this event. Reloading here, while Chromium is still
+    // tearing the dead process down, restarts the page on a process host
+    // that has not finished being cleaned up, and the browser process
+    // itself then dies on a CHECK in
+    // extensions::RendererStartupHelper::OnRenderProcessLaunched — the
+    // "recovery" took the whole app down every time (symbolicated from
+    // crash dumps, 2026-11-28; in the field since at least 2026-11-01).
+    // Reloading on a later tick is enough: verified by killing the page
+    // process repeatedly, with a 0 ms and a 400 ms delay.
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.webContents.reload();
+    }, RENDERER_RELOAD_DELAY_MS);
   });
 
   // Hung-renderer recovery. A renderer whose main thread is stuck in a
@@ -3990,12 +4043,15 @@ void app.whenReady().then(() => {
   // NSApplication to exist; before createWindow so no webContents is exposed
   // to the crash path first. No-op off macOS.
   if (!rendererAccessibilityEnabled) {
-    installMacAccessibilitySuppression();
+    axSuppressorInstalled = installMacAccessibilitySuppression();
   }
   // An assistive-tech client connecting mid-session — another
   // confirmation signal for the AX crash trigger.
   app.on('accessibility-support-changed', (_event, enabled) => {
     console.log(`[cardmirror] ax-support-changed enabled=${enabled}`);
+    axLastChange = { enabled, at: Date.now() };
+    // Persisted too: the console is gone by the time anyone asks.
+    void recordAxState(`support-changed-${enabled ? 'on' : 'off'}`);
   });
   // macOS only — see the note at the other setApplicationMenu call. Windows/Linux
   // get no native menu bar so it can't swallow Alt-key editor shortcuts.

@@ -71,6 +71,11 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **A window whose page crashes now reloads instead of taking the whole
+  app down.** CardMirror is built to recover from a crashed window by
+  reloading it and offering your unsaved work back. That reload was
+  itself crashing the app, closing every window. It now waits a moment
+  before reloading, and the window comes back.
 - **Undo no longer removes the wrong text in a document with a live
   view.** After you undid an edit to a live view's source, the next
   Undo could delete a different character further down the document, or
