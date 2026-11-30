@@ -10,6 +10,12 @@ For a user-friendly guide to this fork's own features, see
 Upstream release details are in the sections below under
 [Upstream Releases](#upstream-releases).
 
+## Unreleased
+
+### Slot chooser padding: drop upstream's leftover grab-handle CSS
+
+The 1.18.0 merge dropped upstream's grab handle but kept its stylesheet block (it came in through the non-conflicting part of style.css). That block styles `.pmd-slot-picker` (absolute, flex, 5px padding) and `.pmd-pane.pmd-pane-drop-target::after` (a blue overlay); this fork already uses `.pmd-slot-picker` for the "which slot?" route dialog and `.pmd-pane-drop-target` for its own pane-drag highlight, so the dialog lost its padding and the drag highlight gained an overlay. The whole block (picker, cells, drop overlay, grabbing cursor, ghost) is removed. A scan of every class upstream 1.18.0 newly styles found only these two shared with the fork. Checked in a browser build (the New document chooser renders as before); not checked in the desktop app or with a pane drag.
+
 ## 1.18.0-bcb.1 — 2026-11-29
 
 ### Release workflow: publish by release ID, gather stray drafts

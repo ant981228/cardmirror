@@ -8,6 +8,12 @@ this fork has added and how to use them, see [FORK_FEATURES.md](./FORK_FEATURES.
 For a shorter summary of upstream releases, each upstream section
 below links to `DETAILED_CHANGELOG.md`'s own detailed entry.
 
+## Unreleased
+
+### Fixed
+
+- **The "which slot?" chooser has its spacing back.** Since 1.18.0-bcb.1 the chooser that asks where to open a document (**Open … into…**, **New document in…**) lost its padding, so the title, slot buttons and **Cancel** sat against its edges. It looks as before again, and dragging a document over a pane no longer adds an extra blue overlay.
+
 ## 1.18.0-bcb.1 — 2026-11-29
 
 ### Added
