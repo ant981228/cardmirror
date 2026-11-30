@@ -9,6 +9,7 @@
  */
 
 import { RIBBON_COMMAND_IDS, type RibbonCommandId } from './ribbon-commands.js';
+import { WINDOW_PLACE_COMMAND_IDS } from './window-placement-commands.js';
 
 export interface RibbonGroup {
   title: string;
@@ -18,7 +19,7 @@ export interface RibbonGroup {
 export const RIBBON_GROUPS: RibbonGroup[] = [
   {
     title: 'File',
-    commands: ['newDocument', 'openFile', 'save', 'saveAs', 'saveSendDoc', 'saveReadDoc', 'saveMarkedCards', 'saveStarredDoc', 'printDocument', 'toggleAutosave', 'openContainingFolder', 'reloadFromDisk', 'saveWorkspace', 'reopenWorkspace', 'goHome'],
+    commands: ['newDocument', 'newWindow', 'openFile', 'save', 'saveAs', 'saveSendDoc', 'saveReadDoc', 'saveMarkedCards', 'saveStarredDoc', 'printDocument', 'toggleAutosave', 'openContainingFolder', 'reloadFromDisk', 'saveWorkspace', 'reopenWorkspace', 'goHome'],
   },
   {
     title: 'Speech',
@@ -37,7 +38,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
       'sendToStarred',
       'sendToRecipient',
       'insertReceivedAtCursor',
-      'insertReceivedAtEnd', 'previewReceived',
+      'insertReceivedAtEnd', 'previewReceived', 'openInbox', 'openArchive',
     ],
   },
   {
@@ -56,7 +57,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
   },
   {
     title: 'Quick Cards',
-    commands: ['addQuickCard', 'manageQuickCards'],
+    commands: ['addQuickCard', 'addQuickCardFromFile', 'manageQuickCards'],
   },
   {
     title: 'Structural styles',
@@ -236,11 +237,16 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
       'wordCountSelection',
       'openSettings',
       'cycleTheme',
-      'minimizeWindow',
-      'switchWindow',
       'openShortcutsReference',
       'startUiTour',
     ],
+  },
+  {
+    // The OS window itself: minimize, switch, and the Move / Snap set
+    // (no ribbon buttons, no default keys — palette, keybindings
+    // editor, custom buttons and voice reach them).
+    title: 'Window',
+    commands: ['minimizeWindow', 'switchWindow', ...WINDOW_PLACE_COMMAND_IDS],
   },
   {
     title: 'Timer',
@@ -269,7 +275,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
   },
   {
     title: 'Diagnostics',
-    commands: ['openDevConsole', 'openJournalsFolder'],
+    commands: ['openDevConsole', 'openJournalsFolder', 'showPerformanceStats'],
   },
   {
     title: 'Comments',

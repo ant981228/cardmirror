@@ -80,7 +80,16 @@ export interface SaveAsResult {
    *  location when saving": write `filename` straight into this
    *  directory and skip the OS picker. Absent otherwise. */
   destinationDir?: string;
+  /** Which copy-for-others preset made this choice, if one did: Send
+   *  Doc, Read Doc, Marked Doc or Starred Doc. Null for As-Is and Save Custom. A
+   *  preset copy saved to Word carries the "unread after the marker"
+   *  red as real colour (see bakesUnreadRedOnSave). */
+  presetCopy: PresetCopy | null;
 }
+
+/** The copy-for-others presets (Send, Read, Marked and Starred Doc). Only
+ *  these carry the "unread after the marker" red into a Word file. */
+export type PresetCopy = 'sendDoc' | 'readDoc' | 'markedDoc' | 'starredDoc';
 
 export interface OpenSaveAsOptions {
   /** Initial filename suggestion (with or without an extension — the
@@ -120,7 +129,7 @@ const FORMAT_BLURBS: Record<SaveAsFormat, string> = {
 
 /** The content half of a `SaveAsResult` — everything except where the
  *  bytes go. */
-type SaveContentOptions = Omit<SaveAsResult, 'filename' | 'format' | 'destinationDir'>;
+type SaveContentOptions = Omit<SaveAsResult, 'filename' | 'format' | 'destinationDir' | 'presetCopy'>;
 
 /** What "save everything" means — the As-Is mode, the Enter-key
  *  submit (nothing else selected), and "Choose location when saving"
@@ -138,6 +147,11 @@ const AS_IS_OPTIONS: SaveContentOptions = {
 };
 
 type SaveMode = 'asIs' | 'sendDoc' | 'readDoc' | 'markedDoc' | 'starredDoc' | 'custom';
+
+/** The preset a mode is, for the unread red (null for As-Is and Custom). */
+export function presetCopyFor(mode: SaveMode): PresetCopy | null {
+  return mode === 'asIs' || mode === 'custom' ? null : mode;
+}
 
 interface ModeDef {
   id: SaveMode;
@@ -712,6 +726,7 @@ class SaveAsModal {
       format: this.currentFormat,
       ...this.currentContentOptions(),
       ...(destinationDir ? { destinationDir } : {}),
+      presetCopy: presetCopyFor(this.currentMode),
     });
   }
 

@@ -11,13 +11,16 @@
  * driven by the main poller; this is purely display + drag-out.
  */
 
+import { relTime } from '../relative-time.js';
+import { quickCardsManageUI } from '../quick-cards-manage-ui.js';
+import { appendInviteRowContent, appendReceiveRowContent } from './receive-row.js';
+import { openInboxModal, type InboxView } from './inbox-modal.js';
 import { Slice } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 import { dragController, type DragItem } from '../drag-controller.js';
 import { schema } from '../../schema/index.js';
 import { setIcon } from '../icons';
 import { typeBadge, dropzoneDragLevel, previewRowButton } from '../dropzone-ui.js';
-import { openCardPreview } from '../card-preview-modal.js';
 import { isAnyOverlayOpen } from '../overlay-stack.js';
 import { settings } from '../settings.js';
 import {
@@ -127,6 +130,26 @@ export class ReceivePillController {
       void inboxStore.clear();
     });
     this.actionsLi.appendChild(this.clearEl);
+    // Inbox: everything received, in one window — click through the
+    // items, preview each at full size, keep notes (inbox-modal.ts).
+    // Always offered: an empty inbox says so.
+    const inboxEl = document.createElement('button');
+    inboxEl.type = 'button';
+    inboxEl.className = 'pmd-receive-action pmd-receive-inbox';
+    inboxEl.title = 'Open your inbox: read through everything you have received and keep notes';
+    const inboxIcon = document.createElement('span');
+    inboxIcon.className = 'pmd-send-action-icon';
+    setIcon(inboxIcon, 'mail');
+    inboxEl.appendChild(inboxIcon);
+    const inboxLabel = document.createElement('span');
+    inboxLabel.textContent = 'Inbox';
+    inboxEl.appendChild(inboxLabel);
+    inboxEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setOpen(false);
+      this.openInbox();
+    });
+    this.actionsLi.appendChild(inboxEl);
     if (collabSettingsAvailable()) {
       this.actionsLi.appendChild(collabSettingsButton('pmd-receive-action', () => this.setOpen(false)));
     }
@@ -298,9 +321,54 @@ export class ReceivePillController {
       const canJoin = collabEnabled() && collabSessionJoinPrompt() !== null;
       if (this.joinSessionEl) this.joinSessionEl.hidden = !canJoin;
       if (this.clearEl) this.clearEl.hidden = total === 0;
-      this.actionsLi.hidden = !canJoin && total === 0 && !collabSettingsAvailable();
+      // The Inbox button is always there, so the row always shows.
+      this.actionsLi.hidden = false;
       this.listEl.appendChild(this.actionsLi);
     }
+  }
+
+  /** A row's Archive button: keep the item, but take it out of the
+   *  inbox and this pill (it is then under the Inbox's Archive tab). */
+  private archiveButton(item: InboxItem): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-dropzone-row-delete pmd-receive-row-archive';
+    btn.title = 'Archive: keep it, out of your inbox';
+    btn.setAttribute('aria-label', 'Archive');
+    setIcon(btn, 'archive');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void inboxStore.setArchived(item.id, true);
+    });
+    return btn;
+  }
+
+  /** A row's Delete button (a bin: this one is for good). */
+  private deleteButton(onDelete: () => void): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-dropzone-row-delete pmd-receive-row-trash';
+    btn.title = 'Delete';
+    btn.setAttribute('aria-label', 'Delete');
+    setIcon(btn, 'trash');
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onDelete();
+    });
+    return btn;
+  }
+
+  /** Open the Inbox window, on `selectId` if given. */
+  private openInbox(selectId?: string): void {
+    openInboxModal(
+      {
+        metaFor: (item) => `${resolveSender(item)} · ${relTime(item.receivedAt)}`,
+        sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
+      },
+      selectId,
+    );
   }
 
   private renderRow(item: InboxItem): HTMLLIElement {
@@ -310,67 +378,27 @@ export class ReceivePillController {
     row.className = 'pmd-receive-row';
     if (!item.read) row.classList.add('pmd-receive-row-unread');
 
-    const badge = document.createElement('span');
-    const { kind, label: typeLabel } = typeBadge(item.type);
-    badge.className = `pmd-dropzone-row-type pmd-dropzone-row-type-${kind}`;
-    badge.textContent = typeLabel;
-    row.appendChild(badge);
+    // Chip, bundle count and text column: shared with the Send Custom
+    // dialog's preview (receive-row.ts).
+    const metaText = `${resolveSender(item)} · ${relTime(item.receivedAt)}`;
+    appendReceiveRowContent(row, item, metaText);
 
-    // Bundled multi-selection send → ×N count beside the type chip.
-    // Everything about the row stays atomic: click, drag-out, and ✕
-    // all act on the whole bundle (partial grabs are deliberately not
-    // a thing — the sender chose what travels together).
-    const cardCount = inboxItemCardCount(item);
-    if (cardCount > 1) {
-      const count = document.createElement('span');
-      count.className = 'pmd-receive-row-count';
-      count.textContent = `×${cardCount}`;
-      count.title = `${cardCount} cards — inserted together`;
-      row.appendChild(count);
-    }
-
-    const main = document.createElement('span');
-    main.className = 'pmd-receive-row-main';
-    const label = document.createElement('span');
-    label.className = 'pmd-receive-row-label';
-    label.textContent = item.label;
-    label.title = item.label;
-    main.appendChild(label);
-    const meta = document.createElement('span');
-    meta.className = 'pmd-receive-row-meta';
-    meta.textContent = `${resolveSender(item)} · ${relTime(item.receivedAt)}`;
-    meta.title = meta.textContent;
-    main.appendChild(meta);
-    row.appendChild(main);
-
-    // Look before you insert: a full-size read-only preview with Insert at cursor.
-    const subtitle = meta.textContent;
+    // Look before you insert: the Inbox, opened on this card — the
+    // full-size read-only view with Copy, plus the rest of what was
+    // received and the notes box.
     row.appendChild(
-      previewRowButton(() =>
-        openCardPreview({
-          title: item.label,
-          subtitle,
-          sliceJson: item.sliceJson,
-          onInsert: () => this.insertItem(item, false),
-        }),
-      ),
+      previewRowButton(() => {
+        this.setOpen(false);
+        this.openInbox(item.id);
+      }),
     );
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'pmd-dropzone-row-delete';
-    del.title = 'Remove';
-    del.setAttribute('aria-label', 'Remove');
-    setIcon(del, 'close');
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void inboxStore.remove(item.id);
-    });
-    row.appendChild(del);
+    row.appendChild(this.archiveButton(item));
+    row.appendChild(this.deleteButton(() => void inboxStore.remove(item.id)));
 
     row.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      if ((e.target as HTMLElement).closest('.pmd-dropzone-row-delete, .pmd-row-preview')) return;
+      if ((e.target as HTMLElement).closest('.pmd-dropzone-row-delete, .pmd-receive-row-archive, .pmd-row-preview')) return;
       this.dragOutSource = {
         startX: e.clientX,
         startY: e.clientY,
@@ -406,33 +434,15 @@ export class ReceivePillController {
     row.className = 'pmd-receive-row pmd-receive-row-invite';
     if (!item.read) row.classList.add('pmd-receive-row-unread');
 
-    const badge = document.createElement('span');
-    badge.className = 'pmd-dropzone-row-type pmd-dropzone-row-type-generic';
-    badge.textContent = SESSION_BADGE_LABEL;
-    row.appendChild(badge);
-
-    const main = document.createElement('span');
-    main.className = 'pmd-receive-row-main';
-    const label = document.createElement('span');
-    label.className = 'pmd-receive-row-label';
-    // A `cmview1.` code is a SPECTATE invite: joining watches the document
-    // live without editing (the session is view-only end to end).
+    // Chip and text column: shared with the Inbox (receive-row.ts).
     const view = invite.shareCode.startsWith('cmview');
-    label.textContent = view
-      ? invite.title
-        ? `Invited you to watch “${invite.title}”`
-        : 'Invited you to watch a collaboration session'
-      : invite.title
-        ? `Invited you to collaborate on “${invite.title}”`
-        : 'Invited you to a collaboration session';
-    label.title = label.textContent;
-    main.appendChild(label);
-    const meta = document.createElement('span');
-    meta.className = 'pmd-receive-row-meta';
-    meta.textContent = `${resolveSender(item)} · ${relTime(item.receivedAt)}`;
-    meta.title = meta.textContent;
-    main.appendChild(meta);
-    row.appendChild(main);
+    appendInviteRowContent(
+      row,
+      invite,
+      `${resolveSender(item)} · ${relTime(item.receivedAt)}`,
+      SESSION_BADGE_LABEL,
+      item.subject,
+    );
 
     const joiner = collabEnabled() ? collabInviteJoiner() : null;
     if (joiner) {
@@ -457,20 +467,15 @@ export class ReceivePillController {
       row.appendChild(join);
     }
 
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'pmd-dropzone-row-delete';
-    del.title = 'Remove';
-    del.setAttribute('aria-label', 'Remove');
-    setIcon(del, 'close');
-    del.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void inboxStore.remove(item.id);
-      // Declined invite — drop its prefetched seed too.
-      const roomId = invite.shareCode.split('.')[1];
-      if (roomId) void deletePrefetch(roomId);
-    });
-    row.appendChild(del);
+    row.appendChild(this.archiveButton(item));
+    row.appendChild(
+      this.deleteButton(() => {
+        void inboxStore.remove(item.id);
+        // Declined invite — drop its prefetched seed too.
+        const roomId = invite.shareCode.split('.')[1];
+        if (roomId) void deletePrefetch(roomId);
+      }),
+    );
 
     return row;
   }
@@ -573,22 +578,27 @@ export function resolveSender(item: InboxItem): string {
   return 'Unknown sender';
 }
 
-export function relTime(ts: number): string {
-  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (sec < 45) return 'just now';
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.round(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.round(hr / 24);
-  return `${day}d ago`;
+export { relTime };
+
+/** Open the Inbox window on its Inbox or Archive tab (the Open Inbox and
+ *  Open Archive commands). Works with the home screen up. */
+export function openReceivedInbox(view: InboxView): void {
+  openInboxModal(
+    {
+      metaFor: (it) => `${resolveSender(it)} · ${relTime(it.receivedAt)}`,
+      sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
+    },
+    undefined,
+    view,
+  );
 }
 
-/** Open the most-recently-received card in the preview (the same
- *  preview a row's Preview button opens) without inserting anything —
- *  the keyboard twin of Insert Received Card. False when the inbox is
- *  empty or the payload cannot be rebuilt (the preview toasts for the
- *  latter itself). Works with the home screen up: nothing is written. */
+/** Open the Inbox on the most-recently-received item (what a row's
+ *  Preview button opens, for the newest row) without inserting anything
+ *  — the keyboard twin of Insert Received Card. False when the inbox is
+ *  empty. Works with the home screen up: nothing is written. */
 export const NOTHING_RECEIVED_MESSAGE = 'Nothing received yet.';
 export function previewMostRecentReceived(insertInto?: () => EditorView | null): boolean {
   const item = inboxStore.list().at(-1);
@@ -596,16 +606,14 @@ export function previewMostRecentReceived(insertInto?: () => EditorView | null):
     showToast(NOTHING_RECEIVED_MESSAGE);
     return false;
   }
-  return openCardPreview({
-    title: item.label,
-    subtitle: `${resolveSender(item)} · ${relTime(item.receivedAt)}`,
-    sliceJson: item.sliceJson,
-    onInsert: insertInto
-      ? () => {
-          const view = insertInto();
-          if (view) insertReceivedItem(view, item, false);
-          else showToast(RECEIVE_NEEDS_DOC_MESSAGE);
-        }
-      : undefined,
-  });
+  openInboxModal(
+    {
+      metaFor: (it) => `${resolveSender(it)} · ${relTime(it.receivedAt)}`,
+      sessionBadge: SESSION_BADGE_LABEL,
+        senderOf: resolveSender,
+        openQuickCard: (id: string) => void quickCardsManageUI.open({ selectId: id }),
+    },
+    item.id,
+  );
+  return true;
 }

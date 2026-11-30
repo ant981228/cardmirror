@@ -1028,7 +1028,9 @@ Mouse selection mirrors Word too:
   paragraph at a time.
 - **Click and drag** selects by character — but once you drag past the
   first word it snaps up to selecting whole words (and back to characters
-  if you drag back inside that first word), again matching Word.
+  if you drag back inside that first word), again matching Word. To
+  select exactly what you drag over instead, turn off **Dragging selects
+  whole words** in Settings → General.
 - **Shift-click** extends the current selection to where you click, using
   whatever unit you last selected by: Shift-click after a double-click
   extends by word, after a triple-click by paragraph.
@@ -1399,8 +1401,50 @@ available from **any window**.
 - **Search and insert** — open the palette with **Mod-Shift-Space** and
   the **`q`** prefix (or the **Search** ribbon button), filter by tag, and
   insert the match at your cursor.
-- **Manage** — the Manage button opens the full list to rename, retag, or
-  delete.
+- **Add from a file** — *Add Quick Card from File* (also **Add from
+  file…** in Manage Quick Cards) makes a quick card that POINTS at a
+  header in a file instead of holding its own copy. Pick the file in
+  the palette, then the header, then name and tag it. Using the card
+  inserts that header with whatever is under it in the file at that
+  moment — so you keep and edit the block in an ordinary document and
+  the card never needs updating. Desktop only.
+  - It is never out of date. Each time you use it, CardMirror checks
+    the file's last-edited time and size; if the file hasn't changed it
+    uses the copy it already has, and if it has, it reads the file
+    first. It reads the SAVED file, so save the document to pick up
+    edits you've just made.
+  - A header in a `.cmir` file is followed by its permanent id, so
+    renaming it doesn't break the card. A Word file has no permanent
+    ids, so CardMirror offers to add a small bookmark at the header (as
+    it does for a linked copy from a Word file); if you decline, the
+    card finds the header by its text.
+  - If the file or the header can't be found, the last copy is inserted
+    and a message says it may be out of date.
+- **Manage** — the Manage button opens the library in a window laid out
+  like the [Inbox](#the-inbox).
+  - **Left:** a search box (matching as in Find; it looks in names,
+    tags, content and notes, best match first) with a **Filter** by tag
+    beside it, a sort menu, and the list. Tick several cards for a bar
+    to **Export** or **Delete** them together; each row also has its
+    own bin.
+  - **Right:** the card's name as a heading you can edit, with **Tags**
+    at its right (tick existing tags, or type to narrow the list or
+    create one); then one row of buttons: **Save**, **Delete**, **Copy
+    to clipboard**, **Export**, **Send to speech**, **Send to dropzone**
+    and the **Read mode** eye; then the content on a real, editable
+    page with the document's own styling; then a **Notes** box for your
+    own notes (never inserted with the card).
+  - Name, tags, content and notes are a draft until **Save**, which
+    fills in when there is something to save. Leaving with unsaved
+    changes asks first.
+  - A card from a file shows a link mark, says which header and file it
+    comes from, shows the file's current content read-only, and has an
+    **Open file** button. Edit its content in the file.
+  - **Active tags**, at the top, controls which quick cards appear in
+    search results. It is the same setting, and the same picker, as
+    pressing Tab on an empty search palette. (The **Filter** beside the
+    search box only narrows the list in this window.)
+  - **Import…** and **Export all** are at the top.
 
 ---
 
@@ -1550,6 +1594,51 @@ Settings → General): **Compact** shows all three side by side, and
 third peeking — click the peek or its nav pane, or use the focus shortcuts,
 to snap to it.
 
+### A second view of the same document (New Window)
+
+**New Window** (command palette; no default shortcut) opens another view
+of the document you are in. In the three-pane workspace it opens in a
+pane you pick; in single-pane on desktop it opens a second window.
+Both views show the same document: type in either and the other
+follows, with each view keeping its own scroll position, cursor, zoom,
+read mode and outline. Use it to read one part of a long file while
+writing in another.
+
+- **Names.** The views are labelled `Name:1`, `Name:2`, … on the pane
+  chips and in the window title, as in Word. The number goes away when
+  one view is left.
+- **One document.** There is one Save, one autosave setting, one undo
+  history and one unsaved-changes state. Undo in one view can reverse
+  what you typed in the other.
+- **Undo while reading.** In a view that is in read mode or the reading
+  view, Undo and Redo do nothing. Undo from a view that is not reading.
+- **Closing a view** that is not the last one never asks to save: the
+  document is still open in the other view. The save prompt appears
+  when the last view closes.
+- **Speech document.** When the document is the speech doc, sends land
+  in one of its views: the one you pinned. Pin another view to move the
+  target there; Select Speech Document lists each view on its own line.
+  If the target view is closed, the lowest-numbered remaining view
+  takes over.
+- **Reload from disk** replaces the document under every view; the views
+  stay open.
+- **Not remembered.** "Remember my last workspace" and a layout switch
+  reopen the document once.
+- **Co-editing.** A document in a co-editing session cannot have a
+  second view yet, and a session cannot be started (by command or by
+  invite) on a document that has one. Close the extra views first.
+
+- **Separate windows (single-pane).** Save works from any of the
+  document's windows, and Save As shows its dialog in the window where
+  you asked. The cloud badge shows in every window, and a "changed on
+  disk" choice made in any of them applies to the document. Reload
+  from disk replaces the document in all of its windows as one step
+  you can undo. Single-pane New Window needs the desktop app; on the
+  web, use the three-pane workspace.
+
+Opening the same file a second time still focuses the copy that is
+already open; New Window is how you get a second view on purpose.
+
 ### Moving content between panes
 
 Drag a card, or a heading from a pane's outline, into another pane to
@@ -1697,8 +1786,8 @@ starting the clock later does not move a running scroll.
 **(Fork)** **Start and pause together** (Settings → Appearance → Timer display →
 *Start and pause Auto-Scroll with the timer*, off by default). The Auto-Scroll button
 then also starts the speech clock (a speech time must be loaded; a prep clock is never
-touched), stopping Auto-Scroll pauses the clock, and pausing the clock stops
-Auto-Scroll. The timer's own Start button starts only the clock and the blue bar. Escape, Page Up/Down, Home, End and the up/down arrows
+touched), and pausing the clock stops Auto-Scroll. Stopping Auto-Scroll, however you
+stop it, leaves the clock running. The timer's own Start button starts only the clock and the blue bar. Escape, Page Up/Down, Home, End and the up/down arrows
 stop it as well. **(Fork)** While it runs, a small **Auto-Scroll** card shows the pace in
 words per minute with **◀** and **▶** buttons (**Shift**-click for bigger steps) and a
 **Stop** button; drag it by its title to move it. The buttons change the pace for this run
@@ -1771,6 +1860,12 @@ links to an online reading-speed test.
 every time you open one. A document you have switched yourself keeps its own
 choice. Lay only takes effect once a reader shown in the bar has a lay rate;
 until then everything starts on flow.
+
+A word counts once even if its formatting changes partway through — an
+underline that stops mid-word, or a highlight that switches color. When
+only part of a word is highlighted (the **U** and **S** of "United
+States"), each highlighted piece still counts as a word, since that is
+what you say aloud.
 
 Click the word count (the **Σ** button / Word Count) for the full
 breakdown — that dialog shows the read time for **every** reader on your
@@ -1969,6 +2064,60 @@ create in the speech-side slot (Slot 3 for right, Slot 1 for left) gets marked.
 Once a speech doc is marked, nothing changes, and moving a document between
 slots never marks it.
 
+### Moving and snapping a single window
+
+Two sets of commands place the window you are in on its screen. Both are
+desktop only, act on the whole CardMirror window (in the three-pane workspace
+too — slots keep their own Mod-1/2/3 moves), and have no ribbon button and no
+key by default: run them from the Search Everything palette, bind them under
+**Settings → Keyboard shortcuts**, add one as a custom ribbon button
+(**Settings → Appearance → Custom ribbon buttons**), or say them with voice
+control. They are listed under **Window** in the shortcuts reference.
+
+**On macOS, CardMirror offers once to bind the four Move Window commands to
+⌘ + the matching arrow key.** The question appears the first time you run a
+version that has these commands — at the end of the UI tour if you are new,
+otherwise shortly after launch. Saying yes means ⌘← ⌘→ ⌘↑ ⌘↓ move the
+window instead of jumping the cursor to the start or end of the line or
+document (⇧⌘ + arrows still select to there, and ⌘ + arrows keep working
+normally inside text boxes such as Find). Saying no leaves everything as it
+was. **Ask me next time** brings the question back at the next launch. Either
+way you can add, change or remove these keys at any time under **Settings →
+Keyboard shortcuts** (the **Window** group). You are not asked if you have
+already set keys for these commands yourself or use ⌘ + arrows for something
+else. Windows and Linux are not asked: both already move windows with the
+Windows / Super key and the arrows.
+
+**Move Window Left / Right / Up / Down** work the way Win+Arrow does on
+Windows: what happens depends on where the window already is.
+
+- From a free-floating window: Left and Right snap it to that half of the
+  screen, Up maximizes it, Down minimizes it.
+- From a half: Up and Down move it into the top or bottom corner on that side.
+  Pressing further into the edge you are on (Left from the left half) does
+  nothing. Pressing toward the other side restores the window to its earlier
+  size and place — so switching sides goes through the middle and takes two
+  taps.
+- From a corner: Left and Right cross straight to the other corner in that
+  row; Up from a top corner maximizes, Down from a bottom corner minimizes;
+  the other vertical step returns to the half.
+- From maximized: Left and Right snap to a half, Down restores, Up does
+  nothing.
+
+**Window: …** commands snap straight to a fixed place regardless of where the
+window is: **Left Half**, **Right Half**, the four **Corners**, **Left /
+Middle / Right Third**, **Left / Right Two Thirds**, and the six **Sixths**
+(each third split top and bottom). **Maximize Window** and **Restore Window
+Size** round out the set. Thirds and sixths are reachable only this way; the
+Move commands treat a window sitting in one as free-floating.
+
+Restore puts the window back where it was before a Move or Snap command first
+took it off its free position. CardMirror remembers that per window for the
+session; with nothing to go back to (a fresh launch, or the old spot is on a
+monitor that is gone) it centres the window at a comfortable size instead.
+Positions are judged from the window's actual geometry, so a window you have
+dragged by hand into a half or a corner counts as being there.
+
 ### Switching windows
 
 **Switch Window** (**Ctrl+Tab** by default, on macOS too) opens the Search
@@ -1991,6 +2140,17 @@ at its left, so you can see which document it is. A long name wraps onto the nex
 
 In the three-pane workspace, Ctrl+Tab keeps its existing job there: it cycles
 the focused slot's documents (hold Ctrl, tap Tab, release to switch).
+
+### Memory and CPU use **(Fork)**
+
+**Memory and CPU Use** (from the command palette, or bind it a key in the
+shortcut settings) shows what each CardMirror window is using: its documents
+(stacked ones included), whether it is the window you're in, in front, behind,
+minimized or hidden, and its memory and CPU. Each window runs as its own process,
+so these are that process's numbers. Below the windows are the other parts of the
+app: the main process, graphics, file search and so on. It updates every two
+seconds while open. **Copy** puts the numbers on the clipboard as plain text, so
+you can paste them into a bug report. CPU is a share of one core. Desktop only.
 
 ### Send-to-speech and the dropzone
 
@@ -2111,6 +2271,12 @@ in the desktop app.
    - **Groups** — a named set of recipients; sending to a group sends to
      every member. The **↑ / ↓** arrows reorder recipients and groups, and
      the Send pill lists them in that order.
+   - **Export contacts… / Import contacts…** (under the Recipients list)
+     save some or all of your recipients to a file, and add the
+     recipients in such a file that you don't already have. Export asks
+     who to include, with everyone ticked to start. Import never removes
+     or renames anyone you already have. Groups, stars and "hidden" are
+     not part of the file.
    - **Star** one recipient or group to make it the target of the
      one-keystroke commands mentioned below (starring another moves the
      star).
@@ -2139,6 +2305,22 @@ cursor (or the current selection) to your starred target without opening
 the pill; **Send to Recipient** (unbound by default — run it from the
 command bar or give it a key) does the same but asks which contact or
 group to send to first.
+
+**Subjects.** A send can carry a one-line subject (up to 120
+characters), shown in bold at the top of its row in the recipient's
+Receive pill, above the card's name. Two ways to add one while dragging
+a card over the Send pill:
+
+- Drop on the **pencil** at the end of a recipient's or group's row.
+  A small dialog asks for the subject and shows the row they will see;
+  leave it blank to send without one.
+- Drop on **Send custom** (bottom left of the pill). Its dialog lets
+  you tick any number of your contacts, and/or paste a pairing code
+  for a one-off send to someone who isn't a contact, then add a
+  subject. The preview redraws as you type.
+
+Someone on an older version still receives the card; they just don't
+see the subject. Co-editing invites have no subject.
 
 The pill's bottom does more than send. **Clicking** the pill opens it
 with **Start session** (the same flow as the Start Collaboration Session
@@ -2178,28 +2360,90 @@ row:
   cards, a hat between hats — at the nearest such slot, or at the first slot
   after the cursor with **Insert at cursor: headings go after the current
   section** on (Settings → Editing). Inserting
-  copies — the card stays in the pill until you ✕ it. A session invite shows
+  copies — the card stays in the pill until you archive or delete it. A session invite shows
   as its own row with a **Join** button, or **Watch** when you were invited
   to spectate. A bundled
   multi-selection send shows a **×N** count and is taken as one piece —
   click, drag, and ✕ all act on the whole bundle.
-- **Preview** opens the card (or the whole bundle) full-size in a read-only
-  view with a nav pane, so you can see what someone sent before it goes
-  anywhere; **Copy to clipboard** there copies the cards for pasting, and
-  **Close** (or Esc) dismisses it.
-- **Clear**, at the bottom of the list, removes everything received (a
-  sender can always send again).
+- **Preview** opens the **Inbox** on that card (see below), so you can
+  see what someone sent before it goes anywhere.
+- Each row ends with **Archive** (the lidded box) and **Delete** (the
+  bin). Archive keeps the item but takes it out of the pill and the
+  inbox; Delete removes it for good.
+- **Clear**, at the bottom of the list, empties the inbox (a sender can
+  always send again). Archived items are not touched.
+- **Inbox**, beside it, opens everything you have received in one
+  window that fills the app (also the **Open Inbox** command; **Open
+  Archive** opens it on the Archive tab). See
+  [The Inbox](#the-inbox) below.
 - Inserted cards fold in the nav pane to your current outline depth
   instead of arriving fully expanded.
 - **Mod-P** inserts the most recently received card at the cursor, and
   **Mod-Alt-Shift-P** appends it, without opening the pill (both rebindable).
   Either way the card is marked read — it is in your document now — so
   the badge and the arrival flash stop counting it; it stays in the list.
-- **Preview Received Card** opens the most recent one in the preview
+- **Preview Received Card** opens the Inbox on the most recent item
   without inserting it — unbound by default; give it a key under
-  Settings → Keyboard shortcuts. The preview's **Read mode** button shows
-  only the marked text and stays on for later previews until you turn it
-  off.
+  Settings → Keyboard shortcuts.
+
+#### The Inbox
+
+The Inbox is a window over the app with your messages listed on the
+left and the selected one on the right. Close it with the × or Esc.
+
+**The list.** Two tabs: **Inbox** and **Archive**. Every received card
+and session invite is here, newest first; click through them or use the
+up and down arrow keys. Selecting a message marks it read. Each row has
+its own **Archive** and **bin** buttons, and a tick-box under its type
+chip: tick several messages and a bar appears above the list to
+**Archive**, **Move to inbox** or **Delete** them together (Delete asks
+once first).
+
+**The Archive** is for messages you want to keep but not look at. An
+archived message is out of the inbox, the Receive pill and its counts;
+it keeps its name, note and tags, and **Move to inbox** brings it back.
+
+**Search.** The box above the tabs searches the inbox and the Archive
+together. Inbox matches come first, the Archive's below under their own
+heading. Within each, the best match is first: a match in the subject,
+then in the sender's name, then in the content (a heading, then a cite,
+then the body), then in your own tags and note. Matching is as in Find:
+case is ignored, any dash matches a hyphen, `...` matches `…`, and
+straight and curly quotes match. A tab clicked while searching ends the
+search.
+
+**Filter**, beside the search box, narrows the list (and a search) by
+who sent the message, when it arrived (today, the last 7 or 30 days),
+and tag.
+
+**The message.** For a card: a full-size, read-only view. Its outline
+starts hidden; the small tab on the view's left edge opens it and the ×
+on the outline closes it, remembered per message, and you can drag the
+line between the outline and the card to resize it. A session invite
+has no preview: it shows what you were invited to and a **Join** (or
+**Watch**) button. Above the view:
+
+- **The subject**, which you can edit to give any message a name of
+  your own. It replaces the sender's subject on your machine only and
+  shows in bold on the message's row here and in the Receive pill.
+- **Tags**: tick any of your tags in the pop-up, or type to narrow the
+  list or create a new one. Tags are yours alone.
+- **Archive**, **Delete**, **Make quick card**, **Copy to clipboard**,
+  **Send to speech** (live while there is a speech document), **Send to
+  dropzone** (live while the shelf is on in Settings), **Block sender**
+  (hides everything from that sender; undo it under Settings →
+  Collaboration → Blocked senders), and the **Read
+  mode** eye (shows only the marked text; stays on for later messages
+  until you turn it off).
+
+**Make quick card** saves the message to your
+[Quick Cards](#6-quick-cards): its subject becomes the name (or its
+first heading, with no subject), and its tags, note and content come
+along. The Inbox closes and Manage Quick Cards opens on the new card.
+
+**Notes.** The box under the view keeps a note about the message. Notes
+are yours alone, stay on this machine, and go when the message is
+deleted. A message with a note shows a small note icon in the list.
 
 The flash is configurable — **Flash the Receive pill on a new card**: once,
 every 10 seconds until you open the pill, or off.
@@ -2767,7 +3011,7 @@ Keyboard shortcuts**. They appear only on Windows.
 
 ## 15. Voice control
 
-> **Experimental — and, as of 1.17.2, commands are still unreliable.** Dictation works
+> **Experimental — and, as of 1.18.0, commands are still unreliable.** Dictation works
 > well. The single-word commands do not yet: the recognizer decodes an open
 > vocabulary, so a one-word utterance often comes back as some other word
 > and nothing fires. Calibration helps only a little. A keyword-spotting pass
@@ -3449,6 +3693,11 @@ headers shown inside each tab.
   Redo still comes first whenever there is something to redo. Any key
   bound to Redo behaves this way (Mod-Y and Mod-Shift-Z by default; see
   Settings → Keyboard shortcuts). Off by default.
+- **Dragging selects whole words** — a click-and-drag that leaves the
+  word it started in snaps to whole words, like Word. Turn it off to
+  select exactly the characters you drag over, so a selection can start
+  or stop mid-word. Double-click and triple-click drags still go by word
+  and by paragraph. On by default.
 - **Read mode: keep entire cite** — when on, read mode shows the whole of
   any cite that has read-aloud text in it — qualifications, source, date
   and all — instead of only its cite-marked and highlighted words. A cite
@@ -3688,8 +3937,23 @@ How things look. None of these change the file — only your view (see
   the body text color whatever color the words are, including the
   underline of hats and blocks. On draws it in the text's color, the way
   Word does. Display-only; the file and exports are unchanged.
+  To give underlines their own color in particular places (say, yellow
+  lines under blue analytic text), pick one under Accessibility → Color
+  overrides → Document text: **Analytic underline** (underlined text in
+  analytics), **Tag underline** (underlined text in tags), or **Cite
+  underline** (text carrying the cite style — not the rest of a cite
+  line). Each recolors only the line, never the words, leaves underlines
+  elsewhere alone, and is display-only too. Over highlighted or shaded
+  text the line stays black or white so it remains readable.
 - **Body font** — the editor's content font, including dyslexia-friendly
   options.
+  Not limited to the list: choose **Other font...** at the bottom to type
+  the name of any font installed on your computer (suggestions appear as
+  you type where the system can list them, and the × in the box clears
+  it to show the whole list). If the name is not found, a note says a
+  fallback font will be shown. A font chosen this way shows as **Other
+  font...** with its name in the box whenever you come back to Settings.
+  Display-only, like the rest.
 - **Line spacing** — the line-height multiplier, per paragraph type.
 - **Paragraph spacing** — blank space before and after each paragraph
   type, in points (distinct from line spacing, which is the gap between
@@ -3716,6 +3980,8 @@ How things look. None of these change the file — only your view (see
 - **Format nav pane entries by type** — style navigation entries by
   heading level and type (on), or as a uniform list where only
   indentation shows hierarchy (off).
+- **Nav pane text size (%)** — make the text of navigation-pane entries
+  larger or smaller, from 50 to 200 percent of the default size.
 - **Cite preview on hover** — show a card's cite-formatted text beside its
   navigation-pane entry when you hover.
 - **Flashcards-due dot** — show a red dot on the ribbon's Manage
@@ -4071,6 +4337,8 @@ use the Control key show as **⌃** and Command shortcuts as **⌘**.
 - **Interface font** — the font for the app's interface (ribbon, dialogs,
   navigation, comments), separate from the body font; includes
   dyslexia-friendly options.
+  **Other font...** at the bottom of the list takes any installed font
+  name here too.
 
 **Plugins** — the Plugins tab has its own chapter: see
 [section 20](#20-plugins-experimental).
@@ -4295,18 +4563,26 @@ doesn't cut that connection. That's what **External apps** below is
 for.
 
 **External apps.** Companion apps on your computer can insert text
-into your documents (and jump you to sources) over a local
-connection. The External apps section of this tab controls who may:
-the first time an app sends, CardMirror asks — **Always Allow / Allow
-Once / Deny** — naming the app, and remembers your answer in a list
-here where you can flip a decision or forget an app (it will ask
-again next time). The policy dropdown above the list sets the overall
-stance: **Ask for each app** (default), **Allow all** — every sender
-accepted, including older apps that don't identify themselves — or
-**Block all**. Under the default policy, an app too old to identify
-itself is turned away and CardMirror tells you to update it. Like
-Verbatim Flow, this section works regardless of the Enable plugins
-switch.
+into your documents, jump you to sources, and update the text of a
+card they previously took from you - all over a local connection. The
+External apps section of this tab controls who may: the first time an
+app sends, CardMirror asks — **Always Allow / Allow Once / Deny** —
+naming the app, and remembers your answer in a list here where you
+can flip a decision or forget an app (it will ask again next time).
+The policy dropdown above the list sets the overall stance: **Ask for
+each app** (default), **Allow all** — every sender accepted,
+including older apps that don't identify themselves — or **Block
+all**. Under the default policy, an app too old to identify itself is
+turned away and CardMirror tells you to update it. An update to a
+card arrives quietly - it changes the text in place without raising a
+window or moving your cursor - and Undo reverses it like any edit of
+your own. Only the words that changed are replaced, so highlighting,
+links and comments on the rest of the line stay put. It can only reach
+a pocket, hat, block, tag, analytic, undertag or cite: the
+body of a card is never rewritten from outside, the same way its
+quoted text is never what a companion app is given in the first
+place. Like Verbatim Flow, this section works regardless of the
+Enable plugins switch.
 
 **Connecting Ebb.** [Ebb](https://github.com/shreerammodi/ebb) is a
 flowing app with a two-way CardMirror integration: send what you're

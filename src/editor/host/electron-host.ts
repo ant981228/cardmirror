@@ -11,6 +11,7 @@
 import type { LearnOp } from '../learn-store.js';
 import type { UpdateChipState } from '../update-chip.js';
 import type { MenuRecentsPayload } from '../menu-recents.js';
+import type { WindowPlaceRequest } from '../window-placement-commands.js';
 import type { DiskBase, CloudProvider } from './types.js';
 export type ClaimResult = 'fresh' | 'journaled' | 'changed' | 'unknown';
 
@@ -110,6 +111,8 @@ export interface PairingSendIpc {
   /** Per-message compatibility floor override (session invites carry the
    *  first invite-aware version; cards keep the config-level floor). */
   minReceiverVersion?: string;
+  /** Optional subject for this send (send-subject.ts). */
+  subject?: string;
 }
 export interface PairingInboxItemIpc {
   id: string;
@@ -119,6 +122,14 @@ export interface PairingInboxItemIpc {
   senderName: string;
   senderCode: string;
   via?: string;
+  /** The sender's subject for this send, when they gave one. */
+  subject?: string;
+  /** The user's private note on this item (Inbox). */
+  note?: string;
+  /** Moved to the Archive. */
+  archived?: boolean;
+  /** The user's own tags on this item (Inbox). */
+  tags?: string[];
   receivedAt: number;
   read: boolean;
 }
@@ -252,6 +263,8 @@ interface ElectronAPI {
   getPathForFile(file: File): string;
   minimizeWindow?(): Promise<void>;
   listWindows?(): Promise<WindowListEntry[]>;
+  /** Memory and CPU use per window (perf-stats-ui.ts). Desktop only. */
+  perfStats?(): Promise<unknown>;
   focusWindow?(windowId: number): Promise<boolean>;
   syncLibraryRoots?(roots: string[]): Promise<void>;
   syncWriteFolders?(folders: string[]): Promise<void>;
@@ -305,6 +318,7 @@ interface ElectronAPI {
    *  arrives via the `cardmirror:file-index-port` window message (see
    *  file-search-client.ts). Optional: older shells lack the service. */
   requestFileIndexPort?: () => void;
+  requestDocHostPort?: () => void;
   writeFileAtPath(
     filePath: string,
     bytes: Uint8Array,
@@ -342,6 +356,7 @@ interface ElectronAPI {
   isFirstWindow(): Promise<boolean>;
   isAppQuitting?(): boolean;
   arrangeWindows?(opts: { side: 'left' | 'right'; speechPct: number }): Promise<{ speechFound: boolean; arranged: number }>;
+  placeWindow?(req: WindowPlaceRequest): Promise<{ done: boolean }>;
   /** Report this window's workspace mode to main (multi-pane vs
    *  single-pane) so the OS "Open with…" path can reuse a multi-pane
    *  window's slot picker instead of spawning a blank window. */
@@ -443,6 +458,10 @@ interface ElectronAPI {
   pairingInboxMarkAllRead?(): Promise<void>;
   /** Mark one inbox card read (absent on preloads older than this). */
   pairingInboxMarkRead?(id: string): Promise<void>;
+  pairingInboxSetNote?(id: string, note: string): Promise<void>;
+  pairingInboxSetArchived?(id: string, archived: boolean): Promise<void>;
+  pairingInboxSetTags?(id: string, tags: string[]): Promise<void>;
+  pairingInboxSetSubject?(id: string, subject: string): Promise<void>;
   /** Baked relay endpoint from the main process (same base + shared
    *  token card sharing uses) — the renderer-side rooms client falls
    *  back to this when no settings/dev override is present. Optional so
@@ -496,7 +515,7 @@ interface ElectronAPI {
   openPathCheck(path: string): Promise<{ takenByOther: boolean }>;
   openPathRegister(
     path: string,
-    opts?: { journaledBase?: DiskBase | null },
+    opts?: { journaledBase?: DiskBase | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null; compareWindowId?: number } | null>;
   openPathRelease(path: string): Promise<void>;
   cloudProvider(path: string): Promise<CloudProvider | null>;
@@ -884,6 +903,10 @@ export class ElectronHost implements Host {
   async listWindows(): Promise<WindowListEntry[]> {
     return (await api().listWindows?.()) ?? [];
   }
+  /** Memory and CPU use per window; null on an older preload. */
+  async perfStats(): Promise<unknown> {
+    return (await api().perfStats?.()) ?? null;
+  }
 
   /** Bring a window to the front; false when it's gone (or on an older
    *  preload). */
@@ -1023,6 +1046,15 @@ export class ElectronHost implements Host {
     return api().listFilesRecursive(dir, ext);
   }
 
+  /** Ask for a port to the document host; false when this build's
+   *  preload has none. */
+  requestDocHostPort(): boolean {
+    const fn = api().requestDocHostPort;
+    if (typeof fn !== 'function') return false;
+    fn();
+    return true;
+  }
+
   /** Kick the file-index-port hand-off. Returns whether the shell
    *  supports the service (older preloads don't — file search then
    *  reads as unavailable, like an empty roots list). */
@@ -1153,6 +1185,13 @@ export class ElectronHost implements Host {
   async arrangeWindows(opts: { side: 'left' | 'right'; speechPct: number }): Promise<{ speechFound: boolean; arranged: number } | null> {
     const fn = api().arrangeWindows;
     return fn ? await fn(opts) : null;
+  }
+
+  /** Move / Snap Window: place this OS window on its display. Null on an
+   *  older preload without the channel. */
+  async placeWindow(req: WindowPlaceRequest): Promise<{ done: boolean } | null> {
+    const fn = api().placeWindow;
+    return fn ? await fn(req) : null;
   }
 
   isAppQuitting(): boolean {
@@ -1379,6 +1418,22 @@ export class ElectronHost implements Host {
     await api().pairingInboxMarkRead?.(id);
   }
 
+  async pairingInboxSetNote(id: string, note: string): Promise<void> {
+    await api().pairingInboxSetNote?.(id, note);
+  }
+
+  async pairingInboxSetTags(id: string, tags: string[]): Promise<void> {
+    await api().pairingInboxSetTags?.(id, tags);
+  }
+
+  async pairingInboxSetArchived(id: string, archived: boolean): Promise<void> {
+    await api().pairingInboxSetArchived?.(id, archived);
+  }
+
+  async pairingInboxSetSubject(id: string, subject: string): Promise<void> {
+    await api().pairingInboxSetSubject?.(id, subject);
+  }
+
   async collabRelayDefaults(): Promise<{ url: string; token: string; routingCode?: string }> {
     return (await api().collabRelayDefaults?.()) ?? { url: '', token: '', routingCode: '' };
   }
@@ -1476,7 +1531,7 @@ export class ElectronHost implements Host {
 
   async openPathRegister(
     path: string,
-    opts?: { journaledBase?: DiskBase | null },
+    opts?: { journaledBase?: DiskBase | null; inherit?: boolean },
   ): Promise<{ claim: ClaimResult; provider: CloudProvider | null; compareWindowId?: number } | null> {
     const fn = api().openPathRegister;
     return (await fn(path, opts)) ?? null;

@@ -21,6 +21,7 @@ import {
   createPointAnchor,
   extendActiveEndTo,
 } from '../../src/editor/word-selection-plugin.js';
+import { settings } from '../../src/editor/settings.js';
 
 // One card body: "alpha bravo charlie delta echo"
 const TEXT = 'alpha bravo charlie delta echo';
@@ -148,6 +149,77 @@ describe('direction-based head during single-click drags', () => {
     extendActiveEndTo(view, anchor, docEnd);
     expect(view.state.selection.$head.parent.inlineContent).toBe(true);
     expect(view.state.selection.$anchor.parent.inlineContent).toBe(true);
+    view.destroy();
+  });
+
+  it('with dragSelectsWholeWords off, a drag past the first word stays character-precise', () => {
+    settings.set('dragSelectsWholeWords', false);
+    try {
+      const view = makeView();
+      const p = (o: number): number => bodyPos(view, o);
+      const anchor = createPointAnchor(view, p(2)); // mid-"alpha"
+      extendActiveEndTo(view, anchor, p(15)); // mid-"charlie", moving away
+      expect(sel(view)).toEqual([p(2), p(15)]);
+      view.destroy();
+    } finally {
+      settings.set('dragSelectsWholeWords', true);
+    }
+  });
+
+  it('with it off, Shift+click after a single click extends exactly, in both directions', () => {
+    settings.set('dragSelectsWholeWords', false);
+    try {
+      const view = makeView();
+      const p = (o: number): number => bodyPos(view, o);
+      const anchor = createPointAnchor(view, p(8)); // mid-"bravo"
+      extendActiveEndTo(view, anchor, p(22)); // Shift+click mid-"delta"
+      expect(sel(view)).toEqual([p(8), p(22)]);
+      extendActiveEndTo(view, anchor, p(3)); // Shift+click back mid-"alpha"
+      expect(sel(view)).toEqual([p(3), p(8)]);
+      view.destroy();
+    } finally {
+      settings.set('dragSelectsWholeWords', true);
+    }
+  });
+
+  it('with it off, a double-click drag still extends word by word', () => {
+    settings.set('dragSelectsWholeWords', false);
+    try {
+      const view = makeView();
+      const p = (o: number): number => bodyPos(view, o);
+      // A double-click on "bravo" (offsets 6–11): fixed word anchor.
+      const anchor = {
+        ...createPointAnchor(view, p(8)),
+        unit: { from: p(6), to: p(11) },
+        granularity: 'word' as const,
+        fixed: true,
+      };
+      extendActiveEndTo(view, anchor, p(15)); // mid-"charlie"
+      expect(sel(view)).toEqual([p(6), p(19)]); // whole "bravo charlie"
+      extendActiveEndTo(view, anchor, p(2)); // mid-"alpha"
+      expect(sel(view)).toEqual([p(0), p(11)]); // whole "alpha bravo"
+      view.destroy();
+    } finally {
+      settings.set('dragSelectsWholeWords', true);
+    }
+  });
+
+  it('with it off, no word-mode state survives the gesture', () => {
+    const view = makeView();
+    const p = (o: number): number => bodyPos(view, o);
+    const anchor = createPointAnchor(view, p(2));
+    extendActiveEndTo(view, anchor, p(15)); // setting on: upgrades to word mode
+    expect(anchor.granularity).toBe('word');
+    settings.set('dragSelectsWholeWords', false);
+    try {
+      extendActiveEndTo(view, anchor, p(16));
+      expect(sel(view)).toEqual([p(2), p(16)]);
+      expect(anchor.granularity).toBe('character');
+      expect(anchor.unit).toEqual({ from: p(2), to: p(2) });
+      expect(anchor.run ?? null).toBeNull();
+    } finally {
+      settings.set('dragSelectsWholeWords', true);
+    }
     view.destroy();
   });
 });

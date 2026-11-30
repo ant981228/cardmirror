@@ -113,14 +113,14 @@ function buildSteps(opts: { includeCreateDoc: boolean }): TourStep[] {
       title: 'Structural styles',
       body:
         'Turn a paragraph into a Pocket, Hat, Block, Tag, Analytic, or Undertag with one ' +
-        'click — or one keystroke (F4–F7 and friends; the keyboard reference lists them all).',
+        'click — or one keystroke (F4–F7 and friends; you can always look them up in the keyboard reference later).',
       target: el('formatting-panel'),
     },
     {
       id: 'char-styles',
       title: 'Character styles',
       body:
-        'F9 underlines, F10 emphasizes, F11 highlights, F8 marks the cite. The color ' +
+        'F9 underlines, F10 emphasizes, F11 highlights, F8 marks a cite. The color ' +
         'panel beside them handles highlight colors, background shading, and font color.',
       target: el('cite-panel'),
       union: el('color-panel'),
@@ -371,6 +371,7 @@ export class UiTourController {
     window.removeEventListener('keydown', this.onKey, { capture: true });
     this.root.remove();
     this.root = this.shade = this.ring = this.card = null;
+    fireTourEnd();
   }
 
   /** Leaving the interactive step in EITHER direction tidies up
@@ -653,6 +654,28 @@ function settingsDialogEl(): HTMLElement | null {
 
 let controller: UiTourController | null = null;
 
+const tourEndListeners = new Set<() => void>();
+
+/** Run `cb` once, the next time a tour ends (Done, Skip or Esc).
+ *  For one-time prompts that must follow onboarding rather than land
+ *  on top of it (window-keys-offer.ts). Returns an unsubscribe. */
+export function onNextUiTourEnd(cb: () => void): () => void {
+  tourEndListeners.add(cb);
+  return () => tourEndListeners.delete(cb);
+}
+
+function fireTourEnd(): void {
+  const cbs = [...tourEndListeners];
+  tourEndListeners.clear();
+  for (const cb of cbs) {
+    try {
+      cb();
+    } catch (err) {
+      console.warn('[ui-tour] end listener failed', err);
+    }
+  }
+}
+
 /** Start (or restart) the tour. */
 export function startUiTour(): void {
   controller?.end();
@@ -666,12 +689,20 @@ export function startUiTour(): void {
  *  and unprompted overlays on upgrade are rude — so it initializes as
  *  already-seen there without touring. Waits for either the editor
  *  chrome or the home screen (a first boot lands on home; the tour's
- *  leading step then walks creating the first document). */
-export function maybeAutoStartUiTour(): void {
-  if (settings.get('hasSeenUiTour')) return;
-  if (hasCustomizedSettings()) {
-    settings.set('hasSeenUiTour', true);
-    return;
+ *  leading step then walks creating the first document). Returns
+ *  whether a tour is on its way (true = it will start once the chrome
+ *  is ready), so callers can queue prompts behind it. */
+export function maybeAutoStartUiTour(force = false): boolean {
+  if (force) {
+    // Dev aid (see `forceUiTourForDev` in index.ts): tour this launch
+    // even on an established profile.
+    settings.set('hasSeenUiTour', false);
+  } else {
+    if (settings.get('hasSeenUiTour')) return false;
+    if (hasCustomizedSettings()) {
+      settings.set('hasSeenUiTour', true);
+      return false;
+    }
   }
   let tries = 0;
   const poll = window.setInterval(() => {
@@ -691,4 +722,5 @@ export function maybeAutoStartUiTour(): void {
       window.clearInterval(poll);
     }
   }, 500);
+  return true;
 }

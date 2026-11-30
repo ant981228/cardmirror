@@ -17,7 +17,7 @@ vi.mock('../../src/editor/plugin-jump.js', () => ({
 import { createPluginApi } from '../../src/editor/plugin-api.js';
 import { mintSourceToken } from '../../src/editor/plugin-source-token.js';
 
-const token = mintSourceToken({ docId: 'd1', docTitle: 'T', headingId: 'h1', anchor: null });
+const token = mintSourceToken({ docId: 'd1', docTitle: 'T', headingId: 'h1', scopeId: null, anchor: null });
 const view = {} as EditorView;
 
 function api() {

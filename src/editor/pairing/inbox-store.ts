@@ -19,6 +19,7 @@
 
 import { getElectronHost } from '../host/index.js';
 import { settings } from '../settings.js';
+import { cleanSubject } from './send-subject.js';
 
 export interface InboxItem {
   /** Local id minted on receipt — stable identity within this machine. */
@@ -35,10 +36,54 @@ export interface InboxItem {
   senderCode: string;
   /** Optional group label the sender fanned this out through. */
   via?: string;
+  /** The item's subject: what the sender gave it (send-subject.ts;
+   *  absent from older senders), or the name the user gave it in the
+   *  Inbox, which replaces the sender's on this machine. */
+  subject?: string;
+  /** The user's own tags on this item (Inbox), in the order added. */
+  tags?: string[];
+  /** Moved to the Archive (inbox-modal.ts): kept, but out of the main
+   *  inbox, the Receive pill and its counts. */
+  archived?: boolean;
+  /** A private note the user wrote about this item in the Inbox
+   *  (inbox-modal.ts). Local only — never sent anywhere. */
+  note?: string;
   /** Epoch ms this card landed in the inbox. */
   receivedAt: number;
   /** Whether the user has seen it (opened the Receive pill since). */
   read: boolean;
+}
+
+/** Limits on an inbox item's tags. */
+export const INBOX_TAG_MAX_LENGTH = 40;
+export const INBOX_TAGS_MAX = 30;
+/** One tag as stored: single spaces, trimmed, capped. '' if nothing is left. */
+export function cleanInboxTag(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, INBOX_TAG_MAX_LENGTH).trim() : '';
+}
+/** A tag list as stored: each cleaned, blanks dropped, one of each
+ *  (ignoring case; the first spelling wins), capped in number. */
+export function cleanInboxTags(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const r of raw) {
+    const tag = cleanInboxTag(r);
+    const key = tag.toLowerCase();
+    if (!tag || seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= INBOX_TAGS_MAX) break;
+  }
+  return out;
+}
+
+/** Longest note kept on an inbox item. */
+export const INBOX_NOTE_MAX_LENGTH = 4000;
+/** A note as stored: trailing whitespace dropped, capped. (Line breaks
+ *  inside it are the user's.) */
+export function cleanInboxNote(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, INBOX_NOTE_MAX_LENGTH) : '';
 }
 
 type Listener = (items: InboxItem[]) => void;
@@ -104,7 +149,34 @@ class InboxStore {
    *  persisted list (so unblocking restores them) but never surface in any
    *  view — list, unread count, or subscriber snapshots. */
   private visible(items: InboxItem[]): InboxItem[] {
-    return filterBlockedItems(items, settings.get('pairingBlockedCodes'));
+    return filterBlockedItems(items, settings.get('pairingBlockedCodes')).filter((it) => !it.archived);
+  }
+
+  /** The Archive: items the user moved out of the inbox (blocked senders
+   *  removed, same order as `list`). They appear nowhere else — not in
+   *  `list`, the unread count, or subscriber snapshots. */
+  archivedList(): InboxItem[] {
+    return filterBlockedItems(this.items, settings.get('pairingBlockedCodes')).filter((it) => it.archived === true);
+  }
+
+  /** Move one item to the Archive, or back to the inbox. Archiving also
+   *  marks it read (it has been dealt with). No-op for an unknown id or
+   *  an item already where it is being sent. */
+  async setArchived(id: string, archived: boolean): Promise<void> {
+    const item = this.items.find((it) => it.id === id);
+    if (!item || (item.archived === true) === archived) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { archived: _old, ...rest } = it;
+      return archived ? { ...rest, archived: true, read: true } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetArchived) await electron.pairingInboxSetArchived(id, archived);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
   }
 
   /** Snapshot, newest-last (main/storage order), blocked senders removed.
@@ -143,8 +215,10 @@ class InboxStore {
     this.fire();
   }
 
+  /** Empty the INBOX. Archived items stay: the Archive is where things
+   *  are put so that they stick around. */
   async clear(): Promise<void> {
-    this.items = [];
+    this.items = this.items.filter((it) => it.archived === true);
     const electron = getElectronHost();
     if (electron?.pairingInboxClear) {
       await electron.pairingInboxClear();
@@ -183,6 +257,80 @@ class InboxStore {
     const electron = getElectronHost();
     if (electron) {
       if (electron.pairingInboxMarkRead) await electron.pairingInboxMarkRead(id);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
+  }
+
+  /** Name an item: set (or, with an empty string, remove) its subject
+   *  on this machine. The sender is not told. No-op for an unknown id
+   *  or an unchanged subject. */
+  async setSubject(id: string, raw: string): Promise<void> {
+    const subject = cleanSubject(raw);
+    const item = this.items.find((it) => it.id === id);
+    if (!item || (item.subject ?? '') === subject) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { subject: _old, ...rest } = it;
+      return subject ? { ...rest, subject } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetSubject) await electron.pairingInboxSetSubject(id, subject);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
+  }
+
+  /** Replace one item's tags (cleaned: see `cleanInboxTags`). An empty
+   *  list removes them. No-op for an unknown id or unchanged tags. */
+  async setTags(id: string, raw: readonly string[]): Promise<void> {
+    const tags = cleanInboxTags(raw);
+    const item = this.items.find((it) => it.id === id);
+    if (!item || JSON.stringify(item.tags ?? []) === JSON.stringify(tags)) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { tags: _old, ...rest } = it;
+      return tags.length > 0 ? { ...rest, tags } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetTags) await electron.pairingInboxSetTags(id, tags);
+    } else {
+      writeLocal(this.items);
+    }
+    this.fire();
+  }
+
+  /** Every tag in use on any item — inbox and Archive alike (a tag is
+   *  offered wherever you are) — each once, A to Z. */
+  allTags(): string[] {
+    const seen = new Map<string, string>();
+    for (const it of this.items) {
+      for (const tag of it.tags ?? []) {
+        const key = tag.toLowerCase();
+        if (!seen.has(key)) seen.set(key, tag);
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+  }
+
+  /** Save (or, with an empty string, remove) the user's private note on
+   *  one item. No-op for an unknown id or an unchanged note. */
+  async setNote(id: string, raw: string): Promise<void> {
+    const note = cleanInboxNote(raw);
+    const item = this.items.find((it) => it.id === id);
+    if (!item || (item.note ?? '') === note) return;
+    this.items = this.items.map((it) => {
+      if (it.id !== id) return it;
+      const { note: _old, ...rest } = it;
+      return note ? { ...rest, note } : rest;
+    });
+    const electron = getElectronHost();
+    if (electron) {
+      if (electron.pairingInboxSetNote) await electron.pairingInboxSetNote(id, note);
     } else {
       writeLocal(this.items);
     }

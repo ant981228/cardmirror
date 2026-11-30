@@ -507,3 +507,15 @@ describe('Save As — number keys, marked count, section order', () => {
     expect(q('.pmd-save-as-location-dialog-row')!.textContent).toContain('Opens the system file dialog.');
   });
 });
+
+describe('presetCopyFor (the unread red goes into copies made for others)', () => {
+  it('Send, Read, Marked and Starred Doc are preset copies; As-Is and Custom are not', async () => {
+    const { presetCopyFor } = await import('../../src/editor/save-as-ui.js');
+    expect(presetCopyFor('sendDoc')).toBe('sendDoc');
+    expect(presetCopyFor('readDoc')).toBe('readDoc');
+    expect(presetCopyFor('markedDoc')).toBe('markedDoc');
+    expect(presetCopyFor('starredDoc')).toBe('starredDoc');
+    expect(presetCopyFor('asIs')).toBeNull();
+    expect(presetCopyFor('custom')).toBeNull();
+  });
+});

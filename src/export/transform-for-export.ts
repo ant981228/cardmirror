@@ -83,21 +83,31 @@ export function transformForExport(
 // ------------------- unread-after-marker red -------------------
 //
 /** Whether a save should bake the "unread after the marker" red into the
- *  bytes as real font colour. Only an EXPORT to Word: a copy made to hand
- *  to someone whose editor cannot draw the decoration.
+ *  bytes as real font colour.
  *
- *  Never the user's own working file, in either format. The baked red is
- *  the marker's own colour, so it merges into the marker's run; reopened,
- *  CardMirror reads all of it as marker text, and toggling the marker off
- *  DELETES it (the rest of that paragraph). It also outlives the setting
- *  and a moved marker. CardMirror redraws the red from the marker itself,
- *  so a working file loses nothing by not carrying it. */
+ *  Only a Send Doc, Read Doc or Marked Doc saved to Word: the copies
+ *  made to hand to someone else, whose editor cannot draw the red
+ *  CardMirror shows on screen.
+ *
+ *  Never anything else — not Save, autosave, a conflicted copy, a full
+ *  Save As (As-Is), a Save Custom, a recovered or converted file, and
+ *  never a `.cmir` of any kind. Those are files a document lives in or
+ *  will be opened from again, and baked red there is real colour that
+ *  outlives the setting and a moved marker. CardMirror redraws the red
+ *  from the marker itself, so such a file loses nothing by not carrying
+ *  it.
+ *
+ *  (History: baked red once merged into the marker's own run and was
+ *  deleted with the marker on reopen. Since markers became a role on the
+ *  run, not its colour, baked red reopens as plain red text; the rule
+ *  now rests on the reasons above.) */
 export function bakesUnreadRedOnSave(
   format: 'cmir' | 'docx',
-  workingCopy: boolean,
+  /** The save is one of the three copy-for-others presets. */
+  presetCopy: boolean,
   setting: boolean,
 ): boolean {
-  return setting && format === 'docx' && !workingCopy;
+  return setting && format === 'docx' && presetCopy;
 }
 
 // The `markUnreadAfterMarker` review aid tints body text after a reading

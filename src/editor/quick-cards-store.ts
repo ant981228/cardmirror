@@ -33,6 +33,16 @@ export interface QuickCard {
   tags: string[];
   /** `Slice.toJSON()` of the captured content. */
   contentJson: unknown;
+  /** The user's own note about the card (Manage Quick Cards). Not part
+   *  of what is inserted, and not searched. */
+  note?: string;
+  /** A quick card FROM A FILE: instead of holding its own content, the
+   *  card points at a header in a file, and inserting it inserts
+   *  whatever is under that header NOW (quick-card-link.ts). The card
+   *  is then a name and tags for a block you keep editing in its file.
+   *  `contentJson` is the last copy read — what search and the manager
+   *  show, and the fallback when the file cannot be read. */
+  link?: QuickCardLink;
   // ── Denormalized search keys (rebuilt whenever name/tags/content
   //    change). Kept on the record so the matcher never has to walk
   //    the slice JSON per keystroke. ──
@@ -45,6 +55,37 @@ export interface QuickCard {
   /** Epoch ms. */
   createdAt: number;
   updatedAt: number;
+}
+
+/** Longest note kept on a quick card. */
+export const QUICK_CARD_NOTE_MAX_LENGTH = 4000;
+/** A note as stored: trailing whitespace dropped, capped (the same rule
+ *  as a note on a received item). */
+export function cleanQuickCardNote(raw: unknown): string {
+  return typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, QUICK_CARD_NOTE_MAX_LENGTH) : '';
+}
+
+/** Where a quick card from a file gets its content. */
+export interface QuickCardLink {
+  /** The file's absolute path. */
+  path: string;
+  /** The file's name, for display. */
+  fileName: string;
+  /** The header's stable id in the file (.cmir; a raw Word file's ids
+   *  change on every read, so those are found by text and type). */
+  headingId: string;
+  /** The header's own text when the link was made (the fallback way to
+   *  find it, and what the manager shows). */
+  headingText: string;
+  /** Its kind: pocket / hat / block / tag / analytic. */
+  headingType: string;
+  /** The file as it was when `contentJson` was last read from it: its
+   *  last-edited time and size, and when the read happened. While the
+   *  file still has this time and size the stored copy IS the file's
+   *  content and is used as-is; any difference means read the file
+   *  first (quick-card-link.ts `storedCopyIsCurrent`). Absent = never
+   *  trust the copy. */
+  fileStamp?: { mtimeMs: number; size: number; readAt: number };
 }
 
 type Listener = (cards: QuickCard[]) => void;
@@ -112,6 +153,10 @@ export function buildQuickCard(input: {
   plainText: string;
   sourceName: string;
   createdAt?: number;
+  /** The user's note; blank means none. */
+  note?: string;
+  /** For a quick card from a file. */
+  link?: QuickCardLink;
 }): QuickCard {
   const now = Date.now();
   // De-dup tags by normalized form, keeping first display casing.
@@ -125,7 +170,10 @@ export function buildQuickCard(input: {
     }
   }
   const name = input.name.trim();
+  const note = cleanQuickCardNote(input.note);
   return {
+    ...(note ? { note } : {}),
+    ...(input.link ? { link: { ...input.link } } : {}),
     id: input.id ?? crypto.randomUUID(),
     name,
     tags,

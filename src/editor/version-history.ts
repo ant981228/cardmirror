@@ -250,7 +250,14 @@ export function formatDelta(d: SnapshotDelta): string {
  * Returns the view — caller owns destroy() (the nav panel is torn
  * down with it via the returned view's destroy hook).
  */
-export function mountVersionPreview(pane: HTMLElement, doc: PMNode, opts: { plugins?: Plugin[]; hideNav?: boolean } = {}): EditorView {
+export function mountVersionPreview(
+  pane: HTMLElement,
+  doc: PMNode,
+  /** `onNavClose`: what the outline's own × does, for a host that shows
+   *  it (the Inbox; the other previews hide the ×). `hideNav` leaves the
+   *  outline out entirely (the card preview: one card or a few). */
+  opts: { plugins?: Plugin[]; onNavClose?: () => void; hideNav?: boolean } = {},
+): EditorView {
   pane.innerHTML = '';
   const wrap = document.createElement('div');
   wrap.className = 'pmd-recover-preview-wrap';
@@ -276,7 +283,9 @@ export function mountVersionPreview(pane: HTMLElement, doc: PMNode, opts: { plug
       view.updateState(view.state.apply(tr));
     },
   });
-  const nav = opts.hideNav ? null : new NavigationPanel(navHost, { readOnly: true, onClose: () => {} });
+  const nav = opts.hideNav
+    ? null
+    : new NavigationPanel(navHost, { readOnly: true, onClose: opts.onNavClose ?? (() => {}) });
   nav?.attach(view);
   // Tear the panel down with the view (both dialogs only ever call
   // view.destroy()).

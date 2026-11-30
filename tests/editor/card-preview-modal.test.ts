@@ -183,9 +183,12 @@ describe('the Preview button on the rows', () => {
       const btn = parent.querySelector('.pmd-receive-row .pmd-row-preview') as HTMLButtonElement;
       expect(btn).toBeTruthy();
       btn.click();
+      // The row's Preview button opens the Inbox ON that card.
       expect(dialog()).not.toBeNull();
-      expect(dialog()!.querySelector('.pmd-bulk-header h2')!.textContent).toBe('Beta tag');
-      expect(dialog()!.querySelector('.pmd-card-preview-subtitle')!.textContent).toContain('Cora');
+      expect(dialog()!.classList.contains('pmd-inbox-dialog')).toBe(true);
+      expect(dialog()!.querySelector('.pmd-inbox-row-selected')!.getAttribute('data-id')).toBe('r1');
+      expect(dialog()!.querySelector('.pmd-inbox-detail-title')!.textContent).toBe('Beta tag');
+      expect(dialog()!.querySelector('.pmd-inbox-detail-sub')!.textContent).toContain('Cora');
       expect(dialog()!.querySelector('.ProseMirror')!.textContent).toContain('beta body');
       store.items = [];
     } finally {
@@ -244,9 +247,11 @@ describe('previewMostRecentReceived (the Preview Received Card command)', () => 
       id, label: tag, type: 'card', sliceJson: sliceJson(card(tag, `${tag} body`)), senderName: 'Cora', senderCode: 'AB12', receivedAt: when, read: true,
     });
     store.items = [item('r1', 'Older tag', Date.now() - 60_000), item('r2', 'Newer tag', Date.now())]; // newest last
+    // The command opens the Inbox on the newest item.
     expect(previewMostRecentReceived()).toBe(true);
-    expect(dialog()!.querySelector('.pmd-bulk-header h2')!.textContent).toBe('Newer tag');
-    expect(dialog()!.querySelector('.pmd-card-preview-subtitle')!.textContent).toContain('Cora');
+    expect(dialog()!.classList.contains('pmd-inbox-dialog')).toBe(true);
+    expect(dialog()!.querySelector('.pmd-inbox-detail-title')!.textContent).toBe('Newer tag');
+    expect(dialog()!.querySelector('.pmd-inbox-detail-sub')!.textContent).toContain('Cora');
     expect(dialog()!.querySelector('.ProseMirror')!.textContent).toContain('Newer tag body');
   });
 });

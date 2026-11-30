@@ -135,7 +135,18 @@ interface InnerPayload {
   senderCode?: string;
   senderName?: string;
   via?: string;
+  /** Optional subject of the send. Older receivers ignore the field. */
+  subject?: string;
   item?: SendItem;
+}
+
+/** Same rule as src/editor/pairing/send-subject.ts (which this build
+ *  root cannot import): one line, trimmed, capped. Parity is pinned by
+ *  tests/desktop/pairing-subject-parity.test.ts. */
+const SUBJECT_MAX_LENGTH = 120;
+export function cleanSubject(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/\s+/g, ' ').trim().slice(0, SUBJECT_MAX_LENGTH);
 }
 
 interface InboxItem {
@@ -146,6 +157,13 @@ interface InboxItem {
   senderName: string;
   senderCode: string;
   via?: string;
+  subject?: string;
+  /** The user's private note on this item (the Inbox). Local only. */
+  note?: string;
+  /** Moved to the Archive: kept, but out of the inbox and the pill. */
+  archived?: boolean;
+  /** The user's own tags on this item (the Inbox). Local only. */
+  tags?: string[];
   receivedAt: number;
   read: boolean;
 }
@@ -618,6 +636,7 @@ async function processMessages(messages: RelayMessage[]): Promise<void> {
             senderName: typeof inner.senderName === 'string' ? inner.senderName : '',
             senderCode: typeof inner.senderCode === 'string' ? inner.senderCode : '',
             via: typeof inner.via === 'string' && inner.via ? inner.via : undefined,
+            ...(cleanSubject(inner.subject) ? { subject: cleanSubject(inner.subject) } : {}),
             receivedAt: Date.now(),
             read: false,
           },
@@ -863,6 +882,7 @@ export function registerPairingIpc(): void {
         item: SendItem;
         via?: string;
         minReceiverVersion?: string;
+        subject?: string;
       },
     ): Promise<{ ok: number; fail: number; authFail: number }> => {
       const targets = Array.isArray(payload?.recipientCodes)
@@ -896,6 +916,9 @@ export function registerPairingIpc(): void {
               senderCode,
               senderName: config.displayName,
               via: payload.via,
+              // Omitted when blank: a send with no subject is byte-for-byte
+              // what it was before subjects existed.
+              subject: cleanSubject(payload.subject) || undefined,
               item: {
                 label: payload.item.label,
                 type: payload.item.type,
@@ -949,10 +972,52 @@ export function registerPairingIpc(): void {
     await persistInbox();
   });
 
+  // Clear empties the INBOX; archived items stay (that is what the
+  // Archive is for).
   ipcMain.handle('host:pairing-inbox-clear', async () => {
     await ensureInboxLoaded();
-    if (inbox.length === 0) return;
-    inbox = [];
+    const kept = inbox.filter((it) => it.archived === true);
+    if (kept.length === inbox.length) return;
+    inbox = kept;
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's tags on one item (the Inbox). The renderer cleans them
+  // (inbox-store.ts `cleanInboxTags`); this keeps only sane strings so a
+  // bad call cannot bloat the file. An empty list removes them.
+  ipcMain.handle('host:pairing-inbox-set-tags', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const tags = Array.isArray(raw)
+      ? raw
+          .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
+          .map((t) => t.slice(0, 40))
+          .slice(0, 30)
+      : [];
+    const item = inbox.find((it) => it.id === id);
+    if (!item || JSON.stringify(item.tags ?? []) === JSON.stringify(tags)) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { tags: _old, ...rest } = it;
+      return tags.length > 0 ? { ...rest, tags } : rest;
+    });
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // Move one item to the Archive (also marks it read) or back.
+  ipcMain.handle('host:pairing-inbox-set-archived', async (_event, id: string, archived: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const to = archived === true;
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.archived === true) === to) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { archived: _old, ...rest } = it;
+      return to ? { ...rest, archived: true, read: true } : rest;
+    });
     broadcastInbox();
     await persistInbox();
   });
@@ -972,6 +1037,40 @@ export function registerPairingIpc(): void {
     await ensureInboxLoaded();
     if (!inbox.some((it) => it.id === id && !it.read)) return;
     inbox = inbox.map((it) => (it.id === id ? { ...it, read: true } : it));
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's own name for one item (the Inbox's subject field): it
+  // replaces the sender's subject on this machine. Empty removes it.
+  ipcMain.handle('host:pairing-inbox-set-subject', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const subject = cleanSubject(raw);
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.subject ?? '') === subject) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { subject: _old, ...rest } = it;
+      return subject ? { ...rest, subject } : rest;
+    });
+    broadcastInbox();
+    await persistInbox();
+  });
+
+  // The user's private note on one item (the Inbox). Empty removes it.
+  // Same shape as the others: no change → no broadcast, no write.
+  ipcMain.handle('host:pairing-inbox-set-note', async (_event, id: string, raw: unknown) => {
+    if (typeof id !== 'string' || !id) return;
+    await ensureInboxLoaded();
+    const note = typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, 4000) : '';
+    const item = inbox.find((it) => it.id === id);
+    if (!item || (item.note ?? '') === note) return;
+    inbox = inbox.map((it) => {
+      if (it.id !== id) return it;
+      const { note: _old, ...rest } = it;
+      return note ? { ...rest, note } : rest;
+    });
     broadcastInbox();
     await persistInbox();
   });

@@ -10,7 +10,7 @@
  */
 import type { Node as PMNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
-import { undoDepth } from 'prosemirror-history';
+import { docUndoDepth as undoDepth } from './doc-views.js';
 import { schema } from '../schema/index.js';
 import { newHeadingId } from '../schema/ids.js';
 import { settings } from './settings.js';
