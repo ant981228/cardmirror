@@ -11197,6 +11197,9 @@ async function mountFromSpawnPayload(
 // reload the page, and let the startup-recovery flow silently
 // reopen them in the new layout. On cancel: revert the setting.
 let modeSwitchInFlight = false;
+/** Set for a switch started in a window whose document is journaled by
+ *  another window of the same document (see handleModeSwitchInner). */
+let modeSwitchDocJournaledElsewhere = false;
 settings.subscribe((s, meta) => {
   if (modeSwitchInFlight) return;
   // The mobile shell forces single-doc rendering without writing the
@@ -11230,6 +11233,7 @@ async function handleModeSwitch(newValue: boolean): Promise<void> {
     );
     settings.set('multiDocWorkspace', BOOT_MULTI_DOC_WORKSPACE);
     modeSwitchInFlight = false;
+    modeSwitchDocJournaledElsewhere = false;
   }
 }
 
@@ -11272,6 +11276,7 @@ async function handleModeSwitchInner(newValue: boolean): Promise<void> {
     // subscriber from re-running and looping.
     settings.set('multiDocWorkspace', BOOT_MULTI_DOC_WORKSPACE);
     modeSwitchInFlight = false;
+    modeSwitchDocJournaledElsewhere = false;
     return;
   }
   try {
@@ -11281,6 +11286,12 @@ async function handleModeSwitchInner(newValue: boolean): Promise<void> {
     // restores the docs in the new layout.
     const electronHost = getElectronHost();
     let remoteDocs: ModeSwitchDoc[] = [];
+    // A document open in several windows (New Window) is ONE document:
+    // only the window doing its file work journals it. If that is another
+    // window, it journals and reports the document as it closes — noted
+    // NOW, because once it has closed this window inherits the file work
+    // and would journal the same document a second time, as a copy.
+    modeSwitchDocJournaledElsewhere = fileWorkIsElsewhere();
     if (electronHost) {
       await electronHost.journalAndCloseOtherWindows();
     } else if (newValue) {
@@ -11334,6 +11345,7 @@ async function handleModeSwitchInner(newValue: boolean): Promise<void> {
     );
     settings.set('multiDocWorkspace', BOOT_MULTI_DOC_WORKSPACE);
     modeSwitchInFlight = false;
+    modeSwitchDocJournaledElsewhere = false;
     return;
   }
   window.location.reload();
@@ -11381,6 +11393,10 @@ async function journalAllForModeSwitch(): Promise<ModeSwitchDoc[]> {
   if (multiDocActive && multiDocJournalAll) {
     return await multiDocJournalAll();
   }
+  // One of several windows of a document whose file work another window
+  // does: that window journals it. Journaling here too reopened every
+  // window as its own unlinked copy of the document.
+  if (fileWorkIsElsewhere() || modeSwitchDocJournaledElsewhere) return [];
   // Untouched onboarding starter — nothing real is open in this
   // window. Journaling it would reopen a redundant Untitled doc
   // in the new layout.
