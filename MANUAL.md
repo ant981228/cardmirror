@@ -1178,7 +1178,10 @@ available from **any window**.
     changes asks first.
   - A card from a file shows a link mark, says which header and file it
     comes from, shows the file's current content read-only, and has an
-    **Open file** button. Edit its content in the file.
+    **Open file** button. Edit its content in the file. **Unlink**
+    (after a confirmation) cuts it loose: the card keeps the content the
+    file has at that moment as its own, stops following the file, and is
+    edited here like any other card. The file is not changed.
   - **Active tags**, at the top, controls which quick cards appear in
     search results. It is the same setting, and the same picker, as
     pressing Tab on an empty search palette. (The **Filter** beside the
@@ -2115,7 +2118,11 @@ connected to its source. There are two flavors, and the difference is simple —
   been saved yet keeps them until it is closed.
 - **Insert Linked Copy from a File** — open the Search Everything palette, dive
   into the source file, land on a heading — or on a card's tag, to copy just
-  that one card — and press **Mod-Enter**. The source
+  that one card — and press **Mod-Enter**. Or run the *Insert Linked Copy from
+  a File* command: it opens the bar for this one job, listing only files and
+  folders (no commands, settings or quick cards), where **Enter** on a file
+  goes inside it and **Enter** on a heading inserts the linked copy. Re-pick
+  source and *Add Quick Card from File* use the same bar. The source
   can be a `.cmir` or a Word `.docx`; for a Word file CardMirror adds a small,
   invisible bookmark so it can find the section again (nothing else changes), and
   declines if it can't. *(Making and refreshing a copy from a file is
@@ -2497,7 +2504,7 @@ Keyboard shortcuts**. They appear only on Windows.
 
 ## 15. Voice control
 
-> **Experimental — and, as of 1.18.1, commands are still unreliable.** Dictation works
+> **Experimental — and, as of 1.18.2, commands are still unreliable.** Dictation works
 > well. The single-word commands do not yet: the recognizer decodes an open
 > vocabulary, so a one-word utterance often comes back as some other word
 > and nothing fires. Calibration helps only a little. A keyword-spotting pass

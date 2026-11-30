@@ -5,6 +5,33 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## 1.18.2 — 2026-11-30
+
+### Added
+
+- **Unlink a quick card from its file.** A quick card made with Add
+  Quick Card from File has an **Unlink** button in Manage Quick Cards.
+  After a confirmation the card keeps the content the file has at that
+  moment as its own, stops following the file, and can be edited in
+  the window like any other quick card. The file is not changed.
+
+### Changed
+
+- **The search bar for picking a header lists only files.** Insert
+  Linked Copy from a File, a linked copy's Re-pick source, and Add
+  Quick Card from File open the bar for one job: finding a file and a
+  header in it. It now shows only files and folders there (no
+  commands, settings, quick cards or windows), and Enter on a file
+  goes inside it instead of opening it. The ordinary search bar is
+  unchanged.
+
+### Fixed
+
+- **Add Quick Card from File: dialogs hidden behind Manage Quick
+  Cards.** Started from the window's Add from file… button, the name
+  and tags box, and the question about bookmarking a Word file, came
+  up behind the window. They now appear on top.
+
 ## 1.18.1 — 2026-11-30
 
 ### Fixed

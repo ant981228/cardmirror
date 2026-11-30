@@ -5,6 +5,34 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## 1.18.2 — 2026-11-30
+
+### Added: Unlink for file-linked quick cards
+
+- `quick-cards-manage-ui.ts` `unlinkCard`: resolves the card first
+  (`currentQuickCardContent`, so the copy kept is the file's current
+  section, or the stored copy with the reason when the file or header is
+  missing), confirms, then upserts the card without `link`. Valid
+  unsaved name / tags / note drafts are carried. A `.docx` bookmark
+  written at link time is left in the file.
+
+### Changed: pick-a-file mode in the search palette
+
+- `pickFileOnly` (= `transcludeMode || pickHeader`) in
+  `quick-card-search-ui.ts`. `prefixOf` replaces `parsePrefix` at the
+  three call sites and returns the `f` source for the whole input, so
+  only the file source (and `/`, `/c` browsing) runs. Enter or click on
+  a file calls `enterInFile`; Tab does not open the tag filter; the
+  placeholder and hint strip are specific to the mode. Add Quick Card
+  from File no longer seeds `f `.
+
+### Fixed: dialogs under the Manage Quick Cards window
+
+- `.pmd-qc-add-overlay` raised to z-index 1350 (manager 1200, palette
+  1300, route dialogs 1400). The `.docx` bookmark consent uses
+  `confirmDialog` (route overlay, overlay stack) in place of
+  `showConfirm` (backdrop at 1000).
+
 ## 1.18.1 — 2026-11-30
 
 ### Fixed: layout switch journaled a multi-window document once per window
