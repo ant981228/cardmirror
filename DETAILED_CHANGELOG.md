@@ -5,6 +5,22 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## 1.18.1 — 2026-11-30
+
+### Fixed: layout switch journaled a multi-window document once per window
+
+- In single-pane, every window of a document opened with New Window
+  ran `journalAllForModeSwitch` and wrote a journal under its own uid,
+  so the post-reload recovery reopened one unlinked copy per window.
+  Now only the window doing the document's file work journals it:
+  `journalAllForModeSwitch` returns nothing when `fileWorkIsElsewhere()`.
+- A switch started in a secondary window records that fact before the
+  other windows close (`modeSwitchDocJournaledElsewhere`), because once
+  the primary has closed the toggling window inherits the file work and
+  would otherwise journal the same document again.
+- Three-pane to single-pane was already once per document
+  (`representsDocument`). Views collapse to one across a switch.
+
 ## 1.18.0 — 2026-11-29
 
 ### Added: subjects on card sends; Send Custom; subject pencils

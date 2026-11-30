@@ -5,6 +5,15 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## 1.18.1 — 2026-11-30
+
+### Fixed
+
+- **Switching to the three-pane workspace with a document open in
+  several windows.** Each New Window of the document came back as its
+  own separate copy, and the copies did not stay in sync. The document
+  now comes back once, in one pane.
+
 ## 1.18.0 — 2026-11-29
 
 ### Added
