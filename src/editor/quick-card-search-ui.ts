@@ -1082,6 +1082,8 @@ function enterVerb(source: PaletteResult['source']): string {
 }
 
 const SEARCH_PLACEHOLDER = 'Search…';
+/** Placeholder while the bar is only for finding a file and a header. */
+const PICK_FILE_PLACEHOLDER = 'Find a file, then pick a header…';
 
 /** The folder-priority sections from settings, for index queries. */
 function fileSearchPriority(): FolderPriority {
@@ -1110,6 +1112,22 @@ class QuickCardSearchUI {
   /** When set, choosing a header RE-TARGETS this existing zone (Re-pick source)
    *  instead of inserting a new one. Located by identity at replace time. */
   private rePickTarget: { pos: number; identity: string } | null = null;
+
+  /** The bar was opened ONLY to navigate to a file and choose a header
+   *  in it (Insert Linked Copy from a File, a linked copy's Re-pick
+   *  source, Add Quick Card from File). Then it lists files and folders
+   *  and nothing else — no commands, settings, quick cards, dropzone or
+   *  windows — and a file is something to go INTO, not to open. */
+  private get pickFileOnly(): boolean {
+    return this.transcludeMode || this.pickHeader != null;
+  }
+
+  /** The typed text split into source prefix and query. In pick-a-file
+   *  mode there are no letter prefixes: everything typed is a file-name
+   *  query (so "c budget" looks for a file, not a command). */
+  private prefixOf(raw: string): { prefix: Prefix; query: string } {
+    return this.pickFileOnly ? { prefix: 'f', query: raw } : parsePrefix(raw);
+  }
 
   private results: PaletteResult[] = [];
   /** Materialized head of the current query's ranked results (every
@@ -1285,6 +1303,7 @@ class QuickCardSearchUI {
     this.unsubscribe = quickCardsStore.subscribe(() => this.runSearch());
 
     if (opts.initialQuery) this.input.value = opts.initialQuery;
+    this.input.placeholder = this.pickFileOnly ? PICK_FILE_PLACEHOLDER : SEARCH_PLACEHOLDER;
     this.runSearch();
     // Wake the file-index service NOW instead of on the first keystroke:
     // configure kicks its revalidation (once per palette open, matching
@@ -1350,7 +1369,7 @@ class QuickCardSearchUI {
 
   /** Whether the bar is open on the `w ` (Switch Window) source. */
   isInWindowMode(): boolean {
-    return !!this.root && !this.inFile && parsePrefix(this.input.value).prefix === 'w';
+    return !!this.root && !this.inFile && this.prefixOf(this.input.value).prefix === 'w';
   }
 
   /** Move the highlighted row — Switch Window pressed again while open
@@ -1473,7 +1492,8 @@ class QuickCardSearchUI {
           void this.enterInFile();
           break;
         }
-        if (this.browseActive) break;
+        // Browsing folders, or picking a file: no quick cards to filter.
+        if (this.browseActive || this.pickFileOnly) break;
         // Otherwise: the quick-card tag filter.
         this.openTagFilter();
         break;
@@ -1525,7 +1545,7 @@ class QuickCardSearchUI {
       return;
     }
     if (this.browseActive) this.resetBrowseState();
-    const { prefix, query } = parsePrefix(this.input.value);
+    const { prefix, query } = this.prefixOf(this.input.value);
     if (prefix === 'f') {
       this.runFileSearch(query);
       return;
@@ -2081,7 +2101,7 @@ class QuickCardSearchUI {
       this.rerunPreservingView();
       return;
     }
-    const { prefix, query } = parsePrefix(this.input.value);
+    const { prefix, query } = this.prefixOf(this.input.value);
     const fileVisible = prefix === 'f' || (prefix === null && query.trim() !== '');
     if (!fileVisible) return;
     this.rerunPreservingView();
@@ -2350,7 +2370,7 @@ class QuickCardSearchUI {
     const { savedQuery, returnBrowse } = this.inFile;
     this.inFile = null;
     if (returnBrowse) this.browseLocation = returnBrowse.location;
-    this.input.placeholder = SEARCH_PLACEHOLDER;
+    this.input.placeholder = this.pickFileOnly ? PICK_FILE_PLACEHOLDER : SEARCH_PLACEHOLDER;
     this.input.value = savedQuery;
     this.runSearch();
     if (returnBrowse) {
@@ -2384,11 +2404,11 @@ class QuickCardSearchUI {
 
     if (this.results.length > 0) segs.push('↑↓ navigate');
     if (sel) {
-      segs.push(`↵ ${enterVerb(sel.source)}`);
+      segs.push(`↵ ${this.pickFileOnly && sel.source === 'file' ? 'search inside' : this.pickHeader && sel.source === 'fileobject' ? 'choose' : enterVerb(sel.source)}`);
       // Alt+Enter (insert at end of doc) only applies to inserts.
-      if (isInsertSource(sel.source)) segs.push('⌥↵ at end');
+      if (isInsertSource(sel.source) && !this.pickHeader) segs.push('⌥↵ at end');
       // In-file: any header can be transcluded (live zone) instead of copied.
-      if (inFile && sel.source === 'fileobject' && !this.transcludeMode) {
+      if (inFile && sel.source === 'fileobject' && !this.pickFileOnly) {
         segs.push('⌘↵ transclude');
       }
     }
@@ -2396,8 +2416,8 @@ class QuickCardSearchUI {
     // nothing while already inside a file.
     if (!inFile) {
       if (sel?.source === 'folder') segs.push('⇥ enter folder');
-      else if (sel?.source === 'file') segs.push('⇥ search inside');
-      else if (!this.browseActive) segs.push('⇥ tags');
+      else if (sel?.source === 'file') { if (!this.pickFileOnly) segs.push('⇥ search inside'); }
+      else if (!this.browseActive && !this.pickFileOnly) segs.push('⇥ tags');
     }
     if (sel?.source === 'file') segs.push(sel.pinned ? 'alt+p unpin' : 'alt+p pin');
     // Outline browse (in-file, empty query) → mention collapse.
@@ -2690,9 +2710,9 @@ class QuickCardSearchUI {
         });
       return;
     }
-    // Pick mode: a file is somewhere to look for a header, not something
-    // to open; a header is what was asked for.
-    if (this.pickHeader && result.source === 'file') {
+    // Picking a header (a linked copy, or a quick card from a file): a
+    // file is somewhere to look for the header, not something to open.
+    if (this.pickFileOnly && result.source === 'file') {
       void this.enterInFile();
       return;
     }

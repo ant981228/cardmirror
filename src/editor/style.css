@@ -6097,6 +6097,13 @@ html.pmd-nav-flat .pmd-nav-type-analytic:hover .pmd-nav-label {
 .pmd-route-overlay {
   z-index: 1400;
 }
+/* The quick card name-and-tags dialog can be opened FROM Manage Quick
+   Cards (Add from file…, z 1200) and after the search palette (1300):
+   at the shared 1000 it came up behind the manager. Below the route
+   dialogs (1400), which it can itself raise (the duplicate-name question). */
+.pmd-qc-add-overlay {
+  z-index: 1350;
+}
 
 .pmd-settings-dialog {
   background: var(--pmd-c-bg);

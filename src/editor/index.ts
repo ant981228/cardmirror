@@ -690,7 +690,6 @@ export function runAddQuickCardFromFile(): void {
     openFilePath: openFileByPath,
     docPath: view ? getViewDocPath(view) : null,
     // Start in file search: the first thing to pick is the file.
-    initialQuery: 'f ',
     pickHeader: (pick) => void finishAddQuickCardFromFile(pick),
   });
   showToast('Pick a file (Tab or Enter opens it), then the header to make a quick card from.');

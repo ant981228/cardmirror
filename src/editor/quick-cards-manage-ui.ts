@@ -760,6 +760,14 @@ class QuickCardsManageUI {
         });
       });
     }
+    // A card from a file: cut it loose, so it keeps its own copy and is
+    // edited here like any other quick card.
+    const unlinkBtn = toolButton('pmd-qc-manage-unlink', 'link-broken', 'Unlink');
+    unlinkBtn.el.hidden = !card.link;
+    if (card.link) {
+      unlinkBtn.el.title = `Stop reading this card from ${card.link.fileName} and edit it here instead`;
+      unlinkBtn.el.addEventListener('click', () => void this.unlinkCard(card));
+    }
     // Send the card AS SHOWN (unsaved edits included) to the speech
     // document / the dropzone shelf; each is live only while its
     // destination exists (card-send-buttons.ts).
@@ -798,7 +806,7 @@ class QuickCardsManageUI {
     });
     const status = document.createElement('span');
     status.className = 'pmd-qc-manage-status';
-    toolbar.append(saveBtn.el, deleteBtn.el, openFileBtn.el, copyBtn.el, exportBtn.el, sendButtons.speech, sendButtons.dropzone, readBtn.el, status);
+    toolbar.append(saveBtn.el, deleteBtn.el, openFileBtn.el, unlinkBtn.el, copyBtn.el, exportBtn.el, sendButtons.speech, sendButtons.dropzone, readBtn.el, status);
     this.detailEl.appendChild(toolbar);
     this.refreshDirty = (): void => {
       const dirty = this.isDirty();
@@ -1008,6 +1016,50 @@ class QuickCardsManageUI {
   }
 
   // ── Mutations ─────────────────────────────────────────────────────
+
+  /** Unlink a card from its file: it keeps the content the file has NOW
+   *  (read fresh, so the copy it is left with is current) as its own,
+   *  and from then on is edited here. The file is not touched. */
+  private async unlinkCard(card: QuickCard): Promise<void> {
+    const link = card.link;
+    if (!link) return;
+    // Read the file first, so the question can say what will be kept.
+    const out = await currentQuickCardContent(card);
+    const keeping = out.problem
+      ? `${linkProblemMessage(out.problem, link)} The card will keep the last copy it has, which may be out of date.`
+      : 'The card will keep the content the file has right now.';
+    const ok = await confirmDialog(
+      `Unlink “${card.name}” from “${link.headingText}” in ${link.fileName}?\n\n` +
+        `${keeping} After that it no longer follows the file: you edit it here, and changes to the file do not reach it. ` +
+        'The file itself is not changed. This cannot be undone.',
+      { title: 'Unlink this quick card?', okLabel: 'Unlink' },
+    );
+    if (!ok || this.selectedId !== card.id) return;
+    // The freshest copy: what was just read, else what the library holds.
+    const latest = out.refreshed ?? quickCardsStore.list().find((c) => c.id === card.id) ?? card;
+    // Unsaved name, tags and notes come along when they are valid.
+    const draftName = this.draftName.trim();
+    const name = draftName && !findDuplicate(this.cards, draftName, this.draftTags, card.id) ? draftName : latest.name;
+    const unlinked = buildQuickCard({
+      id: card.id,
+      createdAt: card.createdAt,
+      name,
+      tags: name === draftName ? this.draftTags : latest.tags,
+      contentJson: latest.contentJson,
+      plainText: latest.textLower,
+      sourceName: card.sourceName,
+      note: this.draftNote,
+      // no `link`: the card owns its content from here on
+    });
+    this.contentDirty = false;
+    this.draftName = unlinked.name;
+    this.draftTags = [...unlinked.tags];
+    this.draftNote = unlinked.note ?? '';
+    await quickCardsStore.upsert(unlinked);
+    this.renderList();
+    await this.renderDetail();
+    showToast(`Unlinked “${unlinked.name}”. It now keeps its own copy.`);
+  }
 
   private async saveCard(card: QuickCard): Promise<void> {
     const name = this.draftName.trim();

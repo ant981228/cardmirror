@@ -13,7 +13,6 @@ import type { Node as PMNode } from 'prosemirror-model';
 import { settings } from './settings.js';
 import { chooseSourceRef, resolveHeadingIdAt } from './transclusion.js';
 import { ensureHeadingAnchor } from '../anchor-docx.js';
-import { showConfirm } from './confirm-dialog.js';
 import { confirmDialog } from './text-prompt.js';
 import { RACY_WINDOW_MS, resolveQuickCard, type LinkFileReader, type ResolvedQuickCard } from './quick-card-link.js';
 
@@ -127,15 +126,15 @@ export async function ensureDocxHeaderBookmark(opts: {
   const anchor = await ensureHeadingAnchor(file.bytes, srcPara, opts.headingId, opts.headingText);
   if (!anchor.ok) return { anchored: false, reason: 'untrackable' };
   if (!anchor.added) return { anchored: true, headingId: anchor.headingId, wrote: false };
-  const consented = await showConfirm({
-    title: `Add a bookmark to “${opts.fileName}”?`,
-    message:
-      'This writes a small bookmark at the header in the Word file, so the quick card keeps following ' +
+  // confirmDialog, not showConfirm: this is asked from Manage Quick Cards
+  // (Add from file…), and showConfirm's backdrop sits BELOW that window,
+  // so the question was hidden behind it.
+  const consented = await confirmDialog(
+    'This writes a small bookmark at the header in the Word file, so the quick card keeps following ' +
       'that header even if it is renamed or another header has the same text. Nothing else in the file changes.\n\n' +
       'Without it, the quick card finds the header by its text.',
-    confirmLabel: 'Add bookmark',
-    cancelLabel: 'Use text instead',
-  });
+    { title: `Add a bookmark to “${opts.fileName}”?`, okLabel: 'Add bookmark', cancelLabel: 'Use text instead' },
+  );
   if (!consented) return { anchored: false, reason: 'declined' };
   for (;;) {
     const written = await electron.writeSourceAnchor(opts.path, ref.ref, ref.base, roots, opts.path, anchor.bytes);

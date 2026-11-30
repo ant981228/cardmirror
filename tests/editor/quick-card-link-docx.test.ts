@@ -24,8 +24,9 @@ vi.mock('../../src/editor/host/index.js', async (importOriginal) => {
     }),
   };
 });
-vi.mock('../../src/editor/confirm-dialog.js', () => ({
-  showConfirm: async () => {
+vi.mock('../../src/editor/text-prompt.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/editor/text-prompt.js')>()),
+  confirmDialog: async () => {
     disk.asked++;
     return disk.confirm;
   },

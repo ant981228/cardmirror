@@ -386,6 +386,50 @@ describe('quick cards from a file', () => {
     expect(win().querySelector('.pmd-qc-manage-link-notice')!.textContent).toContain('may be out of date');
   });
 
+  it('Unlink asks, then the card keeps the file\'s current content as its own and becomes editable here', async () => {
+    for (const c of quickCardsStore.list()) await quickCardsStore.remove(c.id);
+    await writeFile('before unlinking');
+    const { linkToHeadingAt, sliceOfHeading } = await import('../../src/editor/quick-card-link.js');
+    const { collectHeadings, computeHeadingRange } = await import('../../src/editor/headings.js');
+    const old = blocksFile('a stale copy');
+    const entry = collectHeadings(old, { skipCite: true }).find((h) => h.id === 'BLK1')!;
+    const made = linkToHeadingAt(old, computeHeadingRange(old, entry)!.from, FILE, 'Blocks.cmir')!;
+    const linked = buildQuickCard({ name: 'to unlink', tags: ['adv'], contentJson: sliceOfHeading(old, made.found).toJSON(), plainText: 'a stale copy', sourceName: '', link: made.link });
+    await quickCardsStore.upsert(linked);
+    await quickCardsManageUI.open({ selectId: linked.id });
+    await wait(120);
+    const stored = () => quickCardsStore.list().find((c) => c.id === linked.id)!;
+    const unlink = win().querySelector<HTMLButtonElement>('.pmd-qc-manage-unlink')!;
+    expect(unlink.hidden).toBe(false);
+    expect(unlink.textContent).toBe('Unlink');
+    const answer = async (label: string): Promise<void> => {
+      await wait(80);
+      [...document.querySelectorAll<HTMLButtonElement>('.pmd-route-overlay button')].find((b) => b.textContent === label)!.click();
+      await wait(120);
+    };
+    // Cancel: still linked.
+    unlink.click();
+    await answer('Cancel');
+    expect(stored().link).toBeDefined();
+    // Confirm: no link, the FILE's current content (not the stale copy), same name and tags.
+    win().querySelector<HTMLButtonElement>('.pmd-qc-manage-unlink')!.click();
+    await answer('Unlink');
+    expect(stored().link).toBeUndefined();
+    expect(stored().textLower).toContain('before unlinking');
+    expect(stored().textLower).not.toContain('stale');
+    expect([stored().name, stored().tags]).toEqual(['to unlink', ['adv']]);
+    // The window now treats it as an ordinary card.
+    expect(win().querySelector('.pmd-qc-manage-link-notice')).toBeNull();
+    expect(win().querySelector<HTMLButtonElement>('.pmd-qc-manage-unlink')!.hidden).toBe(true);
+    expect(win().querySelector<HTMLButtonElement>('.pmd-qc-manage-open-file')!.hidden).toBe(true);
+    expect(win().querySelector<HTMLElement>('.pmd-qc-manage-editor .ProseMirror')!.getAttribute('contenteditable')).toBe('true');
+    // A later edit to the file no longer reaches it.
+    await writeFile('edited after unlinking');
+    const { currentQuickCardContent } = await import('../../src/editor/quick-card-link-io.js');
+    const out = await currentQuickCardContent(stored());
+    expect(out.slice!.content.textBetween(0, out.slice!.content.size, ' ')).toContain('before unlinking');
+  });
+
   it('there is an Add from file button in the header, and the command exists', async () => {
     await quickCardsManageUI.open();
     await wait();
