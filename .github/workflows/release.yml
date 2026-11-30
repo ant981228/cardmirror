@@ -299,13 +299,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Un-draft the release
+      - uses: actions/checkout@v4
+      - name: Gather stray drafts, publish live, check the files
         # Standing preference: once every platform's build/upload succeeds,
         # publish straight to live rather than leaving a draft sitting around
         # for a human to click "Publish" — nobody but the fork owner watches
         # this repo, so there's no review-gate value in the draft stage past
         # this point. Runs after `build` (a matrix — `needs` waits for every
         # leg) so this never fires if any platform's build failed.
+        #
+        # By release ID, not tag: a build leg's electron-builder can make a
+        # second draft for the same tag (v1.17.2-bcb.7's Linux files landed
+        # on one), and `gh release edit <tag>` can't tell two drafts apart.
+        # The script moves a stray draft's files onto our release, deletes
+        # the stray, publishes ours (never a pre-release) and fails the run
+        # if an installer or updater file is missing.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ needs.prepare-release.outputs.tag }}" --draft=false --repo "${{ github.repository }}"
+        run: bash .github/scripts/publish-release.sh "${{ needs.prepare-release.outputs.tag }}" "${{ github.repository }}"

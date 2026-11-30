@@ -12,6 +12,10 @@ Upstream release details are in the sections below under
 
 ## 1.18.0-bcb.1 — 2026-11-29
 
+### Release workflow: publish by release ID, gather stray drafts
+
+On v1.17.2-bcb.7 a build leg's electron-builder created a second draft for the same tag (named after the bare version, "1.17.2-bcb.7") and put the Linux files on it; `gh release edit <tag> --draft=false` then published one draft and left the other. The publish job now runs `.github/scripts/publish-release.sh`: it lists the releases carrying the tag, picks ours (named after the tag), moves any stray draft's files onto it (by asset id, through the uploads API), deletes the stray draft, publishes ours by id with `prerelease=false`, and fails the run if a file matching the eleven required patterns (dmg, mac zip, exe, three blockmaps, three latest*.yml, AppImage, pacman) is missing. Rejected: a lock or retry inside electron-builder (the race is inside its GitHub provider). Not verified: a run that actually produces a stray draft (the selection and the file check were tested on data shaped like the bcb.7 releases); the leftover "1.17.2-bcb.7" draft is not touched (another tag's run never deletes it).
+
 ### Upstream 1.18.0 sync
 
 Upstream's own notes: [§ 1.18.0](#1180--2026-11-29) below. The merge had 20 conflicting files; the user decided the four feature overlaps (2026-11-29):
