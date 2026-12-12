@@ -5,7 +5,7 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
-## Unreleased
+## 1.19.0 — 2026-12-12
 
 ### Added: downloadable local model for the cite tools (desktop)
 

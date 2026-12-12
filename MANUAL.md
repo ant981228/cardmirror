@@ -2414,6 +2414,10 @@ model** in the row below it. Things to know:
   unlikely to come out well. If you want a different style from a
   local model, the recommended route is to fine-tune a model of your
   own on cites in that style.
+- On Windows the model needs Microsoft's Visual C++ runtime. Most
+  computers already have it; if yours doesn't, the first cite fails
+  with a message that links to Microsoft's installer. Install it and
+  format the cite again.
 - Desktop only: it is not in the web app or CardMirror Lite.
 
 ### Keys and privacy
