@@ -243,7 +243,14 @@ export function matchesAllTokens(p: string, s: string, tokens: readonly string[]
  *  Lower is better. Tiers key off the PRIMARY field (a heading's label, a
  *  file's name); a match that only lands in the SECONDARY field (a card's cite,
  *  a file's folder) is the weakest tier, so a primary hit always outranks it.
- *    0 exact · 1 prefix · 2 word-start · 3 substring · 4 secondary-only
+ *    0 exact · 1 prefix · 2 phrase at a word start · 3 phrase ·
+ *    4 word-start · 5 substring · 6 secondary-only
+ *  "Phrase" means the query's words appear together and in order, so
+ *  "nuclear war" in "Escalation to nuclear war" outranks "War with Russia
+ *  goes nuclear", which only holds both words. Single-word queries skip the
+ *  phrase tiers (a one-word "phrase" is just a substring), so they rank
+ *  exactly as before. The phrase is the tokens joined by one space, so a
+ *  label with a double space between the words falls back to the word tiers.
  *  `p` and `s` must already be lowercase — this runs per item per
  *  keystroke over the whole corpus, so callers precompute (files) or
  *  lower in their getter (in-file objects). Tokens contain no
@@ -259,12 +266,13 @@ function matchTier(
   if (!matchesAllTokens(p, s, tokens)) return null;
   if (p === q) return 0;
   if (p.startsWith(q)) return 1;
-  if (tokens.every((tok) => p.includes(tok))) return startsAtWordBoundary(p, t0) ? 2 : 3;
-  return 4;
+  if (tokens.length > 1 && p.includes(q)) return startsAtWordBoundary(p, q) ? 2 : 3;
+  if (tokens.every((tok) => p.includes(tok))) return startsAtWordBoundary(p, t0) ? 4 : 5;
+  return 6;
 }
 
 /** Order-independent multi-token AND-match, ranked by relevance tier
- *  (exact → prefix → word-start → substring → secondary-only), ties broken by
+ *  (exact → prefix → phrase → word-start → substring → secondary-only), ties broken by
  *  `tiebreak`. A stable no-op tiebreak (`() => 0`) preserves input order. An
  *  empty query returns everything, ordered only by the tiebreak.
  *  `primary`/`secondary` getters must return LOWERCASE text (see

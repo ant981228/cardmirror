@@ -148,6 +148,55 @@ describe('searchFiles — relevance tiers', () => {
   });
 });
 
+describe('searchFiles — phrase tiers', () => {
+  it('ranks the words together, in order, above the same words apart', () => {
+    // The scattered name comes first in the input and is newer, so neither
+    // input order nor recency can be what puts the phrase first.
+    const fs = [
+      file('War with Russia goes nuclear', 'a.cmir', 300),
+      file('Escalation to nuclear war', 'b.cmir', 100),
+    ];
+    expect(searchFiles(fs, 'nuclear war').map((f) => f.name)).toEqual([
+      'Escalation to nuclear war',
+      'War with Russia goes nuclear',
+    ]);
+  });
+
+  it('a phrase at a word start beats one that starts mid-word', () => {
+    const fs = [file('Microclimate change'), file('Global climate change')];
+    expect(searchFiles(fs, 'climate change').map((f) => f.name)).toEqual([
+      'Global climate change',
+      'Microclimate change',
+    ]);
+  });
+
+  it('a prefix still beats a phrase in the middle', () => {
+    const fs = [file('The climate change DA'), file('Climate change DA')];
+    expect(searchFiles(fs, 'climate change').map((f) => f.name)).toEqual([
+      'Climate change DA',
+      'The climate change DA',
+    ]);
+  });
+
+  it('words in the wrong order rank with the scattered matches', () => {
+    const fs = [file('Change the climate'), file('Climate of change'), file('Fast climate change')];
+    expect(searchFiles(fs, 'climate change').map((f) => f.name)).toEqual([
+      'Fast climate change',
+      'Change the climate',
+      'Climate of change',
+    ]);
+  });
+
+  it('single-word queries rank as before', () => {
+    const fs = [file('Rewarming notes'), file('AT: Warming'), file('Warming DA')];
+    expect(searchFiles(fs, 'warming').map((f) => f.name)).toEqual([
+      'Warming DA',
+      'AT: Warming',
+      'Rewarming notes',
+    ]);
+  });
+});
+
 describe('searchFiles — folder (relPath) matching', () => {
   it('matches a folder term via the relative path, ranked below a name hit', () => {
     const files = [
@@ -230,6 +279,14 @@ describe('searchFileObjects', () => {
       'Warming Bad',
       'Heg good',
     ]);
+  });
+
+  it('a tag holding the phrase outranks an earlier tag with the words apart', () => {
+    const tags: FileObject[] = [
+      { kind: 'tag', label: 'War with Russia goes nuclear', detail: '', from: 0, to: 5 },
+      { kind: 'tag', label: 'Escalation to nuclear war is likely', detail: '', from: 10, to: 20 },
+    ];
+    expect(searchFileObjects(tags, 'nuclear war').map((o) => o.from)).toEqual([10, 0]);
   });
 
   it('keeps same-tier matches in document (input) order', () => {
