@@ -6529,7 +6529,10 @@ function scheduleHeavyUpdate(): void {
   // Schedule via requestIdleCallback (setTimeout fallback) so the
   // nav / word-count / GC burst runs only when the browser has frame
   // budget to spare — a fixed timer would fire regardless of whether
-  // the browser is busy and collide with paint frames.
+  // the browser is busy and collide with paint frames. Passing the
+  // replaced handle keeps the burst's max wait: a partner's batches
+  // (about every 120ms) never leave a 200ms gap, and the outline must
+  // not stay stale for as long as they keep typing.
   pendingHeavyUpdate = scheduleIdle(() => {
     pendingHeavyUpdate = null;
     if (!view) return;
@@ -6551,7 +6554,7 @@ function scheduleHeavyUpdate(): void {
       needsCommentsGC = false;
       gcOrphanThreads(view);
     }
-  }, HEAVY_UPDATE_DELAY_MS);
+  }, HEAVY_UPDATE_DELAY_MS, pendingHeavyUpdate);
 }
 
 /** Journal-carried on-disk baselines for docs about to mount from a

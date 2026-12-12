@@ -582,10 +582,11 @@ export class CommentsColumn {
    *  for snappy feedback. */
   scheduleRender(): void {
     if (this.renderTimer !== null) cancelIdle(this.renderTimer);
+    // Passing the replaced handle keeps the burst's max wait.
     this.renderTimer = scheduleIdle(() => {
       this.renderTimer = null;
       this.render();
-    }, 200);
+    }, 200, this.renderTimer);
   }
 
   render(): void {

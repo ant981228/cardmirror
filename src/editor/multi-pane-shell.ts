@@ -4169,7 +4169,7 @@ function buildDocRecord(
           // have moved panes (`sendDocToSlotN`); refreshing the old
           // slot would leave this pane's count stale.
           record.owner.refreshWordCount();
-        }, 200);
+        }, 200, record.heavyUpdateTimer); // keeps the burst's max wait (see index.ts)
       }
       // Selection-only changes refresh just this pane's word-count
       // readout so the read time reflects the selection immediately,

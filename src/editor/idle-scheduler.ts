@@ -16,15 +16,33 @@
  * genuinely idle frame, however long that takes. Callers whose work
  * is a monolithic main-thread block (the palette's file parses) use
  * it so the work can never be forced into an active typing burst.
+ *
+ * The quiet period is bounded. A caller that passes the handle it is
+ * replacing (`prev`) keeps that burst's deadline: an edit stream with
+ * no `delay` gap still runs the work `maxWait` ms after its first edit,
+ * plus at most `delay` for the idle frame. A partner's co-edit batches
+ * arrive about every 120ms while they type, so without the bound the
+ * outline, word count and comments could stay stale for as long as
+ * the partner kept typing. Callers null their handle when the work
+ * runs, so the next burst starts a fresh deadline.
  */
 
 export interface IdleHandle {
   timer: ReturnType<typeof setTimeout> | null;
   idle: number | null;
+  /** Date.now() by which this burst's quiet wait ends regardless. */
+  deadline: number;
 }
 
-export function scheduleIdle(callback: () => void, delay = 200): IdleHandle {
-  const handle: IdleHandle = { timer: null, idle: null };
+export function scheduleIdle(
+  callback: () => void,
+  delay = 200,
+  prev: IdleHandle | null = null,
+  maxWait = 1000,
+): IdleHandle {
+  const now = Date.now();
+  const deadline = prev ? prev.deadline : now + maxWait;
+  const handle: IdleHandle = { timer: null, idle: null, deadline };
   const hasIdle = typeof requestIdleCallback === 'function';
   if (!Number.isFinite(delay)) {
     // The fallback can't observe idleness; 1s approximates "probably
@@ -35,11 +53,14 @@ export function scheduleIdle(callback: () => void, delay = 200): IdleHandle {
   }
   handle.timer = setTimeout(() => {
     handle.timer = null;
+    // Past the deadline the idle wait shrinks too; each reschedule
+    // would otherwise restart its cap.
+    const left = deadline + delay - Date.now();
     // The IdleDeadline arg is unused — our heavy callbacks run to
     // completion regardless of how much budget the browser advertised.
-    if (hasIdle) handle.idle = requestIdleCallback(() => callback(), { timeout: delay });
+    if (hasIdle && left > 0) handle.idle = requestIdleCallback(() => callback(), { timeout: Math.min(delay, left) });
     else callback();
-  }, delay);
+  }, Math.max(0, Math.min(delay, deadline - now)));
   return handle;
 }
 
