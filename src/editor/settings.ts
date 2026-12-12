@@ -767,6 +767,14 @@ export interface Settings {
    *  hierarchy. Display-only; doesn't touch the underlying doc.
    *  Symmetric in single-doc and multi-pane layouts. */
   formatNavPaneByType: boolean;
+  /** What a nav pane row does with a heading too long for its width:
+   *  'end' cuts off the end (the long-standing behavior), 'middle'
+   *  keeps the last few characters and cuts out the middle, 'wrap'
+   *  shows the whole heading on as many lines as it needs. Pocket, hat
+   *  and block rows only; tags and analytics always cut off at the end. Resolved
+   *  into an `html.pmd-nav-long-*` class; the desktop layouts only (the
+   *  mobile outline has its own three-line clamp). */
+  navLongHeadings: 'end' | 'middle' | 'wrap';
   /** Text size of nav pane entries, as a percentage of the built-in
    *  size (50-200). Scales the entry text only; indentation and the
    *  pane header are unchanged. Applied as the `--pmd-nav-font-scale`
@@ -1942,6 +1950,7 @@ const DEFAULTS: Settings = {
   customColorOverrides: {},
   navPaneVisible: true,
   formatNavPaneByType: true,
+  navLongHeadings: 'end',
   navFontScalePct: 100,
   timerProfile: 'college',
   timerProfiles: {
@@ -2335,6 +2344,7 @@ export interface SettingMeta {
     | 'timerFlashSeconds'
     | 'timerPrepLabel'
     | 'timerPosition'
+    | 'navLongHeadings'
     | 'enterAfterStyle'
     | 'wordCountOrder'
     | 'arrangeSpeechSide'
@@ -3552,6 +3562,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     section: 'Nav pane & indicators',
   },
   {
+    key: 'navLongHeadings',
+    label: 'Long headings in the nav pane',
+    description:
+      'What a pocket, hat or block entry in the nav pane does when its heading is too long to fit. Cut off the end shows the start of the heading. Cut off the middle also keeps the last seven non-blank characters, so headings that differ only at the end stay distinguishable. Wrap shows the whole heading on as many lines as it needs. Tags and analytics always cut off at the end.',
+    kind: 'navLongHeadings',
+    category: 'appearance',
+    section: 'Nav pane & indicators',
+    aliases: ['truncate headings', 'nav wrap', 'wrap headings', 'middle truncation', 'ellipsis', 'long tags'],
+  },
+  {
     key: 'navFontScalePct',
     label: 'Nav pane text size (%)',
     description:
@@ -4694,6 +4714,14 @@ export const CYCLABLE_SETTINGS: readonly CyclableSetting[] = [
     ],
   },
   {
+    key: 'navLongHeadings',
+    values: [
+      { value: 'end', label: 'Cut off the end' },
+      { value: 'middle', label: 'Cut off the middle' },
+      { value: 'wrap', label: 'Wrap' },
+    ],
+  },
+  {
     key: 'multiDocLayoutMode',
     values: [
       { value: 'compact', label: 'Compact' },
@@ -5104,6 +5132,8 @@ function sanitize(s: Settings): Settings {
     navPaneVisible: s.navPaneVisible === false ? false : true,
     // Default-on: only an explicit `false` disables it.
     formatNavPaneByType: s.formatNavPaneByType === false ? false : true,
+    navLongHeadings:
+      s.navLongHeadings === 'middle' || s.navLongHeadings === 'wrap' ? s.navLongHeadings : 'end',
     navFontScalePct:
       typeof s.navFontScalePct === 'number' ? clamp(Math.round(s.navFontScalePct), 50, 200) : 100,
     timerProfile:

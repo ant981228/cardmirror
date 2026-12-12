@@ -3318,6 +3318,11 @@ How things look. None of these change the file — only your view (see
 - **Format nav pane entries by type** — style navigation entries by
   heading level and type (on), or as a uniform list where only
   indentation shows hierarchy (off).
+- **Long headings in the nav pane** — what a pocket, hat or block entry
+  does when its heading is too long to fit: cut off the end (the
+  default), cut off the middle so the last seven non-blank characters
+  stay visible, or wrap onto as many lines as the heading needs. Tags
+  and analytics always cut off at the end.
 - **Nav pane text size (%)** — make the text of navigation-pane entries
   larger or smaller, from 50 to 200 percent of the default size.
 - **Cite preview on hover** — show a card's cite-formatted text beside its

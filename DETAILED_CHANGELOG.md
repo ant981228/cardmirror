@@ -46,6 +46,30 @@ in each release, see `CHANGELOG.md`.
   `tests/desktop/cite-model-runtime.test.ts`,
   `tests/desktop/local-llm.test.ts`.
 
+### Added: choice of how the nav pane shows a long heading
+
+- **Setting.** `navLongHeadings: 'end' | 'middle' | 'wrap'` (default
+  `'end'`, the previous behavior), a three-button row under Appearance →
+  Nav pane & indicators. `index.ts` resolves it into
+  `html.pmd-nav-long-middle` / `html.pmd-nav-long-wrap`, so every nav
+  pane (single-pane and the multi-pane shell) follows it.
+- **Middle.** `fillNavLabel` (nav-panel.ts) lays the label out as a head
+  span and a tail span holding the last `NAV_LABEL_TAIL_CHARS` (7)
+  non-blank characters (`navLabelTailStart`; blanks inside and after
+  ride along uncounted). The head shrinks into an ellipsis and the tail never
+  shrinks, so CSS does the truncation: nothing is measured, the pane can
+  be resized freely, and a heading that fits shows whole. A find hit's
+  `<mark>` is split across the seam when it straddles it; the label's
+  `textContent` is unchanged.
+- **Wrap.** `white-space: normal` on the label; rows were already of
+  variable height (drag, scroll-follow and the rails all measure).
+- **Scope.** Pocket, hat and block rows only (`NAV_LONG_HEADING_TYPES`
+  for the split, the row's `pmd-nav-type-*` class for the wrap rule).
+  Tags and analytics always cut off at the end.
+- **Mobile.** Unaffected: the mobile outline keeps its three-line clamp
+  and the rules are scoped to `body:not(.pmd-mobile)`.
+- Tests: `tests/editor/nav-long-headings.test.ts`.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

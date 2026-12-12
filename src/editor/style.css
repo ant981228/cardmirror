@@ -5659,6 +5659,40 @@ body.pmd-nav-resize-active {
   text-overflow: ellipsis;
 }
 
+/* Long headings (the `navLongHeadings` setting). Pocket, hat and block
+   rows only: tags and analytics always cut off at the end. Desktop
+   layouts only: the mobile outline clamps to three lines instead.
+
+   Middle: the label is a head span that shrinks into an ellipsis and a
+   tail span (the heading's last few non-blank characters) that never
+   shrinks, so a heading that fits shows whole. `pre` on the head keeps
+   a space at the seam; the tail starts on a non-blank character and
+   lets trailing spaces collapse. Only the affected rows get the spans
+   (nav-panel.ts, fillNavLabel).
+
+   Wrap: the label takes as many lines as it needs; the row's other
+   parts stay on the first line (the row aligns on the baseline). */
+html.pmd-nav-long-middle body:not(.pmd-mobile) .pmd-nav-label:has(> .pmd-nav-label-tail) {
+  display: flex;
+  text-overflow: clip;
+}
+html.pmd-nav-long-middle body:not(.pmd-mobile) .pmd-nav-label-head {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+html.pmd-nav-long-middle body:not(.pmd-mobile) .pmd-nav-label-tail {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+html.pmd-nav-long-wrap body:not(.pmd-mobile) :is(.pmd-nav-type-pocket, .pmd-nav-type-hat, .pmd-nav-type-block) > .pmd-nav-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
 /* Hover-only cite preview: overlays the right portion of the row,
    fades in when the row is hovered. The white backdrop hides the
    tag-text underneath cleanly when the cite is wider than expected. */

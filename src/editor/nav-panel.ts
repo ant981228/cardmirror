@@ -604,6 +604,7 @@ export class NavigationPanel {
     // Card numbering bakes into the rows, so any display-affecting
     // numbering setting re-renders too — same signature the editor's
     // NUMBERING_REFRESH subscribers diff.
+    let lastNavLongHeadings = settings.get('navLongHeadings');
     let lastNumberingSig = numberingDisplaySig();
     let lastSearchSig = searchOptionsSig();
     this.unsubscribeSettings = settings.subscribe((s) => {
@@ -618,9 +619,12 @@ export class NavigationPanel {
       }
       if (
         this.currentDoc &&
-        (s.showCitePreview !== lastShowCitePreview || numberingSig !== lastNumberingSig)
+        (s.showCitePreview !== lastShowCitePreview ||
+          s.navLongHeadings !== lastNavLongHeadings ||
+          numberingSig !== lastNumberingSig)
       ) {
         lastShowCitePreview = s.showCitePreview;
+        lastNavLongHeadings = s.navLongHeadings;
         lastNumberingSig = numberingSig;
         this.render(this.currentDoc);
       }
@@ -1150,6 +1154,10 @@ export class NavigationPanel {
     // every following entry whose level is deeper than it, until we
     // hit one at the same or shallower level.
     let skipBelowLevel: number | null = null;
+    // Middle truncation needs the label split into a shrinking head and
+    // a fixed tail (see fillNavLabel). Not on mobile, whose outline
+    // clamps to three lines instead.
+    const splitTail = settings.get('navLongHeadings') === 'middle' && !isMobileShellActive();
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i]!;
@@ -1239,7 +1247,8 @@ export class NavigationPanel {
       // that holds an empty row at full height, yet still collapses to
       // zero width — yielding a squashed row. Normalize to truly empty
       // so the CSS fallback applies.
-      label.textContent = entry.text.trim() === '' ? '' : entry.text;
+      const labelText = entry.text.trim() === '' ? '' : entry.text;
+      let labelRange: { from: number; to: number } | null = null;
       if (matchAt != null) {
         li.classList.add('pmd-nav-search-hit');
         this.searchHitRows.push(li);
@@ -1247,10 +1256,7 @@ export class NavigationPanel {
         const qLen = normalizeForSearch(this.searchQuery.trim()).length;
         const range = matchAt >= 0 ? searchMatchRange(text, matchAt, qLen) : null;
         if (range) {
-          const mark = document.createElement('mark');
-          mark.className = 'pmd-nav-search-match';
-          mark.textContent = text.slice(range.from, range.to);
-          label.replaceChildren(text.slice(0, range.from), mark, text.slice(range.to));
+          labelRange = range;
         } else if (matchAt < 0) {
           // Matched in the text under the heading, not its own text.
           li.classList.add('pmd-nav-search-content-hit');
@@ -1260,6 +1266,7 @@ export class NavigationPanel {
           li.appendChild(dot);
         }
       }
+      fillNavLabel(label, labelText, labelRange, splitTail && NAV_LONG_HEADING_TYPES.has(entry.type));
       li.appendChild(label);
 
       if (entry.cite && settings.get('showCitePreview')) {
@@ -3195,6 +3202,75 @@ interface SearchResult {
 /** Is any modal overlay on screen? Every dialog's backdrop carries a class
  *  ending in `-overlay` (`pmd-settings-overlay`, `pmd-route-overlay`,
  *  `pmd-bulk-overlay`, …), whether or not it uses the overlay stack. */
+/** How many non-blank characters of a heading stay visible at the end
+ *  of a row that cuts out the middle. */
+export const NAV_LABEL_TAIL_CHARS = 7;
+
+/** The rows the `navLongHeadings` setting applies to: the section
+ *  headings. Tags and analytics always cut off at the end. */
+const NAV_LONG_HEADING_TYPES: ReadonlySet<string> = new Set(['pocket', 'hat', 'block']);
+
+/** Where the tail of a middle-truncated label starts: the shortest
+ *  suffix of `text` holding `NAV_LABEL_TAIL_CHARS` non-blank characters
+ *  (spaces inside it and after it ride along but do not count). 0 when
+ *  the heading has no more than that, so there is nothing to cut. */
+export function navLabelTailStart(text: string): number {
+  let seen = 0;
+  let i = text.length;
+  while (i > 0) {
+    // Step back one character, a surrogate pair as one.
+    const low = text.charCodeAt(i - 1);
+    const pair = i > 1 && low >= 0xdc00 && low <= 0xdfff;
+    const from = pair ? i - 2 : i - 1;
+    if (/\S/.test(text.slice(from, i)) && ++seen === NAV_LABEL_TAIL_CHARS) return from;
+    i = from;
+  }
+  return 0;
+}
+
+/** Fill a nav row's label with `text`, wrapping `match` (a find hit) in
+ *  a `<mark>`.
+ *
+ *  With `splitTail`, a heading longer than the tail is laid out as two
+ *  spans: a head that shrinks and ends in an ellipsis, and a tail of the
+ *  last `NAV_LABEL_TAIL_CHARS` non-blank characters that never shrinks. CSS
+ *  (`html.pmd-nav-long-middle`) does the truncation, so a heading that
+ *  fits shows whole and nothing is measured here. The label's
+ *  `textContent` is the heading either way. */
+export function fillNavLabel(
+  label: HTMLElement,
+  text: string,
+  match: { from: number; to: number } | null,
+  splitTail: boolean,
+): void {
+  const piece = (from: number, to: number): (string | HTMLElement)[] => {
+    if (to <= from) return [];
+    if (!match || match.to <= from || match.from >= to) return [text.slice(from, to)];
+    const a = Math.max(from, match.from);
+    const b = Math.min(to, match.to);
+    const mark = document.createElement('mark');
+    mark.className = 'pmd-nav-search-match';
+    mark.textContent = text.slice(a, b);
+    const out: (string | HTMLElement)[] = [];
+    if (a > from) out.push(text.slice(from, a));
+    out.push(mark);
+    if (b < to) out.push(text.slice(b, to));
+    return out;
+  };
+  const cut = splitTail ? navLabelTailStart(text) : 0;
+  if (cut <= 0) {
+    label.replaceChildren(...piece(0, text.length));
+    return;
+  }
+  const head = document.createElement('span');
+  head.className = 'pmd-nav-label-head';
+  head.append(...piece(0, cut));
+  const tail = document.createElement('span');
+  tail.className = 'pmd-nav-label-tail';
+  tail.append(...piece(cut, text.length));
+  label.replaceChildren(head, tail);
+}
+
 function anyModalOverlayShowing(): boolean {
   for (const el of document.querySelectorAll<HTMLElement>('[class$="-overlay"], [class*="-overlay "]')) {
     if (el.hidden) continue;

@@ -23,6 +23,14 @@ see `DETAILED_CHANGELOG.md`.
   was trained on the built-in cite style only: a custom cite prompt
   does not apply while the switch is on, and other cite styles are
   unlikely to come out well. Not in the web app or CardMirror Lite.
+- **Long headings in the nav pane.** Settings → Appearance → Nav pane &
+  indicators has a new **Long headings in the nav pane** choice for
+  pocket, hat and block entries. A heading too long for the pane can
+  now be cut off in the middle, which keeps its last seven non-blank
+  characters visible so headings that differ only at the end can be
+  told apart, or wrapped onto as many lines as it needs. Cutting off
+  the end stays the default, and tags and analytics always cut off at
+  the end.
 
 ## 1.18.2 — 2026-11-30
 

@@ -1169,6 +1169,10 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildTimerPositionEditor());
       return row;
+    } else if (meta.kind === 'navLongHeadings') {
+      row.appendChild(text);
+      row.appendChild(buildNavLongHeadingsEditor());
+      return row;
     } else if (meta.kind === 'enterAfterStyle') {
       row.appendChild(text);
       row.appendChild(buildEnterAfterStyleEditor());
@@ -5411,6 +5415,37 @@ function buildTimerPositionEditor(): HTMLElement {
   }
   function refresh(): void {
     const cur = settings.get('timerPosition');
+    for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
+      btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
+    }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** Three-button segmented control for what a nav pane row does with a
+ *  heading too long for its width. */
+function buildNavLongHeadingsEditor(): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-theme-editor';
+  const options: { value: Settings['navLongHeadings']; label: string }[] = [
+    { value: 'end', label: 'Cut off the end' },
+    { value: 'middle', label: 'Cut off the middle' },
+    { value: 'wrap', label: 'Wrap' },
+  ];
+  for (const o of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-theme-editor-btn';
+    btn.textContent = o.label;
+    btn.dataset['value'] = o.value;
+    btn.addEventListener('click', () => settings.set('navLongHeadings', o.value));
+    wrap.appendChild(btn);
+  }
+  function refresh(): void {
+    const cur = settings.get('navLongHeadings');
     for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
     }
