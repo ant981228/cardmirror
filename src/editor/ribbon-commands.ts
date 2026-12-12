@@ -4726,6 +4726,7 @@ export type RibbonCommandId =
   | 'startUiTour'
   | 'toggleRoundMode'
   | 'checkForUpdates'
+  | 'openDownfile'
   | 'exportRoundModeLog'
   | 'selectSimilar'
   | 'removeHyperlinks'
@@ -5019,6 +5020,7 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'startUiTour',
   'toggleRoundMode',
   'checkForUpdates',
+  'openDownfile',
   'exportRoundModeLog',
   'selectSimilar',
   'removeHyperlinks',
@@ -5255,6 +5257,7 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   startUiTour: 'Take the UI Tour',
   toggleRoundMode: 'Toggle Round Mode',
   checkForUpdates: 'Check for CardMirror Updates',
+  openDownfile: 'Downfile…',
   exportRoundModeLog: 'Export Round Mode Log',
   selectSimilar: 'Select Similar Formatting',
   removeHyperlinks: 'Remove Hyperlinks',
@@ -5508,6 +5511,7 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   openShortcutsReference: ['hotkeys', 'key bindings', 'shortcuts'],
   startUiTour: ['tour', 'onboarding', 'walkthrough', 'coach marks', 'tutorial'],
   toggleRoundMode: ['round mode', 'start round', 'end round', 'tournament mode', 'competition mode', 'disable ai'],
+  openDownfile: ['downfile', 'compare files', 'merge', 'canon', 'canon file', 'diff', 'sync from canon', 'update my copy'],
   checkForUpdates: ['update', 'software update', 'new version', 'upgrade', 'latest version'],
   exportRoundModeLog: ['round log', 'audit log', 'round report', 'export round', 'save round log'],
   zoomReset: ['actual size'],
@@ -5703,6 +5707,7 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   startUiTour: '',
   toggleRoundMode: '',
   checkForUpdates: '',
+  openDownfile: '',
   exportRoundModeLog: '',
   selectSimilar: '',
   removeHyperlinks: '',
@@ -6154,6 +6159,8 @@ export interface RibbonContext {
   toggleMorphMode: () => void;
   /** Open an earlier state of a co-edited doc as its own unsaved copy. */
   recoverPreviousVersion: () => void;
+  /** Pick a canon file and a copy and open a Downfile window on them. */
+  openDownfile: () => void;
   /** Cycle the theme setting light → dark → system → light. */
   cycleTheme: () => void;
   /** Cycle the timer profile College → High School → Pomodoro (wraps). */
@@ -6294,6 +6301,7 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   openJournalsFolder: () => {},
   toggleMorphMode: () => {},
   recoverPreviousVersion: () => {},
+  openDownfile: () => {},
   cycleTheme: () => {},
   cycleTimerPreset: () => {},
   toggleParagraphIntegrity: () => {},
@@ -6689,6 +6697,12 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         void import('./round-mode/round-mode-ui.js').then((m) => m.toggleRoundMode());
+        return true;
+      };
+    case 'openDownfile':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.openDownfile();
         return true;
       };
     case 'checkForUpdates':

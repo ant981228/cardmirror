@@ -231,6 +231,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
       'cycleTheme',
       'openShortcutsReference',
       'startUiTour',
+      'openDownfile',
       'checkForUpdates',
       'toggleRoundMode',
       'exportRoundModeLog',

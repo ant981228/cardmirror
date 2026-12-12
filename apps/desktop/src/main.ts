@@ -323,8 +323,17 @@ interface InitialDocPayload {
   /** Resume a persisted collaboration session instead of mounting a doc.
    *  Passed through opaquely, like joinShareCode. */
   resumeRoomId?: string;
+  /** Open as a Downfile window: this document is the user's copy, and
+   *  the file at `fromPath` is the canon version shown read-only beside it.
+   *  The window claims both paths, so neither opens anywhere else. */
+  downfile?: { fromPath: string; fromName: string };
 }
 const pendingInitialDocs = new Map<number, InitialDocPayload>();
+/** Windows opened as Downfile windows. They are not ordinary editor
+ *  windows: a switch to the three-pane workspace leaves them open. */
+const downfileWindows = new Set<number>();
+/** The renderer reads this off the URL before anything else boots. */
+const DOWNFILE_HASH = 'downfile';
 
 /** Window id of the first window of this app session. Set on the
  *  first `createWindow` call; re-claimable by the next created
@@ -684,8 +693,10 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
     firstWindowId = win.id;
   }
 
+  const isDownfile = !!initialDoc?.downfile;
+  if (isDownfile) downfileWindows.add(win.id);
   if (!app.isPackaged) {
-    void win.loadURL(DEV_SERVER_URL);
+    void win.loadURL(isDownfile ? `${DEV_SERVER_URL}#${DOWNFILE_HASH}` : DEV_SERVER_URL);
     win.webContents.openDevTools({ mode: 'detach' });
   } else {
     // electron-builder packages the renderer's vite-build output
@@ -696,6 +707,7 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
     // packaged builds.
     void win.loadFile(
       path.join(process.resourcesPath, 'renderer', 'index.html'),
+      isDownfile ? { hash: DOWNFILE_HASH } : undefined,
     );
   }
 
@@ -728,6 +740,7 @@ function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
     pendingInitialDocs.delete(win.id);
     skipCloseConfirm.delete(win.id);
     multiPaneWindows.delete(win.id);
+    downfileWindows.delete(win.id);
     // A lone floating timer must not outlive the last document
     // window (it would block `window-all-closed` from ever firing
     // on Windows / Linux).
@@ -2222,6 +2235,20 @@ ipcMain.handle('host:spawn-window', async (_event, payload: InitialDocPayload | 
     }
     set.add(norm);
   }
+  // A Downfile window also holds its canon file: readable there, and
+  // claimed so no other window opens it while the comparison is up.
+  const canon = payload?.downfile?.fromPath;
+  if (typeof canon === 'string' && canon) {
+    grantReadPath(canon);
+    const norm = canonicalOpenPath(canon);
+    openPathOwners.set(norm, newWin.id);
+    let set = windowOpenPaths.get(newWin.id);
+    if (!set) {
+      set = new Set();
+      windowOpenPaths.set(newWin.id, set);
+    }
+    set.add(norm);
+  }
 });
 
 ipcMain.handle('host:get-initial-doc', async (event) => {
@@ -2293,8 +2320,9 @@ ipcMain.handle('host:journal-and-close-other-windows', async (event) => {
   // whose surviving window never collected them.
   modeSwitchJournaledDocs = [];
   try {
+  // Downfile windows are not editor windows and stay open.
   const others = BrowserWindow.getAllWindows().filter(
-    (w) => w !== sender && !w.isDestroyed(),
+    (w) => w !== sender && !w.isDestroyed() && !downfileWindows.has(w.id),
   );
   await Promise.all(
     others.map(

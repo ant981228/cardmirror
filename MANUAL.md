@@ -219,6 +219,9 @@ covered in full in the section linked.
 - **[Send-to-speech with a dropzone](#send-to-speech-and-the-dropzone)** —
   send cards and headings into a speech doc, with a holding shelf for
   staging evidence before you place it.
+- **[Downfile](#downfile-bringing-a-canon-files-changes-into-your-copy)** —
+  compare your own copy of a file against the canon it came from and take
+  the differences you want, card by card. *(Desktop only.)*
 - **[Round Mode](#round-mode)** — for debates where outside help is not
   allowed: blocks AI features such as Ask AI and Repair Text, and keeps a local,
   exportable log of other people's edits in the sessions you have open.
@@ -1329,6 +1332,86 @@ writing in another.
 
 Opening the same file a second time still focuses the copy that is
 already open; New Window is how you get a second view on purpose.
+
+### Downfile: bringing a canon file's changes into your copy
+
+**(Desktop only. Experimental.)** If you keep your own copy of a file that someone else
+maintains — a team's canon file you have recut, retagged and added to — Downfile
+shows what the canon has that your copy doesn't and lets you take the
+differences you want, one at a time.
+
+> **Experimental.** Downfile is new. Look over what it did before you rely
+> on the result, and keep a backup of your copy the first few times.
+>
+> **It works best when your copy still has mostly the same structure as the
+> canon.** Headings are how the two files are lined up. If you have renamed
+> many headings or reorganized the file heavily, Downfile will have trouble
+> matching them, and large parts of the file will show as new in the canon
+> and only in your copy instead of as the same material. Renamed headings
+> survive only when both files are `.cmir` and your copy was made from the
+> canon, because those carry permanent ids; a `.docx` on either side is
+> matched by its text alone.
+
+Run **Downfile…** from the command bar and choose two files:
+
+- **Downfile from** — the canon. It is only read, never changed.
+- **Downfile to** — your copy. Accepted differences are made here.
+
+Both can be `.cmir` or `.docx`. Neither may be open in any CardMirror
+window, and neither can be opened elsewhere while the Downfile window is up.
+
+The two open side by side in a **window of their own**, whatever your
+workspace setting: the canon on the left with its outline, read-only, and
+your copy on the right with its outline. Your copy is a full editor there —
+type, format, undo and save as you would anywhere.
+
+**What is compared.** Files are compared by structure, not line by line:
+each heading, card, analytic and loose paragraph is one item. Items are
+matched by their permanent ids when both files have them (a `.cmir` copy
+made from a `.cmir` canon does), and otherwise by tag and cite, then by
+cite and body, then by exact text. Nothing is matched on a guess, so a card
+that was both retagged and recut shows as one new card and one of your own.
+
+Each difference is tinted and gets a bar above it:
+
+| Tint | Meaning | What you can do |
+|------|---------|------------------|
+| Green | The canon has it and you don't | **Add to my copy** — inserted after the item that precedes it in the canon |
+| Amber | The same card, different words (the differing words are marked on both sides) | **Use the canon's**, or **Keep both** to leave yours and insert the canon's after it |
+| Blue | The same item, in a different place | **Move it** to where the canon has it |
+| Violet | The same words, different formatting — shown only with **Formatting** ticked | **Use the canon's** |
+| Red | Only in your copy | **Remove from my copy** |
+
+Both outlines carry the same colors: a row whose own card or heading
+differs has that color down its left edge, and a heading whose section
+holds differences shows a small count at its right with a dot for each kind
+inside, so a collapsed section still tells you there is something in it.
+
+**Dismiss** hides a difference until the window closes. Click a bar's text
+to bring the same spot into view in the other file.
+
+The bar under the ribbon counts the differences, steps through them
+(**Previous** / **Next**), and has an **Accept…** menu to take everything
+new, everything changed, everything moved, all of those, or all of those in
+the section at your cursor. **What is only in your copy is never removed in
+bulk**: those are your own additions, and each is one deliberate click. Every
+accepted difference is its own undo step. The two files scroll
+independently; clicking a bar's text, or **Previous** / **Next**, brings the
+same spot into view in both.
+
+Two things to know:
+
+- **Using the canon's version of a card replaces yours**, including your
+  highlighting on it. Use **Keep both** when you want to compare the cuts
+  yourself.
+- **Nothing is remembered between comparisons.** Downfile compares the two
+  files as they are, so a difference you left alone shows again next time,
+  and it cannot tell "the canon added this" from "you deleted it".
+
+A Downfile window is not an ordinary editor window: its document cannot be
+the speech document or receive sends, it cannot host or join a co-editing
+session, it has no dropzone or Send and Receive pills, and it does not open
+other files. Use a regular window for those.
 
 ### Moving content between panes
 

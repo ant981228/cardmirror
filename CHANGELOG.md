@@ -9,6 +9,20 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Downfile (desktop, experimental).** Keep your own copy of a canon file up to date
+  without losing your work in it. Run **Downfile…**, pick the canon and
+  your copy, and they open side by side in a window of their own: new
+  cards, changed cards, moved sections and things only you have are each
+  marked, with buttons to add, replace, keep both, move or remove them
+  one at a time, or accept many at once. Your copy stays a full editor
+  while you do it. Works with `.cmir` and `.docx` files.
+
+  Two things to know. This is **experimental**: check the result before
+  you rely on it, and keep a backup of your copy. And it works best when
+  your copy still has **mostly the same structure as the canon**. If you
+  have renamed a lot of headings or reorganized the file heavily, Downfile
+  will have trouble lining the two up, and much of the file will show as
+  new on one side and yours-only on the other.
 - **Check for CardMirror Updates command (desktop).** Does what the
   Check for updates button in Settings → General does, from the command
   bar or any key you give it.

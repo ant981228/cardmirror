@@ -7,6 +7,56 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added: Downfile (experimental)
+
+- Released as experimental. It depends on the copy keeping roughly the
+  canon's structure: without shared ids, a renamed heading or a card
+  that was both retagged and recut has nothing exact to pair on and
+  shows as added plus only-yours.
+
+- **Comparison** (`src/editor/downfile/downfile-diff.ts`), pure and
+  two-way. Each document is its sequence of top-level nodes (headings,
+  cards, analytic units, loose blocks; empty paragraphs skipped). Items
+  pair by permanent id, then kind + tag + cite, then cite + body, then
+  whole text, first with first among equal keys, never on similarity.
+  Changes: `added` (a run of unpaired canon items, anchored after the
+  partner of the nearest earlier paired canon item), `removed` (a run
+  of unpaired items of yours), `changed` (words differ), `format` (words
+  equal, mark fingerprint differs), `moved` (pairs off the longest
+  increasing subsequence of partner positions, grouped while they stay
+  adjacent in both). `wordDiff` marks the differing words of a changed
+  pair (LCS over the trimmed middle, capped at 4M cells).
+- **Apply** (`downfile-apply.ts`): one transaction per change. Canon
+  content keeps its ids. Keep-both gives your old version a new id and
+  inserts the canon's after it, so the pair is then identical and your
+  version reads as "only in your copy".
+- **Session** (`downfile-session.ts`): recomputes 350 ms after any edit
+  to your copy, holds dismissed keys for the window's life, and
+  `acceptAll` never applies `removed`, even when asked for by kind.
+- **Window.** `host:spawn-window` takes `downfile: {fromPath,
+  fromName}`; main loads the renderer with `#downfile`, claims the
+  canon's path for the new window alongside the copy's, and leaves
+  Downfile windows open when a switch to the three-pane workspace
+  closes the others. In the renderer `IS_DOWNFILE_WINDOW` forces the
+  single-document layout regardless of `multiDocWorkspace`, and the
+  window's document is never registered as a speech target, cannot
+  start or join a session, and refuses open / new / home. The canon is
+  mounted with `mountVersionPreview` (its outline is a real read-only
+  `NavigationPanel`); CSS moves your copy's outline, editor and status
+  bar to the right half and hides the pill tray.
+- **Markers** (`downfile-plugin.ts`): a plugin in every editor's list
+  (inert without a session) and one in the canon pane draw node tints,
+  word marks and an action bar per change from the session.
+- **Outlines** (`downfile-nav.ts`): marks the rows NavigationPanel has
+  drawn (by their `data-pos`) with the row's own difference and, on
+  headings, a per-kind count of the differences in the section; a
+  MutationObserver re-marks after the panel redraws. NavigationPanel
+  itself is untouched.
+- Not built: remembering a previous sync, fuzzy matching, and merging
+  the canon's words into a card while keeping your formatting (tried
+  and removed: canon-only words arrived unformatted, which was not
+  what was wanted).
+
 ### Added: Check for CardMirror Updates command
 
 - `checkForUpdates` (unbound; desktop, not Lite) runs the same check as

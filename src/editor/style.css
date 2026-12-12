@@ -17967,3 +17967,260 @@ body.pmd-multi-doc #collab-chip {
   color: var(--pmd-c-text);
   text-decoration: underline;
 }
+
+/* ── Downfile window (downfile/downfile-window.ts) ───────────────────
+   A single-document editor moved into the right half: the canon file
+   sits read-only in the left half, and a bar under the ribbon spans
+   both. `--pmd-df-left` is where your copy's side begins. */
+html.pmd-downfile {
+  --pmd-df-bar: 2.4rem;
+  --pmd-df-left: 50vw;
+}
+.pmd-df-toolbar {
+  position: fixed;
+  top: var(--ribbon-height);
+  left: 0;
+  right: 0;
+  height: var(--pmd-df-bar);
+  z-index: 160;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 0.6rem;
+  box-sizing: border-box;
+  font-family: var(--pmd-ui-font);
+  font-size: 0.82rem;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-surface-soft);
+  border-bottom: 1px solid var(--pmd-c-border);
+}
+.pmd-df-names {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 1rem;
+}
+.pmd-df-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.pmd-df-tools {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+.pmd-df-summary {
+  color: var(--pmd-c-text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pmd-df-tool {
+  padding: 0.2rem 0.55rem;
+  font: inherit;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pmd-df-tool:hover:not(:disabled) { background: var(--pmd-c-hover); }
+.pmd-df-tool:disabled { opacity: 0.45; cursor: default; }
+.pmd-df-check { white-space: nowrap; cursor: pointer; }
+
+.pmd-df-from-pane {
+  position: fixed;
+  top: calc(var(--ribbon-height) + var(--pmd-df-bar));
+  left: 0;
+  width: var(--pmd-df-left);
+  bottom: 0;
+  z-index: 20;
+  box-sizing: border-box;
+  background: var(--pmd-c-bg);
+  border-right: 2px solid var(--pmd-c-border);
+}
+/* Your copy: outline, editor and status bar start at the midline. */
+html.pmd-downfile #nav-panel > .pmd-nav-panel {
+  left: var(--pmd-df-left);
+  top: calc(var(--ribbon-height) + var(--pmd-df-bar));
+}
+html.pmd-downfile body:not(.pmd-multi-doc) #app {
+  left: calc(var(--pmd-df-left) + var(--nav-width));
+  top: calc(var(--ribbon-height) + var(--pmd-df-bar));
+}
+html.pmd-downfile #status-bar { left: calc(var(--pmd-df-left) + var(--nav-width)); }
+html.pmd-downfile body.pmd-nav-hidden:not(.pmd-multi-doc) #app,
+html.pmd-downfile body.pmd-nav-hidden #status-bar { left: var(--pmd-df-left); }
+/* Not an ordinary window: no shelf or send pills to hand content to
+   other windows through, and no home screen to go to. */
+html.pmd-downfile .pmd-pill-tray,
+html.pmd-downfile #speech-doc-banner { display: none !important; }
+html.pmd-downfile #ribbon #home-btn { display: none !important; }
+
+/* Markers. Green: the canon has it and you don't. Amber: the words
+   differ. Blue: it sits somewhere else. Grey-violet: formatting only.
+   Red: only you have it. */
+/* The colored edge is a rail: straight top to bottom, drawn 3px outside
+   the item's left edge. The action bar above an item draws its edge the
+   same way, so the two line up as one rail. */
+.pmd-df-item { border-radius: 0; }
+.pmd-df-added { background: rgba(46, 160, 67, 0.14); box-shadow: -3px 0 0 #2ea043; }
+.pmd-df-changed { background: rgba(210, 153, 34, 0.12); box-shadow: -3px 0 0 #d29922; }
+.pmd-df-moved { background: rgba(56, 139, 253, 0.1); box-shadow: -3px 0 0 #388bfd; }
+.pmd-df-format { background: rgba(137, 87, 229, 0.09); box-shadow: -3px 0 0 #8957e5; }
+.pmd-df-removed { background: rgba(248, 81, 73, 0.1); box-shadow: -3px 0 0 #f85149; }
+.pmd-df-word-from { background: rgba(46, 160, 67, 0.38); border-radius: 2px; }
+.pmd-df-word-to { background: rgba(248, 81, 73, 0.3); border-radius: 2px; }
+.pmd-df-flash { outline: 2px solid var(--pmd-c-accent); outline-offset: 2px; }
+
+.pmd-df-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  padding: 0.2rem 0.4rem;
+  font-family: var(--pmd-ui-font);
+  font-size: 0.78rem;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.3;
+  text-indent: 0;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-surface-soft);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-left: none;
+  border-radius: 0 4px 4px 0;
+  box-shadow: -3px 0 0 var(--pmd-c-border);
+  user-select: none;
+}
+.pmd-df-bar-added { box-shadow: -3px 0 0 #2ea043; }
+.pmd-df-bar-changed { box-shadow: -3px 0 0 #d29922; }
+.pmd-df-bar-moved { box-shadow: -3px 0 0 #388bfd; }
+.pmd-df-bar-format { box-shadow: -3px 0 0 #8957e5; }
+.pmd-df-bar-removed { box-shadow: -3px 0 0 #f85149; }
+.pmd-df-bar-failed { outline: 1px solid var(--pmd-c-error); }
+.pmd-df-bar-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pmd-df-bar-text:hover { text-decoration: underline; }
+.pmd-df-btn {
+  flex: none;
+  padding: 0.12rem 0.5rem;
+  font: inherit;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pmd-df-btn:hover { background: var(--pmd-c-hover); }
+.pmd-df-btn-primary { color: var(--pmd-c-text-on-accent); background: var(--pmd-c-accent); border-color: var(--pmd-c-accent); }
+.pmd-df-btn-primary:hover { background: var(--pmd-c-accent-hover); }
+.pmd-df-btn-danger { color: var(--pmd-c-error); border-color: var(--pmd-c-error); }
+
+/* The picker dialog. */
+.pmd-df-open { max-width: 36rem; }
+.pmd-df-open-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 6px;
+}
+.pmd-df-open-text { flex: 1 1 auto; min-width: 0; }
+.pmd-df-open-label { font-weight: 600; font-size: 0.9rem; }
+.pmd-df-open-name {
+  margin-top: 0.15rem;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-muted);
+  overflow-wrap: anywhere;
+}
+.pmd-df-open-name-bad, .pmd-df-open-error { color: var(--pmd-c-error); }
+.pmd-df-open-error { margin-top: 0.5rem; font-size: 0.85rem; }
+.pmd-df-open-error[hidden] { display: none; }
+.pmd-df-open .pmd-text-prompt-buttons { margin-top: 0.9rem; }
+
+/* Downfile in the outlines: the row's own difference down its left
+   edge, and a count of what its section holds at the right. */
+.pmd-df-nav-added { box-shadow: inset 3px 0 0 #2ea043; background: rgba(46, 160, 67, 0.1); }
+.pmd-df-nav-changed { box-shadow: inset 3px 0 0 #d29922; background: rgba(210, 153, 34, 0.1); }
+.pmd-df-nav-moved { box-shadow: inset 3px 0 0 #388bfd; background: rgba(56, 139, 253, 0.08); }
+.pmd-df-nav-format { box-shadow: inset 3px 0 0 #8957e5; background: rgba(137, 87, 229, 0.08); }
+.pmd-df-nav-removed { box-shadow: inset 3px 0 0 #f85149; background: rgba(248, 81, 73, 0.08); }
+.pmd-df-nav-badge {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0.3rem 0 0.25rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--pmd-c-text-muted);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.pmd-df-nav-dot { width: 6px; height: 6px; border-radius: 50%; }
+.pmd-df-nav-dot:last-of-type { margin-right: 2px; }
+.pmd-df-nav-dot-added { background: #2ea043; }
+.pmd-df-nav-dot-changed { background: #d29922; }
+.pmd-df-nav-dot-moved { background: #388bfd; }
+.pmd-df-nav-dot-format { background: #8957e5; }
+.pmd-df-nav-dot-removed { background: #f85149; }
+
+/* The Downfile bar's "i": the color code, in a small panel under it. */
+.pmd-df-legend-btn {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  padding: 0;
+  font: italic 700 0.85rem/1 Georgia, 'Times New Roman', serif;
+  color: var(--pmd-c-text-muted);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pmd-df-legend-btn:hover,
+.pmd-df-legend-btn[aria-expanded='true'] { color: var(--pmd-c-text); background: var(--pmd-c-hover); }
+.pmd-df-legend {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0.5rem;
+  z-index: 170;
+  width: 22rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.6rem 0.7rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+.pmd-df-legend[hidden] { display: none; }
+.pmd-df-legend-row { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem; }
+.pmd-df-legend-swatch { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 2px; transform: translateY(1px); }
+.pmd-df-legend-note { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid var(--pmd-c-border-soft); color: var(--pmd-c-text-muted); }

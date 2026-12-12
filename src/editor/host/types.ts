@@ -420,4 +420,8 @@ export interface SpawnWindowPayload {
    *  new window. Used so resuming while a real doc is open doesn't overwrite
    *  it. The doc fields above are placeholders in this case. */
   resumeRoomId?: string;
+  /** Open as a Downfile window (downfile/downfile-window.ts): this
+   *  document is the user's copy, and the file at `fromPath` is the
+   *  canon shown read-only beside it. Desktop only. */
+  downfile?: { fromPath: string; fromName: string };
 }

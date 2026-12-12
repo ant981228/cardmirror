@@ -7,6 +7,8 @@
  * multi-pane / mobile shells install to take over per-pane state.
  */
 
+import { IS_DOWNFILE_WINDOW, refuseInDownfile } from './downfile/downfile-flag.js';
+import { downfileToPlugin } from './downfile/downfile-plugin.js';
 import { loadRoundMode } from './round-mode/round-mode.js';
 import { installRoundModeButton } from './round-mode/round-mode-ui.js';
 import { ensureDocxHeaderBookmark } from './quick-card-link-io.js';
@@ -645,6 +647,7 @@ function refreshSpeechMarkBtn(): void {
  *  which (on Electron) propagates the change to main and broadcasts
  *  to every window. */
 function toggleMarkSingleDocAsSpeech(): void {
+  if (refuseInDownfile('Marking a speech document')) return;
   const resolver = getSpeechDocResolver();
   if (resolver.isSpeechByUid(singleDocHost.uid)) {
     resolver.setSpeechByUid(null);
@@ -1815,10 +1818,16 @@ const ribbonContext: RibbonContext = {
     collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabUndo : readModeAwareUndo,
   redoCommand: () =>
     collabPluginSourceFor(activeDocIdentity().sessionUid)?.ownsUndo() ? collabRedoOrRepeat : redoOrRepeat,
+  openDownfile: () => {
+    if (refuseInDownfile('Starting another Downfile')) return;
+    void import('./downfile/downfile-open.js').then((m) => m.openDownfileDialog(getThisWindowOpenHandles));
+  },
   collabStartSession: () => {
+    if (refuseInDownfile('Co-editing')) return;
     void loadCollabUi().then((m) => m.startSessionFlow(collabDeps));
   },
   collabJoinSession: () => {
+    if (refuseInDownfile('Co-editing')) return;
     // Multi-pane joins into a user-picked slot; single-pane in place.
     void loadCollabUi().then((m) =>
       m.joinSessionFlow(multiDocActive ? makeMultiPaneSessionDeps() : collabDeps),
@@ -2207,9 +2216,11 @@ const ribbonContext: RibbonContext = {
     openLearnManage();
   },
   newDocument: () => {
+    if (refuseInDownfile('A new document')) return;
     void onNewDocClicked();
   },
   openFile: () => {
+    if (refuseInDownfile('Opening another file')) return;
     void runOpenFlow();
   },
   save: () => {
@@ -2236,6 +2247,7 @@ const ribbonContext: RibbonContext = {
     void runNewWindowSingleDoc();
   },
   newSpeechDocument: () => {
+    if (refuseInDownfile('A new speech document')) return;
     if (multiDocNewSpeechDocument) {
       multiDocNewSpeechDocument();
       return;
@@ -2492,6 +2504,7 @@ const ribbonContext: RibbonContext = {
     void openSelectSpeechDocModal();
   },
   goHome: () => {
+    if (refuseInDownfile('The home screen')) return;
     // Open home over the current doc (return-to-doc enabled) — except a
     // multi-pane workspace with nothing open: "Return to doc" there
     // would just dismiss home back to the blank window.
@@ -6112,6 +6125,8 @@ export function buildEditorPlugins(
   // while a session is active binds to the session's shared LoroDoc and gets
   // overwritten with the session doc (multi-pane document fusion).
   plugins.push(...collabPluginsFor(targetUid));
+  // Downfile's change markers: inert outside a Downfile window.
+  plugins.push(downfileToPlugin());
   return plugins;
 }
 
@@ -7110,6 +7125,9 @@ let registeredSingleDocUid: string | null = null;
  *  headings using the configured `maxLevel`. */
 function syncSingleDocSpeechRegistration(): void {
   if (!view) return;
+  // A Downfile window's document is never offered as a speech document
+  // and never receives sends: it is simply not registered.
+  if (IS_DOWNFILE_WINDOW) return;
   const resolver = getSpeechDocResolver();
   if (
     registeredSingleDocUid !== null &&
@@ -7303,6 +7321,8 @@ async function routeOpenedFilesToSlot(opened: OpenedFile[]): Promise<void> {
  *  dialog and the command-palette file search, so file search opens in
  *  a new window / the slot picker rather than replacing the current doc. */
 async function routeOpenedFile(opened: OpenedFile): Promise<void> {
+  // Reached by a dropped file or the file search as well as File → Open.
+  if (refuseInDownfile('Opening another file')) return;
   // Decode a .cmir-journal into its wrapped doc (recovered, unsaved); a plain
   // .cmir/.docx passes through unchanged.
   const src = await resolveOpenedFile(opened);
@@ -8283,6 +8303,7 @@ async function restoreWorkspace(snapshot: WorkspaceSnapshot): Promise<number> {
 /** Reopen a recent file in-place via its stored path handle.
  *  Prunes the entry if the file is gone / unreadable. */
 async function openRecentInPlace(recent: RecentFile): Promise<void> {
+  if (refuseInDownfile('Opening another file')) return;
   const electron = getElectronHost();
   if (!electron || recent.handle == null) return;
   let file = await electron.readFileAtPath(recent.handle);
@@ -10295,7 +10316,9 @@ if (BOOT_MOBILE_ENV.hostKind === 'browser') {
   );
 }
 if (BOOT_MOBILE) setMobileShellActive(true);
-const BOOT_MULTI_DOC_WORKSPACE = !BOOT_MOBILE && settings.get('multiDocWorkspace');
+// A Downfile window is always a single-document window, whatever the
+// workspace setting says (downfile/downfile-window.ts).
+const BOOT_MULTI_DOC_WORKSPACE = !BOOT_MOBILE && !IS_DOWNFILE_WINDOW && settings.get('multiDocWorkspace');
 // Set when this window bounced itself as a redundant three-pane duplicate
 // (singleton enforcement). A bounced window that lingers (couldn't self-close)
 // must stop claiming to be a workspace, so it never blocks a future window.
@@ -10873,6 +10896,12 @@ async function initSingleDocBoot(): Promise<void> {
       return;
     }
     await mountFromSpawnPayload(payload);
+    if (IS_DOWNFILE_WINDOW && payload.downfile) {
+      const info = payload.downfile;
+      void import('./downfile/downfile-window.js').then((m) =>
+        m.startDownfileWindow(info, { getView: () => view ?? null, toName: () => singleDocHost.filename ?? '' }),
+      );
+    }
     return;
   }
   // No spawn payload — either this is the first window of an app
@@ -11151,6 +11180,8 @@ settings.subscribe((s, meta) => {
   // synced `multiDocWorkspace` setting, so the boot constant can
   // disagree with the stored value here by design — never a switch.
   if (BOOT_MOBILE) return;
+  // A Downfile window never changes layout and is left open by a switch.
+  if (IS_DOWNFILE_WINDOW) return;
   // A `multiDocWorkspace` toggle in ANOTHER window reaches us through
   // the cross-window storage-event sync. Only the window the user
   // actually toggled in may drive the switch (close the other windows

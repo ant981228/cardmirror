@@ -63,6 +63,8 @@ export function isRibbonCommandAvailable(id: RibbonCommandId): boolean {
   // round is on (ending the round deletes the log).
   // Only the desktop app updates itself, and Lite never checks.
   if (id === 'checkForUpdates') return getElectronHost() !== null && !isLiteBuild();
+  // Downfile opens a window of its own on two files: desktop only.
+  if (id === 'openDownfile') return getElectronHost() !== null;
   if (id === 'toggleRoundMode') return !isLiteBuild();
   if (id === 'exportRoundModeLog') return !isLiteBuild() && roundModeActive();
   if (FLOW_COMMANDS.has(id)) return isWindowsHost();
