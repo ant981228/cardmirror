@@ -47,8 +47,24 @@ see `DETAILED_CHANGELOG.md`.
   from the account ends the mirror. Not available on a self-hosted
   relay or in the web app.
 
+### Changed
+
+- **Co-editing: a very large reorder asks first.** In a session, a
+  reorder that moves more than 300 items at once (alphabetizing or
+  dragging several hundred headings) can't be undone, so CardMirror now
+  says so and asks before doing it. Smaller reorders are unaffected.
+  Undoing a reorder of a few hundred items takes several seconds.
+- **Co-editing: undo goes back further.** A session now keeps 400 undo
+  steps, up from 100.
+
 ### Fixed
 
+- **Co-editing: undoing Alphabetize or a section drag could lose cards
+  or end the session.** In a session, undoing a reorder that moved two
+  or more items could drop cards from the document or make every later
+  edit fail. One undo now restores the previous order exactly, and one
+  redo re-applies it. It also no longer freezes when a partner has
+  deleted one of the moved cards in the meantime. Thanks to @Jaydewg!
 - **Co-editing: undoing a drag could leave the session unreadable to
   someone joining.** If you dragged a card, a partner deleted that card,
   and you then pressed undo, the session was left holding an empty,

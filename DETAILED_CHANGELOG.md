@@ -122,6 +122,44 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/desktop/pairing-mirror.test.ts`,
   `tests/editor/pairing-mirror-ui.test.ts`.
 
+### Fixed: undo of a multi-move reorder in a session (PR #124, @Jaydewg)
+
+- **Cause.** Loro's UndoManager cannot undo a step holding two or more
+  moves on a MovableList: it loses items or panics, after which every
+  call on the doc fails. Alphabetize, then Ctrl+Z, hit it.
+- **Fix (the PR).** The binding commits one move per undo step
+  (`cardmirrorMove`) and tags a sync's steps as a group; undo and redo
+  pop the whole group in one keypress (`cardmirrorPopGroup`); the undo
+  guard keeps the manager from merging the steps back together.
+- **Freeze (added on top).** Undoing the move of a card a partner has
+  deleted leaves a hollow slot (next entry). While it is in the list
+  Loro's `undo()` answers true, changes nothing and stays on the stack,
+  so the group loop never ended. `cardmirrorRegisterUndoStepHook` runs
+  the guard's sweep BETWEEN the group's steps, and the loop gives up
+  after eight steps in a row that move no frontier.
+- **Ceiling.** One step per move means a reorder longer than the stack
+  can only be half undone, and undo costs more than linearly (test rig,
+  shuffled cards, Alphabetize then one undo: 100 in 0.3 s, 200 in
+  1.2 s, 300 in about 5 s, 400 in 14 s, 800 in over two minutes).
+  `SESSION_MAX_REORDER_MOVES = 300`; `SESSION_UNDO_STEPS = 400`, so a
+  full-size reorder survives the next hundred steps. A sync planning
+  more moves is written as one commit under an excluded origin (not
+  recorded for undo).
+- **Asking first.** `collab/reorder-moves.ts` computes the move count of
+  a pure top-level reorder from the two documents (span minus longest
+  increasing subsequence, the binding's own plan; a test compares the
+  two). The guard's `filterTransaction` holds an over-ceiling edit and
+  the app shows a confirm; confirmed, it is re-dispatched; declined, it
+  never happens; if the document moved on meanwhile, the user is told
+  to run it again. Reorders the estimate does not cover (mixed with
+  inserts or deletes, or nested) keep a notice after the fact.
+- **Aged-out groups.** A group whose oldest steps have left the stack is
+  detected on pop (fewer steps than it was pushed as), put back and
+  refused, instead of restoring only the tail of the reorder.
+- Not addressed: the per-step cost itself (unprofiled).
+- Tests: `tests/collab/move-undo-group.test.ts`,
+  `tests/collab/undo-chain.test.ts`.
+
 ### Fixed: a hollow list slot after undoing a move in a session
 
 - **Cause (Loro 1.13.9, reproduced with the bare library).** Undoing a
