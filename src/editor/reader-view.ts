@@ -339,11 +339,33 @@ export class ReaderController {
     this.relayout();
   }
 
+  /** Re-home the overlays after the host was re-parented (three-pane moves a
+   *  doc between slots by unplugging its editorEl): they live on the host's
+   *  parent, so left behind they would cover the OLD slot's next doc while
+   *  the new slot got no gutters or flip buttons. Also forces a relayout,
+   *  since a same-size move leaves the ResizeObserver silent. */
+  reattach(): void {
+    const parent = this.host.parentElement;
+    if (parent && parent !== this.overlayHost) {
+      const old = this.overlayHost;
+      parent.classList.add('pmd-reader-overlay-host');
+      parent.append(this.leftGutter, this.rightGutter, this.leftBtn, this.rightBtn, this.indicator);
+      // Another reading-view doc stacked in the old slot still uses it.
+      if (!old.querySelector('.pmd-reader-gutter')) old.classList.remove('pmd-reader-overlay-host');
+      this.overlayHost = parent;
+      const pane = this.host.closest('.pmd-pane');
+      if (pane && this.mutObs) this.mutObs.observe(pane, { attributes: true, attributeFilter: ['class'] });
+    }
+    this.scheduleRelayout();
+  }
+
   dispose(): void {
     cancelAnimationFrame(this.animRaf);
     this.leftGutter.remove();
     this.rightGutter.remove();
-    this.overlayHost.classList.remove('pmd-reader-overlay-host');
+    if (!this.overlayHost.querySelector('.pmd-reader-gutter')) {
+      this.overlayHost.classList.remove('pmd-reader-overlay-host');
+    }
     this.host.scrollLeft = 0;
     this.offKey();
     this.offWheel();
@@ -400,17 +422,17 @@ export class ReaderController {
 
   relayout(): void {
     const strip = this.strip();
-    if (!strip) return;
     // The overlays live on the host's PARENT and no longer detach
     // with it (three-pane swaps stacked docs by unplugging editorEl):
     // hide them whenever the host isn't the one on screen. The
     // ResizeObserver fires on both detach (0×0) and re-attach, so
-    // this self-heals when the doc comes back.
-    const attached = this.host.isConnected && this.host.clientWidth > 0;
+    // this self-heals when the doc comes back. Before the strip check:
+    // a destroyed view (no strip) must not leave them showing.
+    const attached = !!strip && this.host.isConnected && this.host.clientWidth > 0;
     for (const el of [this.leftGutter, this.rightGutter, this.leftBtn, this.rightBtn, this.indicator]) {
       el.style.display = attached ? '' : 'none';
     }
-    if (!attached) return;
+    if (!strip || !attached) return;
     // Pin the current place as a strip-fraction before re-measuring —
     // column widths change, but the doc's linear order doesn't. The
     // previous extent comes from our own measurement (scrollWidth
@@ -684,4 +706,16 @@ export function applyReaderViewToTarget(
   // plugin's filterTransaction.
   targetView.setProps({ editable: () => true });
   targetView.dispatch(targetView.state.tr.setMeta(PMD_READER_VIEW_TOGGLE, on));
+}
+
+/** Tear down `view`'s reading-view controller WITHOUT dispatching — for a
+ *  view about to be destroyed (a closed pane). Run it before
+ *  `view.destroy()`, while the strip is still there to clean up; skipped,
+ *  the controller's gutters and flip buttons stay on the slot body over
+ *  whatever doc shows there next, with nothing left to remove them. */
+export function disposeReaderView(view: EditorView): void {
+  const c = controllers.get(view);
+  if (!c) return;
+  c.dispose();
+  controllers.delete(view);
 }

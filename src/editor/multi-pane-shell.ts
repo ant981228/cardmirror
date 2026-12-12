@@ -66,7 +66,7 @@ function formatFromFilename(name: string): DocFormat | null {
 }
 import { NavigationPanel, installNavResizeHandle } from './nav-panel.js';
 import { EditorDragSurface } from './drag-editor-surface.js';
-import { applyReaderViewToTarget } from './reader-view.js';
+import { applyReaderViewToTarget, disposeReaderView, readerControllerFor } from './reader-view.js';
 import { dragController, rewriteHeadingIds } from './drag-controller.js';
 import { isBenchmarkActive } from './benchmark-state.js';
 import {
@@ -1077,6 +1077,9 @@ class Slot {
       // view — re-opening this file in any window should succeed.
       syncDocPathClaim(closing.host.handle, null);
     }
+    // Reading view's overlays sit on the slot body, not in the view: drop
+    // them first or they cover the next doc shown in this slot.
+    disposeReaderView(closing.view);
     closing.view.destroy();
     closing.dragSurface.detach();
     closing.navPanel.destroy();
@@ -1173,6 +1176,8 @@ class Slot {
     const rec = this.visible;
     if (!rec) return;
     this.bodyEl.appendChild(rec.editorEl);
+    // A reading-view doc that changed slots takes its overlays along.
+    readerControllerFor(rec.view)?.reattach();
     // After the append, so the restored content height is what the
     // browser clamps against.
     this.bodyEl.scrollTop = rec.savedScrollTop;
@@ -1610,6 +1615,7 @@ class Slot {
       speechResolver.unregisterView(rec.host.uid);
       syncDocPathClaim(rec.host.handle, null);
     }
+    disposeReaderView(rec.view);
     rec.view.destroy();
     rec.dragSurface.detach();
     rec.navPanel.destroy();
