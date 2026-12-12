@@ -42,8 +42,11 @@ function gapCharSet(): string {
     : GAP_CHARS_BOTH;
 }
 /** A fresh word-to-word gap regex for the active gap class (own `lastIndex`). */
-export function makeGapRegex(): RegExp {
-  return new RegExp(`[${GAP_WORD_CLASS}][${gapCharSet()}]+(?=[${GAP_WORD_CLASS}])`, 'g');
+export function makeGapRegex(anyEdge = false): RegExp {
+  // `anyEdge`: every character that is neither whitespace nor a gap char
+  // bounds a gap, so a symbol ("%", "—") counts as the edge of a word.
+  const edge = anyEdge ? `[^\\s${gapCharSet().replace(/[\]\\^-]/g, '\\$&')}]` : `[${GAP_WORD_CLASS}]`;
+  return new RegExp(`${edge}[${gapCharSet()}]+(?=${edge})`, 'g');
 }
 /** Whether `ch` is a single gap char under the active gap class. */
 export function isGapChar(ch: string): boolean {
@@ -81,8 +84,10 @@ export function forEachGap(
   doc: PMNode,
   from: number,
   to: number,
-  cb: (hit: GapHit) => void,
+  ...rest: [cb: (hit: GapHit) => void] | [opts: { anyEdge?: boolean }, cb: (hit: GapHit) => void]
 ): void {
+  const cb = rest[rest.length - 1] as (hit: GapHit) => void;
+  const anyEdge = rest.length === 2 ? !!rest[0].anyEdge : false;
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     // Structural paragraphs never bridge — per-textblock, so a mixed selection
@@ -111,7 +116,7 @@ export function forEachGap(
       }
       inlineOffset += child.nodeSize;
     });
-    const gapRegex = makeGapRegex();
+    const gapRegex = makeGapRegex(anyEdge);
     let m: RegExpExecArray | null;
     while ((m = gapRegex.exec(text)) !== null) {
       const firstBookendIdx = m.index;

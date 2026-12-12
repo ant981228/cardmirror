@@ -4824,6 +4824,16 @@ html.pmd-home-active #speech-doc-banner {
 .pmd-home-recent:hover {
   background: var(--pmd-c-hover);
 }
+/* A file row plus its ✕ (the ✕ is the sessions list's). */
+.pmd-home-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.pmd-home-recent-row > .pmd-home-recent {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
 .pmd-home-recent-unavailable {
   cursor: default;

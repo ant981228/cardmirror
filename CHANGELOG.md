@@ -9,6 +9,9 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Remove one file from Recent or Recent exports.** Each row on the
+  home screen now has an ✕ that takes just that file off the list. The
+  file itself is not touched.
 - **Tips on the home screen.** One tip at a time appears under the New
   and Open buttons, with arrows to step through them (the left and right arrow keys work
   too) and a check button
@@ -25,6 +28,12 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Fixed
 
+- **"Highlight underlined text only" left punctuation out.** With the
+  setting on, quotation marks, percent signs, single ticks, dashes and
+  commas are highlighted whenever they are underlined themselves, both
+  when you sweep across them and when you select just the mark. Before,
+  most of them could not be highlighted at all without turning the
+  setting off.
 - **Select Speech Document could get stuck open.** Asking for it twice in
   quick succession left a second copy on screen that the close button,
   Escape and picking a document all ignored. It now opens once.

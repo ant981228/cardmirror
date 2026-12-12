@@ -7,6 +7,39 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Fixed: "Highlight underlined text only" dropped underlined punctuation
+
+- Since the 2026-10-29 change `restrictToUnderlinedText` treated every non-word
+  character as gap content that was never kept on its own, with one
+  rescue (an underlined dash joining two kept words). The gap bridger
+  only fills `. , ; : ? ( ) !` and spaces, so quotes, `%` and most other
+  symbols could not be painted: in a sweep they were dropped, and
+  selecting one alone left the command nothing to paint.
+- Now punctuation and symbols are judged on their own: kept when
+  underlined (or emphasized), regardless of the words beside them. The
+  emphasized-subset rule applies to letters only, so the comma after
+  `United` with only `U` emphasized is painted. The dash rescue is gone,
+  subsumed. Whitespace is still never kept.
+- A tick (`'` or `’`) is a word character only between two letters or
+  digits; around a word it is a quote mark and follows the punctuation
+  rule, so the subset rule no longer drops it.
+- Bridger: after a filtered paint, `forEachGap` runs with `anyEdge`, where
+  any character that is neither whitespace nor a gap char bounds a gap.
+  Without it the space after a painted `%` or beside a painted spaced
+  dash stayed bare, because those are not in the matcher's word class.
+  Unfiltered paints and Fix Formatting Gaps are unchanged.
+
+### Added: per-row remove on Recent and Recent exports
+
+- Home-screen file rows are now a wrapper holding the open button and
+  an ✕ (the sessions list's `pmd-home-session-forget`). The ✕ calls
+  `forgetRecent` / `forgetRecentExport` (`recents-store.ts`), which
+  drop the entry from that one list by the store's own same-file rule
+  (path, or filename for a browser entry with no path). Unlike
+  `removeRecent`, which prunes a file that failed to open from both
+  lists, these leave the other list alone. Browser entries that cannot
+  be reopened get an ✕ too.
+
 ### Added: home-screen tips
 
 - `home-tips.ts` builds a carousel mounted under the home screen's
