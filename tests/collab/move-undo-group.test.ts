@@ -31,6 +31,7 @@ import {
   type UndoGuard,
 } from '../../src/editor/collab/undo-guard.js';
 import { SESSION_MAX_REORDER_MOVES, SESSION_UNDO_STEPS } from '../../src/editor/collab/collab-ui.js';
+import { plannedReorderMoves } from '../../src/editor/collab/reorder-moves.js';
 import { createLoroPeers, settle, docOf, cardNode, findText, type LoroPeer } from './_loro-helpers.js';
 
 declare global {
@@ -64,11 +65,12 @@ async function rig(seed: PMNode, n = 1): Promise<Rig> {
 async function limitedRig(
   seed: PMNode,
   n: number,
-  limits: { maxMoves?: number; maxSteps?: number },
-): Promise<Rig & { said: string[] }> {
+  limits: { maxMoves?: number; maxSteps?: number; ask?: boolean },
+): Promise<Rig & { said: string[]; asked: Array<{ moves: number; max: number; proceed: () => boolean }> }> {
   globalThis.__CM_MOVABLE_LIST__ = true;
   const guards: UndoGuard[] = [];
   const said: string[] = [];
+  const asked: Array<{ moves: number; max: number; proceed: () => boolean }> = [];
   const views: Array<EditorView | null> = [];
   const peers = await createLoroPeers(seed, n, (ldoc: LoroDoc) => {
     const um = new UndoManager(ldoc, {
@@ -83,13 +85,14 @@ async function limitedRig(
       onBlocked: (m) => said.push(m),
       mergeInterval: 0,
       ...(limits.maxMoves !== undefined ? { maxGroupMoves: limits.maxMoves } : {}),
+      ...(limits.ask ? { confirmLargeReorder: (moves, max, proceed) => asked.push({ moves, max, proceed }) } : {}),
     });
     guards.push(g);
     return [LoroUndoPlugin({ doc: ldoc as never, undoManager: um }), g.plugin];
   });
   peers.forEach((p, i) => (views[i] = p.view));
   await settle();
-  return { peers, guards, said };
+  return { peers, guards, said, asked };
 }
 /** Cards in REVERSE alphabetical order: sorting n of them takes exactly
  *  n - 1 moves (each step brings one card to its place from the end). */
@@ -422,5 +425,91 @@ describe('undo of a multi-move reorder (one move per undo step)', () => {
     expect(await press(r, 0, 'redo')).toBe(true);
     expect(A.doc().textContent).toContain('Card 004 body0');
     for (const p of r.peers) p.destroy();
+  });
+
+  it('the move count worked out beforehand is the count the binding makes', async () => {
+    // With a ceiling of 1 the binding reports every multi-move reorder's
+    // exact count, which is what the confirmation dialog must predict.
+    let seed = 7;
+    const rnd = (): number => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    let multi = 0;
+    for (let round = 0; round < 14; round++) {
+      const r = await limitedRig(cardsDoc(), 1, { maxMoves: 1 });
+      const [A] = r.peers as [LoroPeer];
+      const kids: PMNode[] = [];
+      A.doc().forEach((n) => kids.push(n));
+      for (let i = kids.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd() * (i + 1));
+        [kids[i], kids[j]] = [kids[j]!, kids[i]!];
+      }
+      const tr = A.view.state.tr.replaceWith(0, A.doc().content.size, kids);
+      const predicted = plannedReorderMoves(A.doc(), tr.doc);
+      A.view.dispatch(tr);
+      await settle();
+      await tick();
+      if (predicted > 1) {
+        multi++;
+        expect(r.said, `round ${round}`).toEqual([reorderTooLargeMessage(predicted, 1)]);
+      } else {
+        expect(r.said, `round ${round}`).toEqual([]);
+      }
+      A.destroy();
+    }
+    expect(multi).toBeGreaterThan(8);
+    // Not a pure reorder: left to the binding.
+    const doc = cardsDoc();
+    expect(plannedReorderMoves(doc, doc)).toBe(0);
+    expect(plannedReorderMoves(doc, docOf(...TAGS.slice(1).map((t) => cardNode(t, ['x']))))).toBe(0);
+  });
+
+  it('an oversize reorder waits for the user: confirmed it applies quietly, declined it never happens', async () => {
+    const r = await limitedRig(reversedDoc(8), 2, { maxMoves: 6, ask: true });
+    const [A, B] = r.peers as [LoroPeer, LoroPeer];
+    const before = outline(A.doc());
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    await sync(r.peers);
+    expect(outline(A.doc()), 'held back, not applied').toEqual(before);
+    expect(outline(B.doc())).toEqual(before);
+    expect(r.asked.map((a) => [a.moves, a.max])).toEqual([[7, 6]]);
+    // Declined (the dialog is dismissed): nothing more happens, and
+    // ordinary edits carry on.
+    A.view.dispatch(A.view.state.tr.insertText(' typed', findText(A.doc(), 'Card 003 body').to));
+    await settle();
+    expect(A.doc().textContent).toContain('Card 003 body typed');
+    expect(outline(A.doc())).toEqual(before);
+    // The held edit no longer fits the document: it reports that.
+    expect(r.asked[0]!.proceed(), 'stale after the edit').toBe(false);
+    expect(outline(A.doc())).toEqual(before);
+
+    // Asked again, and confirmed this time.
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    expect(r.asked).toHaveLength(2);
+    expect(r.asked[1]!.proceed()).toBe(true);
+    expect(r.asked[1]!.proceed(), 'only once').toBe(false);
+    await settle();
+    await tick();
+    expect(outline(A.doc())).toEqual(sortedNames(8));
+    expect(r.said, 'no notice on top of the dialog').toEqual([]);
+    await sync(r.peers);
+    expect(outline(B.doc())).toEqual(sortedNames(8));
+    // As promised, undo does not reverse it; it takes the typing instead.
+    expect(await press(r, 0, 'undo')).toBe(true);
+    expect(outline(A.doc())).toEqual(sortedNames(8));
+    expect(A.doc().textContent).not.toContain('typed');
+    await sync(r.peers);
+    expect(A.doc().eq(B.doc())).toBe(true);
+    for (const p of r.peers) p.destroy();
+  });
+
+  it('a reorder within the ceiling is never asked about', async () => {
+    const r = await limitedRig(reversedDoc(8), 1, { maxMoves: 7, ask: true });
+    const [A] = r.peers as [LoroPeer];
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    expect(r.asked).toEqual([]);
+    expect(outline(A.doc())).toEqual(sortedNames(8));
+    A.destroy();
   });
 });

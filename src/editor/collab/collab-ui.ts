@@ -630,6 +630,17 @@ function installSeams(
     getView: () => (deps.getViewForUid?.(ownerUid) ?? null) ?? deps.getView(),
     onBlocked: (message) => showToast(message),
     maxGroupMoves: SESSION_MAX_REORDER_MOVES,
+    confirmLargeReorder: (moves, max, proceed) => {
+      void confirmDialog(
+        `This reorder moves ${moves} items. A co-editing session can undo at most ${max} at once, ` +
+          'so Undo will not be able to reverse it.',
+        { title: 'Reorder too large to undo', okLabel: 'Reorder anyway', cancelLabel: 'Cancel' },
+      ).then((ok) => {
+        if (ok && !proceed()) {
+          showToast('The document changed while you were deciding. Run the reorder again.');
+        }
+      });
+    },
   });
   registerCollabPluginSource({
     ownerUid,

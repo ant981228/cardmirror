@@ -84,6 +84,8 @@ import {
 } from 'loro-prosemirror';
 import { HEADING_TYPE_NAMES } from '../../schema/ids.js';
 import { purgeHollowEntries } from './hollow-entries.js';
+import { plannedReorderMoves } from './reorder-moves.js';
+import { isSyncOrigin } from '../sync-origin.js';
 
 export interface UndoGuard {
   undo: Command;
@@ -123,6 +125,13 @@ export interface UndoGuardOptions {
    *  is applied but not recorded for undo, and `onBlocked` says so.
    *  No limit when omitted. */
   maxGroupMoves?: number;
+  /** Ask the user before a reorder over `maxGroupMoves` is applied. The
+   *  guard holds the edit back and calls this with the move count and a
+   *  `proceed` that applies it (answering false when the document has
+   *  changed too much meanwhile for the edit to still fit). Not calling
+   *  `proceed` cancels the reorder. Without this handler an oversize
+   *  reorder is applied at once and reported afterwards. */
+  confirmLargeReorder?: (moves: number, max: number, proceed: () => boolean) => void;
 }
 
 /** Commit origin of the guard's put-it-back write. The undo manager must
@@ -146,6 +155,8 @@ export const REDO_BLOCKED_MESSAGE =
   "Can't redo that here — a partner has edited the card it would remove.";
 
 const undoGuardKey = new PluginKey('cm-undo-guard');
+/** Transaction meta: the user has agreed to this oversize reorder. */
+const REORDER_CONFIRMED_META = 'cmReorderConfirmed';
 
 /** heading id → fingerprint of the container that carries it. For a tag /
  *  analytic the container is the enclosing card / analytic unit; a
@@ -216,12 +227,19 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
    *  must stay steps of their own — Loro cannot undo a step holding two
    *  moves — so merging is off throughout and none of them counts. */
   let batching = false;
+  /** The reorder now being written was confirmed by the user. */
+  let confirmedOversize = false;
   const unregisterMoveBatch = cardmirrorRegisterMoveBatchHooks(doc, {
     ...(opts.maxGroupMoves !== undefined
       ? {
           maxMoves: opts.maxGroupMoves,
-          // Deferred: this runs inside the binding's write.
+          // Deferred: this runs inside the binding's write. Silent when
+          // the user was asked beforehand and said yes.
           oversize: (moves: number) => {
+            if (confirmedOversize) {
+              confirmedOversize = false;
+              return;
+            }
             const max = opts.maxGroupMoves!;
             setTimeout(() => opts.onBlocked(reorderTooLargeMessage(moves, max)), 0);
           },
@@ -252,6 +270,41 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
 
   const plugin = new Plugin({
     key: undoGuardKey,
+    // ASK FIRST. A reorder over the session's ceiling cannot be undone,
+    // and the user should choose that, not discover it. The edit is held
+    // back here, before it is applied, and handed to the app's dialog
+    // with a way to apply it. Only the user's own edits are held: never
+    // a partner's (already a fact), the binding's, or the guard's.
+    filterTransaction: (tr: Transaction, state: EditorState): boolean => {
+      const max = opts.maxGroupMoves;
+      const ask = opts.confirmLargeReorder;
+      if (max === undefined || !ask || !tr.docChanged) return true;
+      if (isSyncOrigin(tr) || tr.getMeta(loroSyncPluginKey) !== undefined) return true;
+      if (tr.getMeta(undoGuardKey) === 'restore') return true;
+      const moves = plannedReorderMoves(state.doc, tr.doc);
+      if (moves <= max) return true;
+      if (tr.getMeta(REORDER_CONFIRMED_META) === true) {
+        confirmedOversize = true;
+        return true;
+      }
+      let spent = false;
+      ask(moves, max, () => {
+        if (spent) return false;
+        spent = true;
+        const view = getView();
+        if (!view) return false;
+        try {
+          view.dispatch(tr.setMeta(REORDER_CONFIRMED_META, true));
+          return true;
+        } catch {
+          // The document moved on while the dialog was open (a partner
+          // edited): the held edit no longer fits it.
+          confirmedOversize = false;
+          return false;
+        }
+      });
+      return false;
+    },
     state: {
       init: () => null,
       apply: (tr: Transaction, value: null, oldState: EditorState, newState: EditorState) => {
