@@ -9000,7 +9000,7 @@ body.pmd-speech-banner-visible:not(.pmd-multi-doc) #comments-column {
 /* Reserve the column's width in the editor row while it's open (the
    fixed column is out of grid flow, so the `auto` track would otherwise
    collapse to 0 and the editor would slide under the column). */
-body:not(.pmd-multi-doc):has(#comments-column:not([hidden])) .pmd-editor-row {
+body.pmd-comments-open:not(.pmd-multi-doc) .pmd-editor-row {
   grid-template-columns: 1fr var(--pmd-comments-width, 320px);
 }
 
@@ -9550,8 +9550,10 @@ body.pmd-comments-resize-active {
    shown only while the comments panel is
    open: flashcards (decorations) are cleared on close; the comment
    mark is in the doc always, so its styling is gated on the panel via
-   `:has`. */
-body:has(#comments-column:not([hidden])) :is(#editor, .pmd-pane-editor) .pmd-comment-range {
+   `body.pmd-comments-open` (see visibility-classes.ts: a
+   `body:has([hidden])` rule re-styled the whole document whenever any
+   element was shown or hidden). */
+body.pmd-comments-open :is(#editor, .pmd-pane-editor) .pmd-comment-range {
   background-color: var(--pmd-c-comment-cite-bg);
   cursor: help;
 }
@@ -9581,7 +9583,7 @@ body:has(#comments-column:not([hidden])) :is(#editor, .pmd-pane-editor) .pmd-com
    Adds shape-coded underlines so annotation ranges don't rely on tint
    hue alone: comment dotted, flashcard solid, AI dashed, note double
    (double needs 3px to render as two lines). Off = tint only. */
-:root[data-annotation-shapes] body:has(#comments-column:not([hidden])) :is(#editor, .pmd-pane-editor) .pmd-comment-range {
+:root[data-annotation-shapes] body.pmd-comments-open :is(#editor, .pmd-pane-editor) .pmd-comment-range {
   border-bottom: 1px dotted var(--pmd-c-annotation-edge);
 }
 :root[data-annotation-shapes] :is(#editor, .pmd-pane-editor) .pmd-flashcard-range {
