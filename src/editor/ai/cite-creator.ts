@@ -28,7 +28,15 @@ import { Selection, TextSelection } from 'prosemirror-state';
 import type { EditorState, Transaction } from 'prosemirror-state';
 import { schema } from '../../schema/index.js';
 import { settings } from '../settings.js';
-import { aiFailureNotice, aiGateToast, callLlm, LlmError, activeApiKey } from './llm.js';
+import {
+  aiFailureNotice,
+  aiGateToast,
+  callLlm,
+  LlmError,
+  activeApiKey,
+  usesLocalModel,
+} from './llm.js';
+import { LOCAL_CITE_PROMPT, finishLocalCite } from './local-cite.js';
 import { AiActivity } from './ai-activity.js';
 import { claimRegion } from './edit-coordinator.js';
 import { showToast } from '../toast.js';
@@ -119,6 +127,41 @@ function formatToday(now: Date = new Date()): string {
 export function resolveCitePrompt(template: string, now: Date = new Date()): string {
   const today = formatToday(now);
   return template.split(DATE_PLACEHOLDER).join(today);
+}
+
+/** One cite request, either way it can be answered. On the cloud
+ *  provider the model formats the cite under `systemPrompt`. The local
+ *  model was trained to write the built-in style under its own fixed
+ *  instruction (see local-cite.ts), so `systemPrompt` — and with it any
+ *  custom cite prompt — is not used there. */
+export async function requestCite(
+  apiKey: string,
+  raw: string,
+  systemPrompt: string,
+): Promise<AiCiteResult> {
+  if (usesLocalModel('cite')) {
+    const reply = await callLlm({
+      apiKey,
+      route: 'cite',
+      system: LOCAL_CITE_PROMPT,
+      temperature: 0,
+      maxTokens: 600,
+      messages: [{ role: 'user', content: raw }],
+    });
+    const built = finishLocalCite(raw, reply.text);
+    // Same invisible-character scrub the cloud path applies, so the
+    // cite's length matches what the editor will actually render.
+    const cite = sanitizeCiteText(built.cite).trim();
+    const tokens = built.tokens.map((t) => sanitizeCiteText(t).replace(/^ +/, ''));
+    return { cite, tokens };
+  }
+  const reply = await callLlm({
+    apiKey,
+    route: 'cite',
+    system: systemPrompt,
+    messages: [{ role: 'user', content: raw }],
+  });
+  return parseCiteResponse(reply.text);
 }
 
 /** Parse the model's delimited-block reply. The format dodges all
@@ -380,7 +423,7 @@ export function applyCiteToSelection(
  *  with the formatted + marked cite. No-op when AI features are
  *  off, the key isn't set, or the selection is empty. */
 export function runAiCreateCite(view: EditorView): void {
-  if (!aiGateToast()) return;
+  if (!aiGateToast('cite')) return;
   const apiKey = activeApiKey();
   const { state } = view;
   const sel = state.selection;
@@ -412,12 +455,7 @@ export function runAiCreateCite(view: EditorView): void {
 
   void (async () => {
     try {
-      const reply = await callLlm({
-        apiKey,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: raw }],
-      });
-      const parsed = parseCiteResponse(reply.text);
+      const parsed = await requestCite(apiKey, raw, systemPrompt);
       // Apply at the lease's CURRENT (remapped) bounds — edits elsewhere in
       // the doc during the request have shifted them. Null means the range
       // collapsed (its container was removed); surface that as a toast.

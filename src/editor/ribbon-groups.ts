@@ -296,6 +296,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
       'aiAskAboutSelection',
       'aiCreateCite',
       'reformatAllCites',
+      'unloadLocalCiteModel',
       'translate',
       'repairText',
       'repairFormatting',

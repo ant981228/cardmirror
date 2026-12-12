@@ -1037,6 +1037,10 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildVoiceModelEditor());
       return row;
+    } else if (meta.kind === 'citeModel') {
+      row.appendChild(text);
+      row.appendChild(buildCiteModelEditor());
+      return row;
     } else if (meta.kind === 'voiceHoldKey') {
       row.appendChild(text);
       row.appendChild(buildVoiceHoldKeyEditor());
@@ -4625,6 +4629,91 @@ function buildVoiceModelEditor(): HTMLElement {
       void api.voiceDeleteModel().then((res) => {
         if (!res.ok) status.textContent = `Delete failed: ${res.error ?? 'unknown'}`;
         void refresh();
+      });
+    });
+  });
+  return wrap;
+}
+
+/** Download / delete row for the local cite model. Same shape as the
+ *  voice model row: status line, one action button, live progress. */
+function buildCiteModelEditor(): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-multi-doc-layout-mode-editor';
+  const api = (window as unknown as {
+    electronAPI?: {
+      citeModelInfo?(): Promise<{ supported: boolean; present: boolean; downloading: boolean; sizeMB: number }>;
+      citeModelDownload(): Promise<{ ok: boolean; error?: string }>;
+      citeModelDelete(): Promise<{ ok: boolean; error?: string }>;
+      onCiteModelDownloadProgress(
+        h: (p: { part: 'engine' | 'adapter' | 'model'; pct: number; receivedMB: number; totalMB: number; verifying: boolean }) => void,
+      ): () => void;
+    };
+  }).electronAPI;
+  const status = document.createElement('div');
+  status.className = 'pmd-voice-model-status';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'pmd-voice-model-download';
+  const deleteButton = document.createElement('button');
+  deleteButton.type = 'button';
+  deleteButton.className = 'pmd-voice-model-delete';
+  deleteButton.textContent = 'Delete model';
+  deleteButton.style.display = 'none';
+  wrap.append(status, button, deleteButton);
+  const refresh = async (): Promise<void> => {
+    if (!api?.citeModelInfo) {
+      status.textContent = 'Desktop only.';
+      button.style.display = 'none';
+      return;
+    }
+    const info = await api.citeModelInfo();
+    deleteButton.style.display = 'none';
+    if (!info.supported) {
+      status.textContent = 'Not available for this kind of computer.';
+      button.style.display = 'none';
+    } else if (info.present) {
+      status.textContent = 'Local cite model downloaded ✓';
+      button.style.display = 'none';
+      deleteButton.style.display = '';
+    } else {
+      status.textContent = info.downloading ? 'Downloading…' : 'Local cite model not downloaded.';
+      button.style.display = info.downloading ? 'none' : '';
+      const size = info.sizeMB >= 1000 ? `${(info.sizeMB / 1000).toFixed(1)} GB` : `${info.sizeMB} MB`;
+      button.textContent = `Download local cite model (~${size})`;
+    }
+  };
+  void refresh();
+  button.addEventListener('click', () => {
+    if (!api) return;
+    button.style.display = 'none';
+    status.textContent = 'Starting download…';
+    const unsub = api.onCiteModelDownloadProgress((p) => {
+      const what = p.part === 'engine' ? 'model engine' : p.part === 'adapter' ? 'cite tuning' : 'model';
+      status.textContent = p.verifying
+        ? `Checking ${what}…`
+        : `Downloading ${what}… ${p.pct}% (${p.receivedMB} of ${p.totalMB} MB)`;
+    });
+    void api.citeModelDownload().then((res) => {
+      unsub();
+      void refresh().then(() => {
+        if (!res.ok) status.textContent = `Download failed: ${res.error ?? 'unknown'} Click to resume.`;
+      });
+    });
+  });
+  deleteButton.addEventListener('click', () => {
+    if (!api) return;
+    void confirmDialog(
+      "Delete the local cite model? The cite tools will fail with \"Use a local model for cites\" on until you download it again.",
+      { okLabel: 'Delete' },
+    ).then((go) => {
+      if (!go) return;
+      deleteButton.style.display = 'none';
+      status.textContent = 'Deleting…';
+      void api.citeModelDelete().then((res) => {
+        void refresh().then(() => {
+          if (!res.ok) status.textContent = `Delete failed: ${res.error ?? 'unknown'}`;
+        });
       });
     });
   });

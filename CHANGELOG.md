@@ -5,6 +5,25 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **A local model for the cite tools (desktop).** Settings → Comments &
+  AI has a new **Use a local model for cites** switch. With it on,
+  Format Cite and Reformat Every Cite run on a small model on your own
+  computer: no API key, and the cite text never leaves your machine.
+  Every other AI feature keeps using the provider you picked. The model
+  is a one-time download of about 2.1 GB from the **Local cite model**
+  row just below the switch; CardMirror starts it when a cite tool
+  needs it and shuts it down again after ten idle minutes; the
+  **Unload Local Cite Model** command frees its memory right away. It is less
+  accurate than a cloud model, so check its cites; when it can't
+  produce a cite it trusts, it leaves yours unchanged and says so. It
+  was trained on the built-in cite style only: a custom cite prompt
+  does not apply while the switch is on, and other cite styles are
+  unlikely to come out well. Not in the web app or CardMirror Lite.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added

@@ -797,6 +797,33 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('host:pairing-account-status') as Promise<PairingAccountStatusIpc>,
   pairingDisconnectAccount: () =>
     ipcRenderer.invoke('host:pairing-disconnect-account') as Promise<PairingAccountStatusIpc>,
+  /** The local cite model (see cite-model/ipc.ts): a one-time download
+   *  into userData, then chat completions answered by a model server
+   *  main starts and stops on its own. */
+  citeModelInfo: () =>
+    ipcRenderer.invoke('host:cite-model-info') as Promise<{
+      supported: boolean;
+      present: boolean;
+      downloading: boolean;
+      sizeMB: number;
+    }>,
+  citeModelDownload: () =>
+    ipcRenderer.invoke('host:cite-model-download') as Promise<{ ok: boolean; error?: string }>,
+  citeModelDelete: () =>
+    ipcRenderer.invoke('host:cite-model-delete') as Promise<{ ok: boolean; error?: string }>,
+  citeModelUnload: () => ipcRenderer.invoke('host:cite-model-unload') as Promise<{ wasLoaded: boolean }>,
+  citeModelChat: (payload: { body: string; timeoutMs: number }) =>
+    ipcRenderer.invoke('host:cite-model-chat', payload) as Promise<unknown>,
+  onCiteModelDownloadProgress(
+    handler: (p: { part: 'engine' | 'adapter' | 'model'; pct: number; receivedMB: number; totalMB: number; verifying: boolean }) => void,
+  ): () => void {
+    const listener = (
+      _evt: unknown,
+      payload: { part: 'engine' | 'adapter' | 'model'; pct: number; receivedMB: number; totalMB: number; verifying: boolean },
+    ): void => handler(payload);
+    ipcRenderer.on('cite-model:download-progress', listener);
+    return () => ipcRenderer.removeListener('cite-model:download-progress', listener);
+  },
   onPairingEntitlementChanged(
     handler: (status: PairingAccountStatusIpc & { evicted?: boolean; lapsed?: boolean }) => void,
   ): () => void {

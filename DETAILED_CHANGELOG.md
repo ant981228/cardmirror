@@ -5,6 +5,47 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Added: downloadable local model for the cite tools (desktop)
+
+- **Routing.** `LlmRequest.route: 'cite'` marks cite calls;
+  `usesLocalModel(route)` sends them to the local model when
+  `aiLocalCites` is on and the desktop host has the channel. Every other
+  call, and cite calls on the web app, stay on the selected provider.
+  `aiGateToast('cite')` skips the API-key check on the local route.
+- **The model.** A 2B-parameter base model (Qwen3.5-2B, Apache-2.0,
+  8-bit GGUF) plus a 13 MB LoRA adapter fine-tuned on
+  pairs of the same article cited two ways, so it writes the built-in
+  style directly under one fixed instruction (`LOCAL_CITE_PROMPT`). A
+  custom cite prompt therefore does not apply on this path.
+- **Finishing (`ai/local-cite.ts`, pure).** `finishLocalCite` copies the
+  URL from the input instead of trusting a retyped one, drops honorifics
+  from the author lead, applies the month/day short date for something
+  published in the last month, derives the cite-mark tokens, and throws
+  (cite left unchanged) when the reply names an author or a year that is
+  not in the selected text or is not a cite in the expected form.
+- **Download (`apps/desktop/src/cite-model/`).** Three pinned files,
+  none in the installer: the base model into `userData/text-models`
+  (a folder meant to be shared by any local-model feature), the adapter
+  into `cite-adapter/<version>`, and llama.cpp's server for the host
+  platform into `cite-engine/<build>`. Each is SHA-256 pinned; downloads
+  write to `.part`, resume with a `Range` request, and are renamed into
+  place only after the checksum matches. Older adapter versions and
+  engine builds are swept.
+- **Server.** Main starts the server on a free loopback port on the
+  first request, waits for `/health`, forwards chat completions, and
+  stops it after ten idle minutes and on quit. The renderer never sees
+  an address. The unbound `unloadLocalCiteModel` command stops it on
+  demand (`host:cite-model-unload`) and toasts whether it was loaded.
+- **Settings.** `aiLocalCites` (toggle) and the **Local cite model**
+  download/delete row, both desktop-only and hidden in Lite, which
+  registers none of the IPC.
+- Tests: `tests/editor/local-cite.test.ts`,
+  `tests/editor/local-cite-model.test.ts`,
+  `tests/desktop/cite-model-runtime.test.ts`,
+  `tests/desktop/local-llm.test.ts`.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

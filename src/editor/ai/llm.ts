@@ -20,6 +20,7 @@
  */
 
 import { settings } from '../settings.js';
+import { getElectronHost } from '../host/index.js';
 import { ANTHROPIC_MESSAGES_URL, OPENROUTER_CHAT_URL } from './llm-endpoints.js';
 import { showToast } from '../toast.js';
 import { postNotice } from '../status-notices.js';
@@ -73,7 +74,13 @@ export interface LlmRequest {
   /** System prompt. Falls back to the explainer-flavored default. */
   system?: string;
   messages: LlmMessage[];
+  /** Which feature family is calling. `'cite'` calls go to the
+   *  downloadable local model when the "Use a local model for cites"
+   *  setting is on; everything else always uses the selected provider. */
+  route?: LlmRoute;
 }
+
+export type LlmRoute = 'cite';
 
 export interface LlmReply {
   text: string;
@@ -144,16 +151,30 @@ export const AI_NO_KEY_MESSAGE = 'Set an API key in Settings to use AI features.
  *  reason and returns false when AI can't run (master switch off, or
  *  no key for the active provider). The toast audit found this guard
  *  hand-copied at 17 call sites — copy edits now happen here once. */
-export function aiGateToast(): boolean {
+export function aiGateToast(route?: LlmRoute): boolean {
   if (!settings.get('aiFeaturesEnabled')) {
     showToast(AI_DISABLED_MESSAGE);
     return false;
   }
+  // A locally-routed feature needs no cloud key at all.
+  if (usesLocalModel(route)) return true;
   if (!activeApiKey()) {
     showToast(AI_NO_KEY_MESSAGE);
     return false;
   }
   return true;
+}
+
+/** Whether calls on this route go to the local model rather than the
+ *  selected provider. Only the cite route can, only when its setting is
+ *  on, and only on a desktop build that has the model (the web app and
+ *  Lite don't; there the setting is hidden and the route stays cloud). */
+export function usesLocalModel(route: LlmRoute | undefined): boolean {
+  return (
+    route === 'cite' &&
+    settings.get('aiLocalCites') &&
+    getElectronHost()?.citeModelAvailable() === true
+  );
 }
 
 /** The API key for the currently selected provider, trimmed. Single
@@ -321,10 +342,10 @@ export function toOpenRouterMessages(req: LlmRequest): OpenRouterMessage[] {
  *  mid-generation), or `'content_filter'` (moderation cut the output) —
  *  all of which must surface as errors, not as a truncated "answer".
  *  Exported for testing. */
-export function parseOpenRouterReply(json: unknown): LlmReply {
+export function parseOpenRouterReply(json: unknown, who = 'OpenRouter'): LlmReply {
   const topError = (json as { error?: { message?: string } })?.error;
   if (typeof topError?.message === 'string' && topError.message) {
-    throw new LlmError(`OpenRouter reported an error: ${topError.message}`, null, 'server');
+    throw new LlmError(`${who} reported an error: ${topError.message}`, null, 'server');
   }
   const choice = (
     json as {
@@ -366,7 +387,7 @@ export function parseOpenRouterReply(json: unknown): LlmReply {
         'parse',
       );
     }
-    throw new LlmError('OpenRouter returned an empty response.', null, 'parse');
+    throw new LlmError(`${who} returned an empty response.`, null, 'parse');
   }
   const stopReason = fr === 'length' ? 'max_tokens' : fr;
   return { text, stopReason };
@@ -648,7 +669,99 @@ async function callOpenRouter(req: LlmRequest): Promise<LlmReply> {
   }
 }
 
+/** The local model emits its reasoning inline as a leading
+ *  `<think>…</think>` block. It is never part of the answer. Exported
+ *  for testing. */
+export function stripThinkBlock(text: string): string {
+  return text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, '');
+}
+
+/** Starts the model's reply with an already-closed reasoning block, so
+ *  it answers directly — the form its cite training used. */
+export const NO_THINK_PREFILL = '<think>\n\n</think>\n\n';
+
+const LOCAL_SETTINGS_HINT = 'Settings -> Comments & AI -> Local cite model';
+
+/** The `unloadLocalCiteModel` command: stop the model server now and
+ *  say what happened. It starts again on the next cite. */
+export async function unloadLocalCiteModel(): Promise<void> {
+  const host = getElectronHost();
+  if (!host?.citeModelAvailable()) {
+    showToast('The local cite model is only available in the desktop app.');
+    return;
+  }
+  const wasLoaded = await host.citeModelUnload();
+  showToast(
+    wasLoaded
+      ? 'Local cite model unloaded. It will load again the next time you format a cite.'
+      : "The local cite model isn't loaded.",
+  );
+}
+
+/** One request to the downloadable local model. The main process owns
+ *  the model files and the server (see apps/desktop/src/cite-model);
+ *  this only builds the body and turns its failures into the same
+ *  `LlmError`s the cloud providers raise. */
+async function callLocal(req: LlmRequest): Promise<LlmReply> {
+  const host = getElectronHost();
+  if (!host?.citeModelAvailable()) {
+    throw new LlmError('The local cite model is only available in the desktop app.', null, 'network');
+  }
+  const body = JSON.stringify({
+    max_tokens: req.maxTokens ?? defaultMaxTokens(),
+    temperature: req.temperature ?? 0,
+    messages: [...toOpenRouterMessages(req), { role: 'assistant', content: NO_THINK_PREFILL }],
+  });
+  const r = await host.citeModelChat({ body, timeoutMs: REQUEST_TIMEOUT_MS });
+  if (!r.ok) {
+    if (r.error === 'not-installed') {
+      throw new LlmError(
+        `The local cite model isn't downloaded yet - download it under ${LOCAL_SETTINGS_HINT}, ` +
+          `or turn off "Use a local model for cites".`,
+        null,
+        'model',
+      );
+    }
+    if (r.error === 'start-failed') {
+      throw new LlmError(`The local cite model couldn't start. ${r.message}`.trim(), null, 'server');
+    }
+    if (r.error === 'timeout') {
+      throw new LlmError('The local cite model took too long to answer - try again.', null, 'network');
+    }
+    throw new LlmError(
+      `The local cite model stopped answering - try again.${r.message ? ` (${r.message})` : ''}`,
+      null,
+      'network',
+    );
+  }
+  let json: unknown = null;
+  try {
+    json = JSON.parse(r.body);
+  } catch {
+    // Handled below: a non-JSON body is an error either way.
+  }
+  if (r.status < 200 || r.status >= 300) {
+    const err = (json as { error?: { message?: string } | string } | null)?.error;
+    const detail = typeof err === 'string' ? err : (err?.message ?? '');
+    throw new LlmError(
+      `The local cite model returned ${r.status}${detail ? `: ${detail}` : ''}`,
+      r.status,
+      'server',
+    );
+  }
+  if (json === null) {
+    throw new LlmError('The local cite model returned an unreadable reply.', r.status, 'parse');
+  }
+  const reply = parseOpenRouterReply(json, 'The local cite model');
+  const text = stripThinkBlock(reply.text);
+  if (!text.trim()) {
+    throw new LlmError('The local cite model returned an empty reply.', null, 'parse');
+  }
+  return { ...reply, text };
+}
+
 export async function callLlm(req: LlmRequest): Promise<LlmReply> {
+  if (usesLocalModel(req.route)) return callLocal(req);
   if (!req.apiKey || !req.apiKey.trim()) {
     throw new LlmError('API key is not set - open Settings to add one.', null, 'no-key');
   }

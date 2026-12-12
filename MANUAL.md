@@ -2352,6 +2352,36 @@ Two things to know:
   OpenRouter may allow their operators to train on your prompts — avoid
   them for evidence you care about (see the privacy policy).
 
+### A local model for cites (desktop)
+
+If you'd rather not send cites to a cloud provider, or have no API key,
+the two cite tools (**Format Cite** and **Reformat Every Cite**) can run
+on a small model on your own computer. Turn on **Use a local model for
+cites** in Settings → Comments & AI, then press **Download local cite
+model** in the row below it. Things to know:
+
+- It is a one-time download of about 2.1 GB, kept on your computer.
+  An interrupted download resumes where it stopped. **Delete model**
+  in the same row reclaims the space.
+- Only the cite tools use it. Every other AI feature keeps using the
+  provider you picked above, and still needs that provider's key.
+- CardMirror starts the model when a cite tool needs it, so the first
+  cite takes a few seconds longer. It shuts the model down again after
+  ten idle minutes; while loaded it uses about 2.5 GB of memory. To
+  free that memory right away, run **Unload Local Cite Model** from
+  Search Everything (unbound; assign a key in Settings → Keyboard). It
+  loads again the next time you format a cite.
+- It is less accurate than a cloud model. Check its cites, especially
+  co-authors and qualifications. When it can't produce a cite it
+  trusts (for example, it named an author who isn't in the text you
+  selected), it leaves your cite unchanged and tells you.
+- It was trained on the built-in cite style only. A custom cite prompt
+  does not apply while the switch is on, and other cite styles are
+  unlikely to come out well. If you want a different style from a
+  local model, the recommended route is to fine-tune a model of your
+  own on cites in that style.
+- Desktop only: it is not in the web app or CardMirror Lite.
+
 ### Keys and privacy
 
 Whichever provider you pick, the key is stored locally and sent directly

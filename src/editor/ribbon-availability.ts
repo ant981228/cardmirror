@@ -63,6 +63,7 @@ const AI_COMMANDS = new Set<RibbonCommandId>([
   'aiAskAboutSelection',
   'aiCreateCite',
   'reformatAllCites',
+  'unloadLocalCiteModel',
   'translate',
   'repairText',
   'repairFormatting',

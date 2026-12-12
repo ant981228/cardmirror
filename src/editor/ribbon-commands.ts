@@ -4711,6 +4711,7 @@ export type RibbonCommandId =
   | 'aiAskAboutSelection'
   | 'aiCreateCite'
   | 'reformatAllCites'
+  | 'unloadLocalCiteModel'
   | 'translate'
   | 'repairText'
   | 'repairFormatting'
@@ -5003,6 +5004,7 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'aiAskAboutSelection',
   'aiCreateCite',
   'reformatAllCites',
+  'unloadLocalCiteModel',
   'translate',
   'repairText',
   'repairFormatting',
@@ -5238,6 +5240,7 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   aiAskAboutSelection: 'Ask AI About Selection',
   aiCreateCite: 'Format Cite From Selection (AI)',
   reformatAllCites: 'Reformat Every Cite in Document (AI)',
+  unloadLocalCiteModel: 'Unload Local Cite Model (Free Memory)',
   translate: 'Translate Selection to Clipboard (AI)',
   repairText: 'Repair OCR/PDF Text (AI)',
   repairFormatting: 'Repair Formatting (AI)',
@@ -5484,6 +5487,7 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   condenseAndShrink: ['fast condense', 'condense and shrink', 'condense shrink'],
   aiAskAboutSelection: ['question'],
   reformatAllCites: ['reformat all cites', 'reformat cites', 'all cites', 'every cite', 'bulk cite'],
+  unloadLocalCiteModel: ['unload model', 'free memory', 'stop local model', 'local cite model', 'free ram'],
   pasteAsText: ['paste without formatting', 'paste unformatted', 'paste text'],
   pasteCondensed: ['paste condense', 'paste merge', 'paste flatten', 'paste no paragraphs', 'destructive paste'],
   removeHyperlinks: ['remove links', 'unlink'], // "delete …" via the delete/remove synonym group
@@ -5689,6 +5693,7 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   // far too expensive to sit behind a stray chord. Bind it in Settings →
   // Keyboard shortcuts if you want one.
   reformatAllCites: '',
+  unloadLocalCiteModel: '',
   translate: 'Mod-Shift-t',
   repairText: 'Mod-Shift-r',
   repairFormatting: 'Mod-Alt-r',
@@ -5990,6 +5995,9 @@ export interface RibbonContext {
   /** Confirm, then run the cite creator over every cite paragraph in the
    *  document — one model request each. */
   reformatAllCites: () => void;
+  /** Stop the local cite model now instead of waiting for its idle
+   *  timeout, to give its memory back. It reloads on the next cite. */
+  unloadLocalCiteModel: () => void;
   /** Translate the selection and copy the result to the clipboard. */
   translate: () => void;
   /** Repair OCR / PDF text errors in the selection in place. */
@@ -6230,6 +6238,7 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   aiAskAboutSelection: () => {},
   aiCreateCite: () => {},
   reformatAllCites: () => {},
+  unloadLocalCiteModel: () => {},
   translate: () => {},
   repairText: () => {},
   repairFormatting: () => {},
@@ -6582,6 +6591,12 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.reformatAllCites();
+        return true;
+      };
+    case 'unloadLocalCiteModel':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.unloadLocalCiteModel();
         return true;
       };
     case 'translate':

@@ -1596,6 +1596,14 @@ export interface Settings {
   /** OpenRouter model id (e.g. `anthropic/claude-sonnet-4.6`). Required
    *  when OpenRouter is selected; there is no built-in default. */
   openrouterModel: string;
+  /** Route the cite features (create cite, reformat all cites) to the
+   *  downloadable local model in place of the cloud provider. Every
+   *  other AI feature keeps using `aiProvider`. No API key is involved.
+   *  Desktop only. */
+  aiLocalCites: boolean;
+  /** Anchor for the "Local cite model" download row; the value itself
+   *  is never read (the row shows what is on disk). */
+  aiLocalCiteModel: 'cite-1';
   /** Max output tokens for AI calls that don't set their own ceiling
    *  (cite, explain, flashcards, image alt text). Applies to both
    *  providers. Reasoning models count hidden thinking tokens against
@@ -2110,6 +2118,8 @@ const DEFAULTS: Settings = {
   aiProvider: 'anthropic',
   openrouterApiKey: '',
   openrouterModel: '',
+  aiLocalCites: false,
+  aiLocalCiteModel: 'cite-1',
   aiMaxTokens: 4096,
   aiFeaturesEnabled: false,
   clodEnabled: false,
@@ -2332,6 +2342,7 @@ export interface SettingMeta {
     | 'voiceInputDevice'
     | 'voiceDashStyle'
     | 'voiceModel'
+    | 'citeModel'
     | 'voiceHoldKey'
     | 'voiceCalibrate'
     | 'clod'
@@ -4285,6 +4296,41 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['openrouter model', 'model'],
   },
   {
+    key: 'aiLocalCites',
+    label: 'Use a local model for cites',
+    description:
+      'Run the cite tools (create cite, reformat all cites) on a small model on ' +
+      'this computer instead of the provider above. No API key needed, and the ' +
+      'cite text never leaves your machine. Every other AI feature keeps using ' +
+      'the provider above. It is less accurate than a cloud model - check its ' +
+      'cites - and it leaves a cite unchanged when it is not confident. The model ' +
+      'was trained on the built-in cite style only: a custom cite prompt does not ' +
+      'apply while this is on, and other cite styles are unlikely to come out ' +
+      'well. If you want a different style from a local model, the recommended ' +
+      'route is to fine-tune a model of your own on cites in that style. Needs ' +
+      'the one-time download below.',
+    kind: 'toggle',
+    category: 'comments-ai',
+    dependsOn: 'aiFeaturesEnabled',
+    electronOnly: true,
+    aliases: ['local model', 'offline ai', 'local ai', 'on-device', 'private cites'],
+  },
+  {
+    key: 'aiLocalCiteModel',
+    label: 'Local cite model',
+    description:
+      'A one-time download of about 2.1 GB, kept on this computer. CardMirror ' +
+      'starts the model when a cite tool needs it (the first cite takes a few ' +
+      'seconds longer) and shuts it down again after ten idle minutes; while ' +
+      'loaded it uses about 2.5 GB of memory (the Unload Local Cite Model ' +
+      'command frees it right away). Delete it to reclaim the space.',
+    kind: 'citeModel',
+    category: 'comments-ai',
+    dependsOn: ['aiFeaturesEnabled', 'aiLocalCites'],
+    electronOnly: true,
+    aliases: ['local model', 'download model', 'offline ai', 'cite model'],
+  },
+  {
     key: 'aiMaxTokens',
     label: 'Max output tokens',
     description:
@@ -5431,6 +5477,8 @@ function sanitize(s: Settings): Settings {
     openrouterApiKey:
       typeof s.openrouterApiKey === 'string' ? s.openrouterApiKey : DEFAULTS.openrouterApiKey,
     openrouterModel: typeof s.openrouterModel === 'string' ? s.openrouterModel.trim() : '',
+    aiLocalCites: !!s.aiLocalCites,
+    aiLocalCiteModel: 'cite-1',
     aiMaxTokens:
       typeof s.aiMaxTokens === 'number' && Number.isFinite(s.aiMaxTokens)
         ? Math.max(1024, Math.round(s.aiMaxTokens))

@@ -367,7 +367,7 @@ import {
 } from './ribbon-commands.js';
 import { openWordCount } from './word-count-ui.js';
 import { wireColorPanel } from './color-panel.js';
-import { AI_DISABLED_MESSAGE } from './ai/llm.js';
+import { AI_DISABLED_MESSAGE, unloadLocalCiteModel } from './ai/llm.js';
 import { postNotice, wireStatusNotices } from './status-notices.js';
 import {
   countReadAloudWords,
@@ -2115,6 +2115,9 @@ const ribbonContext: RibbonContext = {
   reformatAllCites: () => {
     if (!view) return;
     void runReformatAllCites(view);
+  },
+  unloadLocalCiteModel: () => {
+    void unloadLocalCiteModel();
   },
   translate: () => {
     if (!view) return;
