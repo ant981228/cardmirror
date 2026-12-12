@@ -31,10 +31,13 @@ import { collabEnabled } from '../collab/collab-gate.js';
 import { collabSettingsAvailable, collabSettingsButton } from './collab-settings-button.js';
 import {
   collabActiveInviteLink,
+  collabActiveRole,
   collabActiveShareCode,
   collabActiveViewCode,
   collabActiveViewLink,
   collabInviter,
+  collabSessionEnder,
+  collabSessionLeaver,
   collabSessionStarter,
 } from '../collab/collab-hooks.js';
 import { promptForText } from '../text-prompt.js';
@@ -92,6 +95,13 @@ const RECENT_ICON =
 
 /** Two-people glyph for the per-contact "invite to collaborate" button. */
 /** Eye glyph for the spectator ("view") actions. */
+/** Door-with-arrow glyph: leave the session. */
+const LEAVE_SESSION_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>';
+/** Circled-cross glyph: end the session for everyone. */
+const END_SESSION_ICON =
+  '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6"/><path d="M9 9l6 6"/></svg>';
+
 const VIEW_ICON =
   '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 /** Chain-link glyph for "Copy link" (the session's invite URL). */
@@ -162,6 +172,12 @@ export class SendPillController {
    *  original three: Add contact · Start session · gear. */
   private actionsEl: HTMLElement | null = null;
   private sideEl: HTMLElement | null = null;
+  /** The live session's exit column, between the copy grid and the
+   *  gear: Leave over End. A host sees both; a guest or spectator has
+   *  only one way out, so only Leave (which then fills the column). */
+  private exitEl: HTMLElement | null = null;
+  private leaveSessionEl: HTMLButtonElement | null = null;
+  private endSessionEl: HTMLButtonElement | null = null;
   /** Drag-only recent-senders sub-list + its rows (subset of targets). */
   private recentSection: HTMLDivElement | null = null;
   private recentRows = new Set<HTMLElement>();
@@ -518,6 +534,23 @@ export class SendPillController {
     this.viewLinkEl.classList.add('pmd-send-action-link');
     grid.appendChild(this.viewLinkEl);
     actions.appendChild(grid);
+    // Exit column: the only ways out of a session were commands. Leave
+    // sits beside Copy edit link, End beside Copy view link. Both run the
+    // existing flows (each asks before doing anything). Like the gear they
+    // are click-open only: a drag's row is drop zones.
+    const exit = document.createElement('div');
+    exit.className = 'pmd-send-actions-exit';
+    this.exitEl = exit;
+    this.leaveSessionEl = this.exitButton(LEAVE_SESSION_ICON, 'pmd-send-exit-leave', () => {
+      this.collapse();
+      collabSessionLeaver()?.();
+    });
+    this.endSessionEl = this.exitButton(END_SESSION_ICON, 'pmd-send-exit-end', () => {
+      this.collapse();
+      collabSessionEnder()?.();
+    });
+    exit.append(this.leaveSessionEl, this.endSessionEl);
+    actions.appendChild(exit);
     // Side column: the gear (click-open only; CSS hides it while the row
     // is a drag's drop zones) over Add contact, which is icon-only on a
     // click-open (glyph + tooltip say enough) and the labelled "Send by
@@ -557,6 +590,23 @@ export class SendPillController {
     this.copyLinkEl?.classList.toggle('pmd-send-action-collab-hidden', collabActiveInviteLink() === null);
     this.viewCodeEl?.classList.toggle('pmd-send-action-collab-hidden', collabActiveViewCode() === null);
     this.viewLinkEl?.classList.toggle('pmd-send-action-collab-hidden', collabActiveViewLink() === null);
+    // Exit buttons follow the focused doc's role. Only a host can end a
+    // session for everyone, and only a host has a "leave" that differs
+    // from ending it; everyone else gets the one button.
+    const role = live ? collabActiveRole() : null;
+    const canExit = role !== null && collabSessionEnder() !== null && collabSessionLeaver() !== null;
+    this.exitEl?.classList.toggle('pmd-send-action-collab-hidden', !canExit);
+    this.endSessionEl?.classList.toggle('pmd-send-action-collab-hidden', role !== 'host');
+    if (this.leaveSessionEl) {
+      const label =
+        role === 'host'
+          ? 'Leave the session (it keeps running for the others)'
+          : role === 'spectator'
+            ? 'Stop watching this session'
+            : 'Leave the session';
+      this.leaveSessionEl.title = label;
+      this.leaveSessionEl.setAttribute('aria-label', label);
+    }
     // With a live session the copy grid takes the room, so Add contact
     // shrinks to its glyph under the gear. Without one the row is exactly
     // what it was before spectators: Add contact · Start session · gear
@@ -570,6 +620,29 @@ export class SendPillController {
         this.actionsEl.insertBefore(this.addContactEl, this.actionsEl.firstChild);
       }
     }
+  }
+
+  /** A small icon-only button in the exit column (square, like the
+   *  gear; `pmd-pill-settings` gives it that shape and hides it during a
+   *  drag). */
+  private exitButton(iconSvg: string, className: string, onClick: () => void): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pmd-send-action pmd-pill-settings pmd-send-exit ${className}`;
+    const icon = document.createElement('span');
+    icon.className = 'pmd-send-action-icon';
+    icon.innerHTML = iconSvg;
+    btn.appendChild(icon);
+    if (className === 'pmd-send-exit-end') {
+      btn.title = 'End the session for everyone';
+      btn.setAttribute('aria-label', 'End the session for everyone');
+    }
+    btn.addEventListener('click', (e) => {
+      if (!this.inviteMode) return;
+      e.stopPropagation();
+      onClick();
+    });
+    return btn;
   }
 
   /** One action-row entry: icon + label. Click behavior is live only in

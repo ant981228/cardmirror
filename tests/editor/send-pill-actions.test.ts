@@ -24,6 +24,9 @@ import { settings } from '../../src/editor/settings.js';
 import {
   setCollabInviteLinkGetter,
   setCollabInviter,
+  setCollabRoleGetter,
+  setCollabSessionEnder,
+  setCollabSessionLeaver,
   setCollabSessionStarter,
   setCollabShareCodeGetter,
   setCollabViewCodeGetter,
@@ -59,6 +62,9 @@ afterEach(() => {
   setCollabInviteLinkGetter(null);
   setCollabViewCodeGetter(null);
   setCollabViewLinkGetter(null);
+  setCollabRoleGetter(null);
+  setCollabSessionEnder(null);
+  setCollabSessionLeaver(null);
   vi.restoreAllMocks();
 });
 
@@ -413,5 +419,59 @@ describe('drag autoscroll over the send pill (field report 2026-09-04)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a live session shows small exit buttons: a host gets Leave and End, everyone else just one', () => {
+    vi.spyOn(collabGate, 'collabEnabled').mockReturnValue(true);
+    setCollabSessionStarter(() => {});
+    let role: 'host' | 'participant' | 'spectator' | null = null;
+    setCollabRoleGetter(() => role);
+    setCollabShareCodeGetter(() => (role ? 'cmshare1.room.key' : null));
+    const ended = vi.fn();
+    const left = vi.fn();
+    setCollabSessionEnder(ended);
+    setCollabSessionLeaver(left);
+    const { root } = mountPill();
+    const bar = root.querySelector('.pmd-send-bar') as HTMLElement;
+    const column = (): HTMLElement => root.querySelector('.pmd-send-actions-exit') as HTMLElement;
+    const leave = (): HTMLButtonElement => root.querySelector('.pmd-send-exit-leave') as HTMLButtonElement;
+    const end = (): HTMLButtonElement => root.querySelector('.pmd-send-exit-end') as HTMLButtonElement;
+    const hidden = (el: Element): boolean => el.classList.contains('pmd-send-action-collab-hidden');
+    const reopen = (): void => {
+      if (root.querySelector('.pmd-send-invite-mode')) bar.click();
+      bar.click();
+    };
+
+    // No session: nothing to leave.
+    reopen();
+    expect(hidden(column())).toBe(true);
+
+    role = 'host';
+    reopen();
+    expect(hidden(column())).toBe(false);
+    expect(hidden(end())).toBe(false);
+    expect(leave().title).toBe('Leave the session (it keeps running for the others)');
+    expect(end().title).toBe('End the session for everyone');
+    leave().click();
+    expect(left).toHaveBeenCalledTimes(1);
+    expect(ended).not.toHaveBeenCalled();
+    reopen();
+    end().click();
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(root.querySelector('.pmd-send-invite-mode'), 'the pill closes on either').toBeNull();
+
+    role = 'participant';
+    reopen();
+    expect(hidden(column())).toBe(false);
+    expect(hidden(end()), 'a guest cannot end the session').toBe(true);
+    expect(leave().title).toBe('Leave the session');
+
+    role = 'spectator';
+    reopen();
+    expect(hidden(end())).toBe(true);
+    expect(leave().title).toBe('Stop watching this session');
+
+    // The exit buttons are not counted among the row's labelled actions.
+    expect(root.querySelectorAll('.pmd-send-action:not(.pmd-pill-settings)').length).toBe(5);
   });
 });

@@ -178,6 +178,45 @@ export function collabActiveInviteLink(): string | null {
   return inviteLinkGetter?.() ?? null;
 }
 
+/** Focused doc's session ROLE, or null when it has no live session —
+ *  same registration pattern. The Send pill uses it to decide which exit
+ *  buttons to show: only a host can end a session for everyone. */
+let roleGetter: (() => 'host' | 'participant' | 'spectator' | null) | null = null;
+
+export function setCollabRoleGetter(fn: (() => 'host' | 'participant' | 'spectator' | null) | null): void {
+  roleGetter = fn;
+}
+
+export function collabActiveRole(): 'host' | 'participant' | 'spectator' | null {
+  return roleGetter?.() ?? null;
+}
+
+/** Exit seams for the Send pill's two small session buttons, wired by
+ *  the editor at startup like the starter above.
+ *   - `ender`: the End or Leave Collaboration Session command (a host
+ *     ends it for everyone; a guest leaves; a spectator stops watching).
+ *   - `leaver`: a HOST stepping out while the session keeps running for
+ *     the others (rejoin from the Sessions list). For anyone else it is
+ *     the same as `ender`. */
+let sessionEnder: (() => void) | null = null;
+let sessionLeaver: (() => void) | null = null;
+
+export function setCollabSessionEnder(fn: (() => void) | null): void {
+  sessionEnder = fn;
+}
+
+export function collabSessionEnder(): (() => void) | null {
+  return sessionEnder;
+}
+
+export function setCollabSessionLeaver(fn: (() => void) | null): void {
+  sessionLeaver = fn;
+}
+
+export function collabSessionLeaver(): (() => void) | null {
+  return sessionLeaver;
+}
+
 /** Focused doc's session VIEW code / VIEW link (spectator invites) —
  *  same registration pattern. The link needs the room's view pass; null
  *  until the session has one (hosts get it at create, joiners fetch it). */

@@ -47,6 +47,13 @@ see `DETAILED_CHANGELOG.md`.
   from the account ends the mirror. Not available on a self-hosted
   relay or in the web app.
 
+- **Leave and End buttons for a co-editing session.** While a session is
+  live, the Send pill has two small buttons beside its copy buttons, so
+  you no longer need the command palette to get out: **Leave**, and for
+  the host, **End** for everyone. A host can now also leave without
+  ending: the session keeps running for the others, and you rejoin from
+  the Sessions list. Guests and spectators see only Leave.
+
 ### Changed
 
 - **Co-editing: a very large reorder asks first.** In a session, a

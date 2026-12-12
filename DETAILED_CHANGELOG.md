@@ -122,6 +122,25 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/desktop/pairing-mirror.test.ts`,
   `tests/editor/pairing-mirror-ui.test.ts`.
 
+### Added: Leave and End buttons in the Send pill
+
+- **Why.** Ending or leaving a session was reachable only through the
+  End or Leave Collaboration Session command.
+- **What.** A live session adds an exit column to the Send pill's
+  actions row, between the copy grid and the gear column
+  (`.pmd-send-actions-exit`): Leave beside Copy edit link, End beside
+  Copy view link. Click-open only, like the gear. Roles come from a new
+  hook (`collabActiveRole`): a host sees both; a participant or
+  spectator sees Leave alone (titled "Stop watching this session" for a
+  spectator), which fills the column.
+- **Host leave.** `leaveSessionKeepRunningFlow` (collab-ui.ts) is new as
+  a standalone action: confirm, then the same keep-resumable path that
+  closing a co-edited document takes (`closeKeepResumableSession`:
+  disconnect, verified persist of the record, teardown keeping it). The
+  room stays up; the host resumes from the Sessions list. For other
+  roles it defers to `endSessionFlow`. End is `endSessionFlow` unchanged.
+- Tests: `tests/editor/send-pill-actions.test.ts`.
+
 ### Fixed: undo of a multi-move reorder in a session (PR #124, @Jaydewg)
 
 - **Cause.** Loro's UndoManager cannot undo a step holding two or more

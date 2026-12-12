@@ -2041,7 +2041,11 @@ each pane's footer shows its own session's collaborators.
 
 **Ending or leaving:** run **End or Leave Collaboration Session** — the
 host ends it for everyone, a guest just leaves; either way each person
-keeps their current copy. Closing a co-edited document asks whether to keep
+keeps their current copy. While a session is live, the Send pill also
+has small exit buttons beside its copy buttons: **Leave** (the door) and,
+for the host, **End** (the circled ✕). A host's **Leave** steps you out
+without ending anything: the session keeps running for the others and
+you rejoin from the Sessions list. Both ask before acting. Closing a co-edited document asks whether to keep
 the session (rejoin later from the Sessions list) or end/leave it now. The
 ✕ on a home-screen Sessions row: as host, asks whether to end for everyone
 or just forget your copy; as guest, forgets your copy.

@@ -15367,6 +15367,28 @@ body.pmd-multi-doc .pmd-cardcutter-trim {
   flex-direction: row;
   gap: 4px;
 }
+/* Exit column (live session, click-open only): Leave over End, between
+   the copy grid and the gear column, each beside its row. A guest or
+   spectator has only Leave, which then fills the column's height so
+   there is no hole under it. End is the destructive one. */
+.pmd-send-actions-exit {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pmd-send-actions-exit > .pmd-send-exit {
+  flex: 1 1 0;
+}
+.pmd-send-pill:not(.pmd-send-invite-mode) .pmd-send-actions-exit,
+.pmd-send-actions-exit.pmd-send-action-collab-hidden {
+  display: none;
+}
+.pmd-send-exit-end:hover,
+.pmd-send-exit-end:focus-visible {
+  color: var(--pmd-c-danger, #c0392b);
+  border-color: currentColor;
+}
 /* The side column stacks only beside the two-row copy grid (live session).
    Without a session the grid holds Start session alone, laid out as a flex
    row so it fills, and the bottom reads as it always did: Add contact ·

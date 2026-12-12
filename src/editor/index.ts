@@ -220,6 +220,8 @@ import { rememberLinkedCopy, clearLinkedCopy } from './clipboard-link-cache.js';
 import { makeTransclusionDivergencePlugin, transclusionDivergenceKey } from './transclusion-divergence-plugin.js';
 import {
   setCollabSessionStarter,
+  setCollabSessionEnder,
+  setCollabSessionLeaver,
   setCollabSessionJoinPrompt,
   tagCollabTransaction,
   collabPluginSourceFor,
@@ -1636,6 +1638,16 @@ setCollabInviter((target) => {
 // confirm, orphaned from every pane footer (field find, 2026-08-12).
 setCollabSessionStarter(() => {
   void loadCollabUi().then((m) => m.startSessionFlow(collabDeps));
+});
+// The Send pill's two small exit buttons on a live session: the same
+// flow as the End or Leave Collaboration Session command, and a host's
+// "leave but keep it running". collabDeps for the same reason as above:
+// they act on the FOCUSED doc's session.
+setCollabSessionEnder(() => {
+  void loadCollabUi().then((m) => m.endSessionFlow(collabDeps));
+});
+setCollabSessionLeaver(() => {
+  void loadCollabUi().then((m) => m.leaveSessionKeepRunningFlow(collabDeps));
 });
 // The Receive pill's Join button — same flow (and same deps choice) as
 // the Join or Rejoin Collaboration Session command: multi-pane joins into a
