@@ -297,7 +297,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
   notesLabel.textContent = 'Notes';
   const notesHint = document.createElement('span');
   notesHint.className = 'pmd-inbox-notes-hint';
-  notesHint.textContent = 'Only you see these. Saved with this item on this machine.';
+  notesHint.textContent = 'Only you see these. They are never sent to anyone else.';
   notesLabel.appendChild(notesHint);
   const notes = document.createElement('textarea');
   notes.className = 'pmd-inbox-notes-input';
@@ -858,19 +858,40 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
     }
     const invite = parseRoomInvite(item);
     if (invite) {
-      // No document to preview: say what it is and offer to join.
+      // No document to preview: a card in the middle of the pane says
+      // what the invitation is for, who sent it, and offers to join. The
+      // header line above already carries the one-line summary, so the
+      // card does not repeat it.
       detailTitle.textContent = inviteRowLabel(invite);
       cardControls(false);
+      const view = invite.shareCode.startsWith('cmview');
       const box = document.createElement('div');
       box.className = 'pmd-inbox-invite';
-      box.appendChild(message(inviteRowLabel(invite)));
+      const card = document.createElement('div');
+      card.className = 'pmd-inbox-invite-card';
+      const kind = document.createElement('div');
+      kind.className = 'pmd-inbox-invite-kind';
+      kind.textContent = view ? 'View-only session invitation' : 'Co-editing session invitation';
+      const name = document.createElement('div');
+      name.className = 'pmd-inbox-invite-title';
+      name.textContent = invite.title || 'Untitled document';
+      name.title = name.textContent;
+      const from = document.createElement('div');
+      from.className = 'pmd-inbox-invite-from';
+      from.textContent = who ? `From ${who}` : '';
+      const blurb = document.createElement('div');
+      blurb.className = 'pmd-inbox-invite-blurb';
+      blurb.textContent = view
+        ? 'You will see every edit live. Editing is off.'
+        : 'You and everyone else in the session edit the same document live.';
+      card.append(kind, name, from, blurb);
+      box.appendChild(card);
       const joiner = collabEnabled() ? collabInviteJoiner() : null;
       if (joiner) {
-        const view = invite.shareCode.startsWith('cmview');
         const join = document.createElement('button');
         join.type = 'button';
         join.className = 'pmd-bulk-btn pmd-bulk-btn-primary pmd-inbox-join';
-        join.textContent = view ? 'Watch' : 'Join';
+        join.textContent = view ? 'Watch session' : 'Join session';
         join.title = view ? 'Watch the session live (view only — no editing)' : 'Join the collaboration session';
         join.addEventListener('click', () => {
           flushNote();
@@ -881,7 +902,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
             if (joined) void inboxStore.remove(item.id, { localOnly: true });
           });
         });
-        box.appendChild(join);
+        card.appendChild(join);
       }
       pane.appendChild(box);
       return;

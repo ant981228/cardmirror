@@ -80,6 +80,11 @@ see `DETAILED_CHANGELOG.md`.
   their first edit could replace the document for everyone. The entry
   is now removed the moment the undo happens, and a session that
   already contains one loads normally.
+- **Inbox: a session invitation is laid out properly.** The Join button
+  stretched past the edge of the window and the invitation's text
+  appeared three times. An invitation now shows as one centered card
+  with the document's name, who sent it, and a normal-sized **Join
+  session** (or **Watch session**) button.
 - **Co-editing: a session CardMirror cannot display is refused, not
   joined.** If the shared document can't be shown on your machine (for
   example because it holds something this version doesn't understand),

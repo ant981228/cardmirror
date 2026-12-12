@@ -17390,18 +17390,56 @@ body.pmd-multi-doc #collab-chip {
   padding: 1.5rem;
   color: var(--pmd-c-text-muted);
 }
+/* A session invitation has no document to preview: one card in the
+   middle of the pane (kind, document name, sender, what joining means,
+   and the Join button at its natural width). */
 .pmd-inbox-invite {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  overflow: auto;
+}
+.pmd-inbox-invite-card {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 30rem;
+  min-width: 0;
+  text-align: center;
 }
-.pmd-inbox-invite .pmd-inbox-message {
-  padding-bottom: 0.5rem;
+.pmd-inbox-invite-kind {
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-inbox-invite-title {
+  max-width: 100%;
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.3;
   color: var(--pmd-c-text);
+  overflow-wrap: anywhere;
 }
+.pmd-inbox-invite-from,
+.pmd-inbox-invite-blurb {
+  font-size: 0.85rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-inbox-invite-from:empty {
+  display: none;
+}
+/* `.pmd-bulk-btn-primary` is full-width by default (it is the action at
+   the bottom of a narrow dialog); here it is as wide as its label. */
 .pmd-inbox-join {
-  margin-left: 1.5rem;
+  width: auto;
+  margin-top: 0.75rem;
+  padding: 0.45rem 1.4rem;
 }
 .pmd-inbox-notes {
   flex: 0 0 auto;

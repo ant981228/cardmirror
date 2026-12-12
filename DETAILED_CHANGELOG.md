@@ -179,6 +179,20 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/collab/move-undo-group.test.ts`,
   `tests/collab/undo-chain.test.ts`.
 
+### Fixed: session invitation layout in the Inbox
+
+- The Join button carried `pmd-bulk-btn-primary`, which is
+  `width: 100%` (it is the bottom action of narrow dialogs), plus a
+  1.5rem left margin, so it overflowed the framed pane on the right. The
+  one-line summary also appeared in the header, the pane and the row.
+- The pane now holds one centered card (`.pmd-inbox-invite-card`): kind
+  (co-editing or view-only), the document's name, the sender, a line on
+  what joining means, and the button at its label's width. The header
+  line keeps the summary.
+- The Notes hint no longer says notes are saved "on this machine", which
+  inbox mirroring made untrue.
+- Tests: `tests/editor/inbox-modal.test.ts`.
+
 ### Fixed: a hollow list slot after undoing a move in a session
 
 - **Cause (Loro 1.13.9, reproduced with the bare library).** Undoing a

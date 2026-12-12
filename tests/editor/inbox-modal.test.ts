@@ -78,6 +78,14 @@ describe('Inbox window', () => {
     expect(button('.pmd-card-preview-readmode').hidden).toBe(true);
     expect(button('.pmd-card-preview-copy').hidden).toBe(true);
     expect(notes().closest<HTMLElement>('.pmd-inbox-notes')!.hidden).toBe(false);
+    // In place of a preview: one card naming the kind, the document and
+    // the sender, without repeating the header's one-line summary.
+    const card = dialog().querySelector('.pmd-inbox-invite-card')!;
+    expect(card.querySelector('.pmd-inbox-invite-kind')!.textContent).toBe('Co-editing session invitation');
+    expect(card.querySelector('.pmd-inbox-invite-title')!.textContent).toBe('Aff file');
+    expect(card.querySelector('.pmd-inbox-invite-from')!.textContent).toBe('From Alex');
+    expect(card.textContent).not.toContain('Invited you to collaborate');
+    expect(dialog().querySelectorAll('.pmd-inbox-message')).toHaveLength(0);
   });
 
   it('clicking through messages previews each one, with the preview\'s controls', () => {
