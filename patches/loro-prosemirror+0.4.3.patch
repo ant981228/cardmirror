@@ -1,8 +1,8 @@
 diff --git a/node_modules/loro-prosemirror/dist/index.cjs b/node_modules/loro-prosemirror/dist/index.cjs
-index 74c4b30..4c1dd87 100644
+index 74c4b30..3c2fd2c 100644
 --- a/node_modules/loro-prosemirror/dist/index.cjs
 +++ b/node_modules/loro-prosemirror/dist/index.cjs
-@@ -15,7 +15,112 @@ const NODE_NAME_KEY = "nodeName";
+@@ -15,7 +15,143 @@ const NODE_NAME_KEY = "nodeName";
  * Maps PM non-text nodes to their corresponding Loro Container IDs.
  */
  const WEAK_NODE_TO_LORO_CONTAINER_MAPPING = /* @__PURE__ */ new WeakMap();
@@ -89,16 +89,47 @@ index 74c4b30..4c1dd87 100644
 +/** Undo / redo one step, or the whole group it belongs to (see
 + *  cardmirrorMove). Popping under the group's token carries it onto the
 + *  other stack, so the redo is one keypress too. */
++/** A per-manager callback run after EVERY step a pop makes (the session
++ *  undo guard registers one). It tidies up after the step and answers
++ *  whether the step changed anything; `false` means it did not. */
++const cardmirrorUndoStepHooks = /* @__PURE__ */ new WeakMap();
++function cardmirrorRegisterUndoStepHook(undoManager, afterStep) {
++	cardmirrorUndoStepHooks.set(undoManager, afterStep);
++	return () => {
++		if (cardmirrorUndoStepHooks.get(undoManager) === afterStep) cardmirrorUndoStepHooks.delete(undoManager);
++	};
++}
++/** A group pop gives up after this many steps in a row that changed
++ *  nothing. */
++const CARDMIRROR_MAX_IDLE_STEPS = 8;
 +function cardmirrorPopGroup(undoManager, isUndo) {
 +	const top = () => isUndo ? undoManager.topUndoValue() : undoManager.topRedoValue();
 +	const can = () => isUndo ? undoManager.canUndo() : undoManager.canRedo();
 +	const pop = () => isUndo ? undoManager.undo() : undoManager.redo();
++	const afterStep = cardmirrorUndoStepHooks.get(undoManager);
 +	const t = top();
 +	const group = typeof t === "number" ? t : null;
 +	cardmirrorUndoGroup = group;
 +	try {
 +		const ran = pop();
-+		if (ran && group !== null) while (can() && top() === group && pop());
++		if (ran) afterStep?.();
++		if (ran && group !== null) {
++			// The hook runs BETWEEN the group's steps, not after the loop.
++			// Undoing a move of an item a partner has deleted leaves a hollow
++			// slot in the list (see createNodeFromLoroObj), and while it is
++			// there Loro's undo() keeps answering true, changes nothing and
++			// never leaves the stack: this loop span for ever (Alphabetize, a
++			// partner deletes a moved card, undo; found 2026-12-03). The hook
++			// removes the slot before the next step. Whatever else might
++			// stall a step, a run of steps that change nothing ends the pop.
++			let idle = 0;
++			while (can() && top() === group) {
++				if (!pop()) break;
++				if (afterStep?.() === false) {
++					if (++idle >= CARDMIRROR_MAX_IDLE_STEPS) break;
++				} else idle = 0;
++			}
++		}
 +		return ran;
 +	} finally {
 +		cardmirrorUndoGroup = null;
@@ -115,7 +146,7 @@ index 74c4b30..4c1dd87 100644
  	const node = editorState.doc;
  	const map = containerId ? doc.getContainerById(containerId) : doc.getMap(ROOT_DOC_KEY);
  	let isInit = false;
-@@ -24,9 +129,100 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
+@@ -24,9 +160,100 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
  		isInit = true;
  		map.set("nodeName", node.type.name);
  	}
@@ -219,7 +250,7 @@ index 74c4b30..4c1dd87 100644
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -35,13 +231,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -35,13 +262,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
  		const attributes = getLoroMapAttributes(obj);
  		const children = getLoroMapChildren(obj);
  		const nodeName = obj.get("nodeName");
@@ -252,7 +283,7 @@ index 74c4b30..4c1dd87 100644
  		}
  	} else if (obj instanceof loro_crdt.LoroText) {
  		retval = [];
-@@ -83,23 +296,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -83,23 +327,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -349,7 +380,7 @@ index 74c4b30..4c1dd87 100644
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -107,11 +384,52 @@ function valueToAttrs(value) {
+@@ -107,11 +415,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -406,7 +437,7 @@ index 74c4b30..4c1dd87 100644
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -125,16 +443,57 @@ function eqLoroObjNode(obj, node) {
+@@ -125,16 +474,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof loro_crdt.LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -473,7 +504,7 @@ index 74c4b30..4c1dd87 100644
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -156,6 +515,11 @@ function eqMappedNode(mapped, node) {
+@@ -156,6 +546,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -485,7 +516,7 @@ index 74c4b30..4c1dd87 100644
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -226,13 +590,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -226,13 +621,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!(0, lib0_function.equalityDeep)(attrs.get(key), value)) attrs.set(key, value);
@@ -1049,7 +1080,7 @@ index 74c4b30..4c1dd87 100644
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -258,13 +1169,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -258,13 +1200,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -1086,7 +1117,7 @@ index 74c4b30..4c1dd87 100644
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof loro_crdt.LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -422,27 +1355,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -422,27 +1386,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -1135,7 +1166,7 @@ index 74c4b30..4c1dd87 100644
  	}
  	return prosemirror_view.DecorationSet.create(state.doc, d);
  }
-@@ -506,7 +1441,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -506,7 +1472,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -1144,7 +1175,7 @@ index 74c4b30..4c1dd87 100644
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -573,7 +1508,17 @@ const LoroSyncPlugin = (props) => {
+@@ -573,7 +1539,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -1163,7 +1194,7 @@ index 74c4b30..4c1dd87 100644
  						break;
  					case "update-state":
  						state = {
-@@ -587,11 +1532,37 @@ const LoroSyncPlugin = (props) => {
+@@ -587,11 +1563,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -1202,7 +1233,7 @@ index 74c4b30..4c1dd87 100644
  			return null;
  		},
  		view: (view) => {
-@@ -630,6 +1601,14 @@ function init(view) {
+@@ -630,6 +1632,14 @@ function init(view) {
  	} else {
  		const schema = view.state.schema;
  		const node = createNodeFromLoroObj(schema, innerDoc, mapping);
@@ -1217,7 +1248,7 @@ index 74c4b30..4c1dd87 100644
  		const tr = view.state.tr.replace(0, view.state.doc.content.size, new prosemirror_model.Slice(prosemirror_model.Fragment.from(node), 0, 0));
  		tr.setMeta(loroSyncPluginKey, {
  			type: "update-state",
-@@ -642,22 +1621,167 @@ function init(view) {
+@@ -642,22 +1652,167 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -1391,7 +1422,7 @@ index 74c4b30..4c1dd87 100644
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -848,7 +1972,14 @@ const LoroUndoPlugin = (props) => {
+@@ -848,7 +2003,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();
@@ -1407,7 +1438,7 @@ index 74c4b30..4c1dd87 100644
  					const { anchor, focus } = convertPmSelectionToCursors(oldEditorState.doc, oldEditorState.selection, loroState);
  					lastSelection = {
  						anchor: anchor ?? null,
-@@ -881,7 +2012,7 @@ const LoroUndoPlugin = (props) => {
+@@ -881,7 +2043,7 @@ const LoroUndoPlugin = (props) => {
  				if (selection.anchor) cursors.push(selection.anchor);
  				if (selection.focus) cursors.push(selection.focus);
  				return {
@@ -1416,7 +1447,7 @@ index 74c4b30..4c1dd87 100644
  					cursors
  				};
  			});
-@@ -915,7 +2046,7 @@ const undo = (state, dispatch) => {
+@@ -915,7 +2077,7 @@ const undo = (state, dispatch) => {
  	setTimeout(() => {
  		undoState.isUndoing.current = false;
  	}, 0);
@@ -1425,7 +1456,7 @@ index 74c4b30..4c1dd87 100644
  };
  const redo = (state, dispatch) => {
  	const undoState = loroUndoPluginKey.getState(state);
-@@ -925,7 +2056,7 @@ const redo = (state, dispatch) => {
+@@ -925,7 +2087,7 @@ const redo = (state, dispatch) => {
  	setTimeout(() => {
  		undoState.isUndoing.current = false;
  	}, 0);
@@ -1434,21 +1465,22 @@ index 74c4b30..4c1dd87 100644
  };
  
  //#endregion
-@@ -941,6 +2072,9 @@ exports.NODE_NAME_KEY = NODE_NAME_KEY;
+@@ -941,6 +2103,10 @@ exports.NODE_NAME_KEY = NODE_NAME_KEY;
  exports.ROOT_DOC_KEY = ROOT_DOC_KEY;
  exports.canRedo = canRedo;
  exports.canUndo = canUndo;
 +exports.cardmirrorRedoStep = cardmirrorRedoStep;
 +exports.cardmirrorRegisterMoveBatchHooks = cardmirrorRegisterMoveBatchHooks;
++exports.cardmirrorRegisterUndoStepHook = cardmirrorRegisterUndoStepHook;
 +exports.cardmirrorUndoStep = cardmirrorUndoStep;
  exports.createNodeFromLoroObj = createNodeFromLoroObj;
  exports.loroSyncPluginKey = loroSyncPluginKey;
  exports.loroUndoPluginKey = loroUndoPluginKey;
 diff --git a/node_modules/loro-prosemirror/dist/index.d.cts b/node_modules/loro-prosemirror/dist/index.d.cts
-index fd378f1..ad813d2 100644
+index fd378f1..20d9817 100644
 --- a/node_modules/loro-prosemirror/dist/index.d.cts
 +++ b/node_modules/loro-prosemirror/dist/index.d.cts
-@@ -138,6 +138,16 @@ declare function canUndo(state: EditorState): boolean;
+@@ -138,6 +138,21 @@ declare function canUndo(state: EditorState): boolean;
  declare function canRedo(state: EditorState): boolean;
  declare const undo: Command;
  declare const redo: Command;
@@ -1462,16 +1494,21 @@ index fd378f1..ad813d2 100644
 +/** CardMirror patch: undo / redo one step or the move group it belongs to. */
 +declare function cardmirrorUndoStep(undoManager: UndoManager): boolean;
 +declare function cardmirrorRedoStep(undoManager: UndoManager): boolean;
++/** CardMirror patch: run `afterStep` after every step a pop on this
++ *  manager makes, between the steps of a group. It returns false when the
++ *  step changed nothing; a run of those ends the pop. Returns the
++ *  unregister. */
++declare function cardmirrorRegisterUndoStepHook(undoManager: UndoManager, afterStep: () => boolean | void): () => void;
  //#endregion
 -export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
-+export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
++export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorRegisterUndoStepHook, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
  //# sourceMappingURL=index.d.cts.map
 \ No newline at end of file
 diff --git a/node_modules/loro-prosemirror/dist/index.d.ts b/node_modules/loro-prosemirror/dist/index.d.ts
-index 187d089..5f4001e 100644
+index 187d089..6c756f7 100644
 --- a/node_modules/loro-prosemirror/dist/index.d.ts
 +++ b/node_modules/loro-prosemirror/dist/index.d.ts
-@@ -138,6 +138,16 @@ declare function canUndo(state: EditorState): boolean;
+@@ -138,6 +138,21 @@ declare function canUndo(state: EditorState): boolean;
  declare function canRedo(state: EditorState): boolean;
  declare const undo: Command;
  declare const redo: Command;
@@ -1485,13 +1522,18 @@ index 187d089..5f4001e 100644
 +/** CardMirror patch: undo / redo one step or the move group it belongs to. */
 +declare function cardmirrorUndoStep(undoManager: UndoManager): boolean;
 +declare function cardmirrorRedoStep(undoManager: UndoManager): boolean;
++/** CardMirror patch: run `afterStep` after every step a pop on this
++ *  manager makes, between the steps of a group. It returns false when the
++ *  step changed nothing; a run of those ends the pop. Returns the
++ *  unregister. */
++declare function cardmirrorRegisterUndoStepHook(undoManager: UndoManager, afterStep: () => boolean | void): () => void;
  //#endregion
 -export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
-+export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
++export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, type CursorPluginOptions, type CursorPresenceState, type CursorUser, type LoroChildrenListType, type LoroContainer, LoroCursorPlugin, type LoroDocType, LoroEphemeralCursorPlugin, type LoroNode, type LoroNodeContainerType, type LoroNodeMapping, LoroSyncPlugin, type LoroSyncPluginProps, type LoroSyncPluginState, type LoroType, LoroUndoPlugin, type LoroUndoPluginProps, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorRegisterUndoStepHook, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
  //# sourceMappingURL=index.d.ts.map
 \ No newline at end of file
 diff --git a/node_modules/loro-prosemirror/dist/index.js b/node_modules/loro-prosemirror/dist/index.js
-index e41095d..6ac672c 100644
+index e41095d..52a926c 100644
 --- a/node_modules/loro-prosemirror/dist/index.js
 +++ b/node_modules/loro-prosemirror/dist/index.js
 @@ -1,6 +1,185 @@
@@ -1681,7 +1723,7 @@ index e41095d..6ac672c 100644
  import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
  import { simpleDiff } from "lib0/diff";
  import { equalityDeep } from "lib0/function";
-@@ -14,7 +193,112 @@ const NODE_NAME_KEY = "nodeName";
+@@ -14,7 +193,143 @@ const NODE_NAME_KEY = "nodeName";
  * Maps PM non-text nodes to their corresponding Loro Container IDs.
  */
  const WEAK_NODE_TO_LORO_CONTAINER_MAPPING = /* @__PURE__ */ new WeakMap();
@@ -1768,16 +1810,47 @@ index e41095d..6ac672c 100644
 +/** Undo / redo one step, or the whole group it belongs to (see
 + *  cardmirrorMove). Popping under the group's token carries it onto the
 + *  other stack, so the redo is one keypress too. */
++/** A per-manager callback run after EVERY step a pop makes (the session
++ *  undo guard registers one). It tidies up after the step and answers
++ *  whether the step changed anything; `false` means it did not. */
++const cardmirrorUndoStepHooks = /* @__PURE__ */ new WeakMap();
++function cardmirrorRegisterUndoStepHook(undoManager, afterStep) {
++	cardmirrorUndoStepHooks.set(undoManager, afterStep);
++	return () => {
++		if (cardmirrorUndoStepHooks.get(undoManager) === afterStep) cardmirrorUndoStepHooks.delete(undoManager);
++	};
++}
++/** A group pop gives up after this many steps in a row that changed
++ *  nothing. */
++const CARDMIRROR_MAX_IDLE_STEPS = 8;
 +function cardmirrorPopGroup(undoManager, isUndo) {
 +	const top = () => isUndo ? undoManager.topUndoValue() : undoManager.topRedoValue();
 +	const can = () => isUndo ? undoManager.canUndo() : undoManager.canRedo();
 +	const pop = () => isUndo ? undoManager.undo() : undoManager.redo();
++	const afterStep = cardmirrorUndoStepHooks.get(undoManager);
 +	const t = top();
 +	const group = typeof t === "number" ? t : null;
 +	cardmirrorUndoGroup = group;
 +	try {
 +		const ran = pop();
-+		if (ran && group !== null) while (can() && top() === group && pop());
++		if (ran) afterStep?.();
++		if (ran && group !== null) {
++			// The hook runs BETWEEN the group's steps, not after the loop.
++			// Undoing a move of an item a partner has deleted leaves a hollow
++			// slot in the list (see createNodeFromLoroObj), and while it is
++			// there Loro's undo() keeps answering true, changes nothing and
++			// never leaves the stack: this loop span for ever (Alphabetize, a
++			// partner deletes a moved card, undo; found 2026-12-03). The hook
++			// removes the slot before the next step. Whatever else might
++			// stall a step, a run of steps that change nothing ends the pop.
++			let idle = 0;
++			while (can() && top() === group) {
++				if (!pop()) break;
++				if (afterStep?.() === false) {
++					if (++idle >= CARDMIRROR_MAX_IDLE_STEPS) break;
++				} else idle = 0;
++			}
++		}
 +		return ran;
 +	} finally {
 +		cardmirrorUndoGroup = null;
@@ -1794,7 +1867,7 @@ index e41095d..6ac672c 100644
  	const node = editorState.doc;
  	const map = containerId ? doc.getContainerById(containerId) : doc.getMap(ROOT_DOC_KEY);
  	let isInit = false;
-@@ -23,9 +307,100 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
+@@ -23,9 +338,100 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
  		isInit = true;
  		map.set("nodeName", node.type.name);
  	}
@@ -1898,7 +1971,7 @@ index e41095d..6ac672c 100644
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -34,13 +409,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -34,13 +440,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
  		const attributes = getLoroMapAttributes(obj);
  		const children = getLoroMapChildren(obj);
  		const nodeName = obj.get("nodeName");
@@ -1931,7 +2004,7 @@ index e41095d..6ac672c 100644
  		}
  	} else if (obj instanceof LoroText) {
  		retval = [];
-@@ -82,23 +474,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -82,23 +505,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -2027,7 +2100,7 @@ index e41095d..6ac672c 100644
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -106,11 +562,52 @@ function valueToAttrs(value) {
+@@ -106,11 +593,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -2084,7 +2157,7 @@ index e41095d..6ac672c 100644
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -124,16 +621,57 @@ function eqLoroObjNode(obj, node) {
+@@ -124,16 +652,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -2151,7 +2224,7 @@ index e41095d..6ac672c 100644
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -155,6 +693,11 @@ function eqMappedNode(mapped, node) {
+@@ -155,6 +724,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -2163,7 +2236,7 @@ index e41095d..6ac672c 100644
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -225,13 +768,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -225,13 +799,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!equalityDeep(attrs.get(key), value)) attrs.set(key, value);
@@ -2549,7 +2622,7 @@ index e41095d..6ac672c 100644
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -257,13 +1169,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -257,13 +1200,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -2586,7 +2659,7 @@ index e41095d..6ac672c 100644
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -421,27 +1355,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -421,27 +1386,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -2635,7 +2708,7 @@ index e41095d..6ac672c 100644
  	}
  	return DecorationSet.create(state.doc, d);
  }
-@@ -505,7 +1441,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -505,7 +1472,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -2644,7 +2717,7 @@ index e41095d..6ac672c 100644
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -572,7 +1508,17 @@ const LoroSyncPlugin = (props) => {
+@@ -572,7 +1539,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -2663,7 +2736,7 @@ index e41095d..6ac672c 100644
  						break;
  					case "update-state":
  						state = {
-@@ -586,11 +1532,37 @@ const LoroSyncPlugin = (props) => {
+@@ -586,11 +1563,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -2702,7 +2775,7 @@ index e41095d..6ac672c 100644
  			return null;
  		},
  		view: (view) => {
-@@ -629,6 +1601,14 @@ function init(view) {
+@@ -629,6 +1632,14 @@ function init(view) {
  	} else {
  		const schema = view.state.schema;
  		const node = createNodeFromLoroObj(schema, innerDoc, mapping);
@@ -2717,7 +2790,7 @@ index e41095d..6ac672c 100644
  		const tr = view.state.tr.replace(0, view.state.doc.content.size, new Slice(Fragment.from(node), 0, 0));
  		tr.setMeta(loroSyncPluginKey, {
  			type: "update-state",
-@@ -641,22 +1621,176 @@ function init(view) {
+@@ -641,22 +1652,176 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -2900,7 +2973,7 @@ index e41095d..6ac672c 100644
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -847,7 +1981,14 @@ const LoroUndoPlugin = (props) => {
+@@ -847,7 +2012,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();
@@ -2916,7 +2989,7 @@ index e41095d..6ac672c 100644
  					const { anchor, focus } = convertPmSelectionToCursors(oldEditorState.doc, oldEditorState.selection, loroState);
  					lastSelection = {
  						anchor: anchor ?? null,
-@@ -880,7 +2021,7 @@ const LoroUndoPlugin = (props) => {
+@@ -880,7 +2052,7 @@ const LoroUndoPlugin = (props) => {
  				if (selection.anchor) cursors.push(selection.anchor);
  				if (selection.focus) cursors.push(selection.focus);
  				return {
@@ -2925,7 +2998,7 @@ index e41095d..6ac672c 100644
  					cursors
  				};
  			});
-@@ -914,7 +2055,7 @@ const undo = (state, dispatch) => {
+@@ -914,7 +2086,7 @@ const undo = (state, dispatch) => {
  	setTimeout(() => {
  		undoState.isUndoing.current = false;
  	}, 0);
@@ -2934,7 +3007,7 @@ index e41095d..6ac672c 100644
  };
  const redo = (state, dispatch) => {
  	const undoState = loroUndoPluginKey.getState(state);
-@@ -924,9 +2065,9 @@ const redo = (state, dispatch) => {
+@@ -924,9 +2096,9 @@ const redo = (state, dispatch) => {
  	setTimeout(() => {
  		undoState.isUndoing.current = false;
  	}, 0);
@@ -2944,6 +3017,6 @@ index e41095d..6ac672c 100644
  
  //#endregion
 -export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, LoroCursorPlugin, LoroEphemeralCursorPlugin, LoroSyncPlugin, LoroUndoPlugin, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
-+export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, LoroCursorPlugin, LoroEphemeralCursorPlugin, LoroSyncPlugin, LoroUndoPlugin, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
++export { ATTRIBUTES_KEY, CHILDREN_KEY, CursorAwareness, CursorEphemeralStore, LoroCursorPlugin, LoroEphemeralCursorPlugin, LoroSyncPlugin, LoroUndoPlugin, NODE_NAME_KEY, ROOT_DOC_KEY, canRedo, canUndo, cardmirrorRedoStep, cardmirrorRegisterMoveBatchHooks, cardmirrorRegisterUndoStepHook, cardmirrorUndoStep, createNodeFromLoroObj, loroSyncPluginKey, loroUndoPluginKey, redo, undo, updateLoroToPmState };
  //# sourceMappingURL=index.js.map
 \ No newline at end of file

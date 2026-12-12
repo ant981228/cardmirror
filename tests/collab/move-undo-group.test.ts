@@ -240,4 +240,63 @@ describe('undo of a multi-move reorder (one move per undo step)', () => {
     expect(A.doc().eq(B.doc())).toBe(true);
     for (const p of r.peers) p.destroy();
   });
+
+  it('a partner deleted one of the moved cards: the undo still returns and restores the rest', async () => {
+    // Undoing the move of a card a partner has deleted leaves a hollow
+    // slot in Loro's list, and with it there every later undo() answered
+    // true, changed nothing and stayed on the stack: the group pop span
+    // for ever (2026-12-03; the editor froze). The guard's step hook
+    // removes the slot between the group's steps.
+    let purged = 0;
+    for (const gone of ['Hotel', 'Alpha', 'Kilo', 'Foxtrot']) {
+      const r = await rig(cardsDoc(), 2);
+      const [A, B] = r.peers as [LoroPeer, LoroPeer];
+      alphabetize(A.view, topLevelSlots(A.doc()));
+      await settle();
+      await sync(r.peers);
+      let range: { from: number; to: number } | null = null;
+      B.doc().forEach((n, pos) => {
+        if (n.firstChild!.textContent === gone) range = { from: pos, to: pos + n.nodeSize };
+      });
+      B.view.dispatch(B.view.state.tr.delete(range!.from, range!.to));
+      await settle();
+      await sync(r.peers);
+      expect(await press(r, 0, 'undo'), `undo ran (${gone})`).toBe(true);
+      await sync(r.peers);
+      const want = TAGS.filter((t) => t !== gone);
+      expect(outline(A.doc()), `order restored without ${gone}`).toEqual(want);
+      expect(outline(B.doc())).toEqual(want);
+      expect(A.doc().eq(B.doc())).toBe(true);
+      expect(loroOutline(A.ldoc), 'nothing hollow left in Loro').toEqual(want);
+      purged += r.guards[0]!.stats.hollowPurged;
+      for (const p of r.peers) p.destroy();
+    }
+    // Not every deletion leaves a slot (a card the sort did not move has
+    // no move to undo), but some of these do, and those were the freeze.
+    expect(purged, 'at least one case exercised the hollow slot').toBeGreaterThan(0);
+  });
+
+  it('typing before the reorder is still undoable after that undo', async () => {
+    const r = await rig(cardsDoc(), 2);
+    const [A, B] = r.peers as [LoroPeer, LoroPeer];
+    A.view.dispatch(A.view.state.tr.insertText(' early', findText(A.doc(), 'Echo body').to));
+    await settle();
+    await new Promise((res) => setTimeout(res, 1100)); // past the merge interval: its own step
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    await sync(r.peers);
+    let range: { from: number; to: number } | null = null;
+    B.doc().forEach((n, pos) => {
+      if (n.firstChild!.textContent === 'Hotel') range = { from: pos, to: pos + n.nodeSize };
+    });
+    B.view.dispatch(B.view.state.tr.delete(range!.from, range!.to));
+    await settle();
+    await sync(r.peers);
+    await press(r, 0, 'undo');
+    expect(outline(A.doc())).toEqual(TAGS.filter((t) => t !== 'Hotel'));
+    expect(A.doc().textContent).toContain('Echo body early');
+    await press(r, 0, 'undo');
+    expect(A.doc().textContent, 'the earlier typing undoes next').not.toContain('early');
+    for (const p of r.peers) p.destroy();
+  });
 });

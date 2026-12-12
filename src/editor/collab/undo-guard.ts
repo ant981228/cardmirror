@@ -78,6 +78,7 @@ import {
   undo as loroUndo,
   redo as loroRedo,
   cardmirrorRegisterMoveBatchHooks,
+  cardmirrorRegisterUndoStepHook,
   cardmirrorUndoStep,
   cardmirrorRedoStep,
 } from 'loro-prosemirror';
@@ -464,6 +465,20 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
     }
   };
 
+  // A multi-move edit is undone as a GROUP of steps in one keypress
+  // (the binding's cardmirrorPopGroup). The sweep has to run between
+  // those steps: while a hollow slot is in the list Loro's undo stalls,
+  // and a sweep that only ran after the group would never be reached.
+  // The answer tells the group whether the step did anything.
+  let lastFrontiers = '';
+  const unregisterStepHook = cardmirrorRegisterUndoStepHook(undoManager, () => {
+    sweepHollow();
+    const now = JSON.stringify(doc.frontiers());
+    const moved = now !== lastFrontiers;
+    lastFrontiers = now;
+    return moved;
+  });
+
   const wrap =
     (inner: Command, isUndo: boolean): Command =>
     (state: EditorState, dispatch?: (tr: Transaction) => void, view?: EditorView) => {
@@ -484,6 +499,7 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
     dispose: () => {
       unsubscribe();
       unregisterMoveBatch();
+      unregisterStepHook();
     },
   };
 }
