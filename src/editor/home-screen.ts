@@ -54,6 +54,7 @@ import {
 import { endRoomOnRelay } from './collab/collab-relay.js';
 import { promptForRouteChoice } from './text-prompt.js';
 import { showToast } from './toast.js';
+import { buildHomeTips, type HomeTipsHandle } from './home-tips.js';
 
 export interface HomeScreenCallbacks {
   newDoc: () => void;
@@ -112,6 +113,7 @@ class HomeScreen {
   private learnEl!: HTMLDivElement;
   private backBtn!: HTMLButtonElement;
   private callbacks: HomeScreenCallbacks | null = null;
+  private tips: HomeTipsHandle | null = null;
   private unsubscribe: (() => void) | null = null;
   private visible = false;
   /** Whether the current showing was opened over a live document
@@ -236,6 +238,11 @@ class HomeScreen {
       this.actionCard('Open…', 'Browse for a .cmir or .docx file.', this.actionRunners[2]!),
     );
     inner.appendChild(actions);
+
+    // Tips: one at a time, under the primary actions. Hides itself when
+    // tips are off or all have been checked off.
+    this.tips = buildHomeTips();
+    inner.appendChild(this.tips.el);
 
     // Last workspace — "pick up where you left off", above Recent
     // because it restores a whole working set in one click where
@@ -497,6 +504,11 @@ class HomeScreen {
     // inputs to conflict with, but still ignore the chord variants so a
     // stray modifier doesn't fire an action unexpectedly.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Left / right arrows step through the tips.
+    if (!e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      if (this.tips?.step(e.key === 'ArrowRight' ? 1 : -1)) e.preventDefault();
+      return;
+    }
     const idx = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, '8': 7, '9': 8 }[e.key];
     if (idx === undefined) return;
     const run = this.actionRunners[idx];

@@ -118,7 +118,8 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
   const g = globalThis as unknown as Record<string, unknown>;
   g['ResizeObserver'] ??= Observer;
   g['IntersectionObserver'] ??= Observer;
-  if (opts.settings) localStorage.setItem('pmd-settings', JSON.stringify(opts.settings));
+  // The one-time home-tips question would otherwise open over every test.
+  localStorage.setItem('pmd-settings', JSON.stringify({ hasSeenTipsOffer: true, ...opts.settings }));
 
   const disk: FakeDisk = {
     files: new Map(),

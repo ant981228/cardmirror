@@ -517,8 +517,11 @@ if (!isMobileLayout()) {
     const tourComing = m.maybeAutoStartUiTour(forceUiTourForDev);
     // macOS desktop, once: offer ⌘ + arrows for Move Window. A profile
     // getting the tour is asked when the tour ends, not on top of it.
-    void import('./window-keys-offer.js').then((w) =>
-      w.scheduleWindowKeysOffer(tourComing ? m.onNextUiTourEnd : null),
+    // Before it, once per profile on every platform: which home-screen
+    // tips to show. The window-keys offer waits for that answer.
+    const afterTour = tourComing ? m.onNextUiTourEnd : null;
+    void Promise.all([import('./home-tips-offer.js'), import('./window-keys-offer.js')]).then(([t, w]) =>
+      w.scheduleWindowKeysOffer(t.scheduleHomeTipsOffer(afterTour) ?? afterTour),
     );
   });
 }

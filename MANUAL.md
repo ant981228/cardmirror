@@ -132,6 +132,10 @@ press the shortcuts, and try things as you read. When you're done, turn
 it off in **Settings → Files → "Onboarding doc for new documents"** and
 new documents will open blank instead.
 
+CardMirror also asks, once, whether you want **tips on the Home screen**
+and which set suits you; see
+[Settings → General](#general) to change the answer later.
+
 ### A two-minute tour of the ribbon
 
 The ribbon across the top is grouped into panels, left to right:
@@ -3079,6 +3083,16 @@ headers shown inside each tab.
   pinch or Ctrl + mouse-wheel, in the same 10% steps as the zoom buttons
   and Mod-= / Mod--. Off by default; enable it if you'd rather zoom by
   gesture.
+- **Tips on the home screen** — one tip at a time under the Home
+  screen's New and Open buttons. The arrows (or the left and right arrow keys) step through the tips, the
+  counter shows where you are, and the check button means "I know this
+  one": that tip never shows again. Choose who the tips are for — **New
+  to text editors** (every tip), **New to debate text editors** (cards,
+  cites, speech documents, and CardMirror's own features), **New to
+  CardMirror** (only what CardMirror adds to Verbatim) — or **Off**.
+  CardMirror asks this once, the first time it runs with tips; picking
+  "Ask me next time" there leaves the CardMirror set showing. **Bring
+  back checked-off tips**, beside the choices, shows them all again.
 - **Drag to rearrange** — the drag gestures that move content:
   navigation-pane row drags and the editor's pickup drag. On by
   default. Turn it off on touch devices (iPads) where scrolling with a

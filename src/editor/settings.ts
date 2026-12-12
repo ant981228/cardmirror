@@ -506,6 +506,14 @@ export interface Settings {
    *  those commands or keys were already bound). Auto-set; no settings
    *  row. See window-keys-offer.ts. */
   hasSeenWindowKeysOffer: boolean;
+  /** The one-time "which tips do you want?" question was answered.
+   *  Auto-set; no settings row. See home-tips-offer.ts. */
+  hasSeenTipsOffer: boolean;
+  /** Which home-screen tips show, by audience; each audience also sees
+   *  the tips of the more experienced ones. See home-tips.ts. */
+  homeTips: 'text-editors' | 'debate-editors' | 'cardmirror' | 'off';
+  /** Ids of tips checked off as known; they never show again. */
+  homeTipsDismissed: string[];
   /** Desktop-only. When set, "New Speech Document" saves into this
    *  directory by default (instead of leaving the doc unsaved until
    *  the user picks a location). Empty string means no default — the
@@ -1891,6 +1899,9 @@ const DEFAULTS: Settings = {
   hasSeenUiTour: false,
   hasSeenCutInPlaceNotice: false,
   hasSeenWindowKeysOffer: false,
+  hasSeenTipsOffer: false,
+  homeTips: 'cardmirror',
+  homeTipsDismissed: [],
   defaultSpeechDocFolder: '',
   defaultSpeechDocFormat: 'docx',
   speechDocFilenameTemplate: DEFAULT_SPEECH_FILENAME_TEMPLATE,
@@ -2184,6 +2195,9 @@ export function hasCustomizedSettings(
     'hasSeenUiTour',
     'hasSeenCutInPlaceNotice',
     'hasSeenWindowKeysOffer',
+    'hasSeenTipsOffer',
+    'homeTips',
+    'homeTipsDismissed',
   ],
 ): boolean {
   try {
@@ -2334,6 +2348,7 @@ export interface SettingMeta {
     | 'wordCountOrder'
     | 'arrangeSpeechSide'
     | 'pickupChord'
+    | 'homeTips'
     | 'password'
     | 'voiceInputDevice'
     | 'voiceDashStyle'
@@ -2516,6 +2531,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'general',
     section: 'Workspace',
     aliases: ['nav depth', 'outline depth', 'navigation level', 'nav pane depth'],
+  },
+  {
+    key: 'homeTips',
+    label: 'Tips on the home screen',
+    description:
+      'Shows one tip at a time under the New and Open buttons on the home screen. Pick who the tips are for: each choice includes the ones after it, so "New to text editors" shows every tip and "New to CardMirror" only what CardMirror adds. The check button on a tip retires it for good.',
+    kind: 'homeTips',
+    category: 'general',
+    section: 'Workspace',
+    aliases: ['tips', 'hints', 'tip of the day', 'did you know', 'home screen tips', 'carousel', 'beginner'],
   },
   {
     key: 'dragInteractions',
@@ -5020,6 +5045,14 @@ function sanitize(s: Settings): Settings {
     hasSeenUiTour: s.hasSeenUiTour === true,
     hasSeenCutInPlaceNotice: s.hasSeenCutInPlaceNotice === true,
     hasSeenWindowKeysOffer: s.hasSeenWindowKeysOffer === true,
+    hasSeenTipsOffer: s.hasSeenTipsOffer === true,
+    homeTips:
+      s.homeTips === 'text-editors' || s.homeTips === 'debate-editors' || s.homeTips === 'off'
+        ? s.homeTips
+        : 'cardmirror',
+    homeTipsDismissed: Array.isArray(s.homeTipsDismissed)
+      ? [...new Set(s.homeTipsDismissed.filter((id): id is string => typeof id === 'string'))]
+      : [],
     defaultSpeechDocFolder:
       typeof s.defaultSpeechDocFolder === 'string'
         ? s.defaultSpeechDocFolder

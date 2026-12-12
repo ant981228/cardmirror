@@ -247,6 +247,10 @@ export interface ChoicePromptOptions<T extends string> {
    *  the question itself. The default boxed style suits quoted content
    *  the choice is about (existing alt text), which can be long. */
   detailInline?: boolean;
+  /** Lay the buttons out from the left, wrapping, with the cancel
+   *  button after the choices — for a prompt with more choices than
+   *  fit a right-aligned row. */
+  buttonsFromLeft?: boolean;
 }
 
 /** Modal that asks the user to pick one of N options. Returns the
@@ -302,7 +306,8 @@ export function promptForChoice<T extends string>(
       cleanup();
       resolve(null);
     });
-    buttons.appendChild(cancelBtn);
+    if (opts.buttonsFromLeft) buttons.classList.add('pmd-text-prompt-buttons-from-left');
+    else buttons.appendChild(cancelBtn);
 
     const primary = opts.choices.find((c) => c.primary) ?? opts.choices[0]!;
     for (const choice of opts.choices) {
@@ -316,6 +321,7 @@ export function promptForChoice<T extends string>(
       });
       buttons.appendChild(btn);
     }
+    if (opts.buttonsFromLeft) buttons.appendChild(cancelBtn);
 
     dialog.appendChild(buttons);
 

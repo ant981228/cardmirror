@@ -4407,6 +4407,88 @@ html.pmd-home-active #speech-doc-banner {
   gap: 0.75rem;
   margin-bottom: 2.5rem;
 }
+.pmd-home-tips-section { margin: -1rem 0 2rem; }
+.pmd-home-tips-section[hidden] { display: none; }
+.pmd-home-tips-section .pmd-home-section-title { margin-bottom: 0.5rem; }
+.pmd-home-tips {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.7rem 0.9rem 0.7rem 1.1rem;
+  background: var(--pmd-c-surface-soft);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 10px;
+}
+.pmd-home-tip {
+  flex: 1;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--pmd-c-text);
+}
+.pmd-home-tip-key {
+  padding: 0.05rem 0.35rem;
+  font: inherit;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+}
+.pmd-home-tips-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+.pmd-home-tips-counter {
+  min-width: 5.5rem;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pmd-home-tips-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  color: var(--pmd-c-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.pmd-home-tips-btn:hover:not(:disabled) {
+  background: var(--pmd-c-hover);
+  border-color: var(--pmd-c-border-soft);
+}
+.pmd-home-tips-btn:disabled { opacity: 0.35; cursor: default; }
+.pmd-home-tips-known { margin-left: 0.4rem; }
+@media (max-width: 640px) {
+  .pmd-home-tips { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+  .pmd-home-tips-controls { justify-content: flex-end; }
+}
+.pmd-home-tips-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.pmd-home-tips-restore {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.85rem;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.pmd-home-tips-restore:hover:not(:disabled) { background: var(--pmd-c-hover); }
+.pmd-home-tips-restore:disabled { opacity: 0.5; cursor: default; }
 .pmd-home-action {
   appearance: none;
   text-align: left;
@@ -12703,7 +12785,11 @@ textarea.pmd-text-prompt-input {
   display: flex;
   justify-content: flex-end;
   gap: 0.5rem;
+  flex-wrap: wrap;
 }
+/* More choices than fit a right-aligned row (the home-tips question):
+   start at the left and wrap. */
+.pmd-text-prompt-buttons-from-left { justify-content: flex-start; }
 .pmd-text-prompt-ok {
   background: var(--pmd-c-accent);
   color: var(--pmd-c-text-on-accent);

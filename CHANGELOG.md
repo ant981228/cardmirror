@@ -9,6 +9,13 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Tips on the home screen.** One tip at a time appears under the New
+  and Open buttons, with arrows to step through them (the left and right arrow keys work
+  too) and a check button
+  for "I know this one", which retires that tip for good. CardMirror asks
+  once who the tips are for: new to text editors, new to debate text
+  editors, new to CardMirror, or no tips. Change it any time in
+  Settings → General → Tips on the home screen.
 - **Choose the keys held to drag from the page.** Settings → Keyboard
   shortcuts now has "Keys held to drag from the page", between the
   shortcut list and the macros: keep

@@ -10,8 +10,10 @@
  * This asks once, the first time a build with the commands runs.
  *
  * Sequencing: a fresh profile that is about to get the UI tour is asked
- * when the tour ends (Done, Skip or Esc), never on top of it. Everyone
- * else is asked once the app is ready and no other modal is open.
+ * when the tour ends (Done, Skip or Esc), never on top of it, and a
+ * profile still owed the home-tips question (home-tips-offer.ts) is
+ * asked that first. Everyone else is asked once the app is ready and
+ * no other modal is open.
  *
  * The offer is skipped — and recorded as seen, so it never comes back —
  * when the user has already touched any of the four commands' bindings
@@ -79,6 +81,7 @@ export async function promptWindowKeys(): Promise<WindowKeysChoice | null> {
       'Binding them to ⌘← ⌘→ ⌘↑ ⌘↓ will prevent you from using those key combinations to jump the cursor to the start or end of the line or document.\n\n' +
       'You can change this at any time in Settings → Keyboard shortcuts.',
     detailInline: true,
+    buttonsFromLeft: true,
     choices: [
       { value: 'leave', label: 'Leave unbound' },
       { value: 'bind', label: 'Use ⌘ + arrows (Recommended)', primary: true },

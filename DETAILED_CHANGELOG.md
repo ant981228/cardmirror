@@ -7,6 +7,32 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added: home-screen tips
+
+- `home-tips.ts` builds a carousel mounted under the home screen's
+  primary actions: previous / next (wrapping), a "Tip x of y" counter,
+  and a check button that appends the tip's id to `homeTipsDismissed`.
+  It starts on a random tip and hides itself when tips are off or none
+  are left. Tips live in `home-tips-data.ts`, each with a `level`
+  (1 basics, 2 debate-editor basics, 3 CardMirror-specific) and an
+  optional `needs` (`desktop`, `ai`, `collab`) that hides it where the
+  feature is absent. Keys are written `{Mod-Shift-S}` and rendered per
+  platform.
+- Setting `homeTips` (General → Workspace): `text-editors` (levels 1–3),
+  `debate-editors` (2–3), `cardmirror` (3, the default until the question
+  is answered) or `off`. The row also restores checked-off tips.
+- `home-tips-offer.ts` asks once per profile, in the same small prompt as the window-keys offer (`hasSeenTipsOffer`), on
+  every platform's desktop layout, after the UI tour when one is coming.
+  The macOS window-keys offer now waits on it, so a profile owed both
+  sees tips first. "Ask me next time" leaves the flag unset. The three
+  new keys are excluded from the fresh-profile heuristic
+  (`hasCustomizedSettings`).
+- `promptForChoice` gains `buttonsFromLeft`: the button row starts at
+  the left and wraps, with the cancel button after the choices. Both
+  the tips question and the window-keys offer use it. The left and
+  right arrow keys step the carousel through the home screen's key
+  handler, under the same stand-down rules as its number keys.
+
 ### Added: rebindable pickup chord
 
 - New setting `editorPickupChord` (Keyboard tab, kind `pickupChord`),

@@ -98,6 +98,7 @@ import {
   renderSpeechFilename,
 } from './speech-filename.js';
 import { isBackdropClick } from './backdrop-click.js';
+import { HOME_TIPS_AUDIENCES } from './home-tips.js';
 import {
   PICKUP_CHORD_PRESETS,
   explicitPickupChord,
@@ -1185,6 +1186,10 @@ class SettingsModal {
     } else if (meta.kind === 'arrangeSpeechSide') {
       row.appendChild(text);
       row.appendChild(buildArrangeSpeechSideEditor());
+      return row;
+    } else if (meta.kind === 'homeTips') {
+      row.appendChild(text);
+      row.appendChild(buildHomeTipsEditor());
       return row;
     } else if (meta.kind === 'pickupChord') {
       row.appendChild(text);
@@ -5474,6 +5479,47 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
     for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
     }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** Who the home-screen tips are for (or off), and a way to bring back
+ *  the tips that were checked off. */
+function buildHomeTipsEditor(): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-home-tips-setting';
+  const choices = document.createElement('div');
+  choices.className = 'pmd-theme-editor';
+  for (const a of HOME_TIPS_AUDIENCES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-theme-editor-btn';
+    btn.textContent = a.label;
+    btn.title = a.description;
+    btn.dataset['value'] = a.value;
+    btn.addEventListener('click', () => settings.set('homeTips', a.value));
+    choices.appendChild(btn);
+  }
+  const restore = document.createElement('button');
+  restore.type = 'button';
+  restore.className = 'pmd-home-tips-restore';
+  restore.addEventListener('click', () => settings.set('homeTipsDismissed', []));
+  wrap.append(choices, restore);
+  function refresh(): void {
+    const cur = settings.get('homeTips');
+    for (const btn of choices.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
+      btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
+    }
+    const n = settings.get('homeTipsDismissed').length;
+    restore.disabled = n === 0;
+    restore.textContent = n === 0 ? 'Bring back checked-off tips' : `Bring back checked-off tips (${n})`;
+    restore.title =
+      n === 0
+        ? 'No tips have been checked off.'
+        : 'Show the tips you checked off as known again.';
   }
   refresh();
   const unsub = settings.subscribe(refresh);
