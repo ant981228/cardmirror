@@ -53,7 +53,14 @@ Health check: `GET /relay/health` → `{"ok": true}` (no auth).
   sessions authenticate with the same shared bearer.
 - Co-editing rooms: at most **10 people** per session (enforced at
   stream connect), 5 MB per update (the app chunks bigger ones),
-  200 MB stored per room.
+  200 MB stored per room. An app that reconnects (after sleep, a
+  network change or a stalled stream) takes back its own stream slot,
+  so reconnects never stack up against the cap.
+- Optional: `MAX_STREAM_LIFETIME_SECONDS` (default `1800`) closes any
+  one session stream after that long; the app reconnects and catches
+  up. It ages out streams whose app vanished without the server seeing
+  the socket close, which a TLS-terminating proxy can hide. `0`
+  disables it.
 - Payload cap 25 MB decompressed / 30 MB gzipped per send.
 - Poll returns at most 100 messages, oldest first; the app deletes
   each message after it lands.

@@ -59,7 +59,10 @@ Rooms design notes:
     session legitimately spans a travel day + tournament weekend with
     long fully-offline gaps.
   - At most MAX_STREAMS_PER_ROOM concurrent streams per room (409 on
-    the next), which is also the participant ceiling.
+    the next), which is also the participant ceiling. A reconnecting
+    session reclaims its own slot (keyed by its `sid`), and no stream
+    outlives MAX_STREAM_LIFETIME_SECONDS, so streams a proxy kept open
+    after the app vanished cannot fill a room.
 
 PRIVACY: the card payload is end-to-end encrypted by the CardMirror
 client. This server stores the bundle OPAQUELY (the `body` column) and
@@ -76,6 +79,9 @@ Env:
   RELAY_CORS_ORIGINS  optional (default "*") — comma-separated allowed
                  origins for browser/PWA collab clients. "*" is safe
                  here (the auth is a bearer header, not a cookie).
+  MAX_STREAM_LIFETIME_SECONDS  optional (default 1800; 0 disables) — the
+                 server closes any one room stream after this long and
+                 the app reconnects.
 
 See README.md for one-command deployment with docker compose.
 """
@@ -233,6 +239,13 @@ MAX_UPDATE_BYTES = 5 * 1024 * 1024        # one appended blob (chunked client-si
 ROOM_CAP_BYTES = 200 * 1024 * 1024        # total stored per room (updates + snapshot)
 MAX_UPDATES_PER_PAGE = 200
 MAX_STREAMS_PER_ROOM = 10                 # participant ceiling, enforced at stream connect
+# How long ONE room stream stays open before the server closes it (the app
+# reconnects and catches up). The reap of last resort for a slot whose client
+# vanished without the server ever seeing the socket close, which happens when
+# a TLS-terminating proxy keeps the upstream connection open after the app
+# drops. A reconnect from the same session reclaims its slot at once (see
+# stream_room), so this only has to age out true orphans. 0 disables.
+MAX_STREAM_LIFETIME_SECONDS = int(os.getenv("MAX_STREAM_LIFETIME_SECONDS", "1800"))
 ROOM_IDLE_GC = timedelta(days=7)          # must exceed travel day + tournament weekend
 
 # routing code → open stream queues (single-worker only; see module doc)
@@ -263,6 +276,12 @@ def _push_to_streams(recipient: str, message: dict) -> None:
 # connect); presence POSTs carrying ?from=<same nonce> skip that queue
 # (no self-echo). No sid = never skipped (old clients unchanged).
 _room_streams: dict[str, dict["asyncio.Queue[dict]", Optional[str]]] = {}
+
+# room id → {sid: that session's live stream queue}. Lets a reconnecting
+# session reclaim its own slot: its previous stream (often one a proxy kept
+# open after the app dropped) is evicted instead of counted a second time.
+# The sid is per session and random, so two sessions never share one.
+_room_stream_owners: dict[str, dict[str, "asyncio.Queue[dict]"]] = {}
 
 
 def _push_to_room(room_id: str, frame: dict, skip_sid: Optional[str] = None) -> None:
@@ -832,6 +851,22 @@ async def stream_room(
         raise HTTPException(404, "no such room")
     if room.tombstoned:
         raise HTTPException(410, "session ended")
+
+    # A reconnect reclaims its own slot: evict the stream this session
+    # already holds here before the cap check, so a stream the server never
+    # saw close (a proxy holding it open) is not counted against the room.
+    # No awaits between here and the registration below.
+    owners = _room_stream_owners.get(room_id)
+    prev = owners.pop(sid, None) if sid and owners is not None else None
+    if owners is not None and not owners:
+        _room_stream_owners.pop(room_id, None)
+    if prev is not None:
+        _room_streams.get(room_id, {}).pop(prev, None)
+        try:
+            prev.put_nowait({"t": "__evict__"})  # wakes its gen so it returns
+        except asyncio.QueueFull:
+            pass  # its disconnect check or lifetime cap still ends it
+
     open_count = len(_room_streams.get(room_id, {}))
     if open_count >= MAX_STREAMS_PER_ROOM:
         raise HTTPException(409, "room is full")
@@ -841,15 +876,30 @@ async def stream_room(
 
     queue: "asyncio.Queue[dict]" = asyncio.Queue(maxsize=STREAM_QUEUE_MAX)
     _room_streams.setdefault(room_id, {})[queue] = sid
+    if sid:
+        _room_stream_owners.setdefault(room_id, {})[sid] = queue
 
     async def gen() -> AsyncIterator[str]:
+        deadline = (
+            time.monotonic() + MAX_STREAM_LIFETIME_SECONDS
+            if MAX_STREAM_LIFETIME_SECONDS > 0
+            else None
+        )
         try:
             yield f'event: hello\ndata: {{"lastSeq":{last_seq}}}\n\n'
             while True:
                 if await request.is_disconnected():
                     return
+                wait = HEARTBEAT_SECONDS
+                if deadline is not None:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        return  # a live app reconnects and catches up
+                    wait = min(wait, left)
                 try:
-                    frame = await asyncio.wait_for(queue.get(), timeout=HEARTBEAT_SECONDS)
+                    frame = await asyncio.wait_for(queue.get(), timeout=wait)
+                    if frame.get("t") == "__evict__":
+                        return  # a newer stream from the same session replaced us
                     yield f"data: {json.dumps(frame, separators=(',', ':'))}\n\n"
                     if frame.get("t") == "end":
                         return
@@ -861,6 +911,13 @@ async def stream_room(
                 peers.pop(queue, None)
                 if not peers:
                     _room_streams.pop(room_id, None)
+            # Clear the owner entry only if it is still ours: a reconnect
+            # that replaced us has already pointed it at the newer queue.
+            owned = _room_stream_owners.get(room_id)
+            if sid and owned is not None and owned.get(sid) is queue:
+                owned.pop(sid, None)
+                if not owned:
+                    _room_stream_owners.pop(room_id, None)
 
     return StreamingResponse(
         gen(),
