@@ -18,7 +18,7 @@ import * as path from 'node:path';
 import type { VoiceProfile, VoiceStartOptions, VoiceStartResult, WorkerInbound } from './types';
 import {
   ENGINE_DOWNLOAD_MB,
-  SHERPA_VERSION,
+  sherpaVersion,
   enginePackages,
   enginePresentAt,
   packumentUrl,
@@ -62,7 +62,7 @@ function engineRoot(): string {
   return process.env.CARDMIRROR_VOICE_ENGINE_DIR || path.join(app.getPath('userData'), 'voice-engine');
 }
 function engineNodeModules(): string {
-  return path.join(engineRoot(), SHERPA_VERSION, 'node_modules');
+  return path.join(engineRoot(), sherpaVersion(), 'node_modules');
 }
 function enginePresent(): boolean {
   return enginePresentAt(engineNodeModules());
@@ -184,7 +184,7 @@ async function downloadEngine(sender: Electron.WebContents): Promise<void> {
   }
   // Older engine versions are dead weight once this one is complete.
   for (const entry of fs.readdirSync(engineRoot())) {
-    if (entry !== SHERPA_VERSION) fs.rmSync(path.join(engineRoot(), entry), { recursive: true, force: true });
+    if (entry !== sherpaVersion()) fs.rmSync(path.join(engineRoot(), entry), { recursive: true, force: true });
   }
 }
 

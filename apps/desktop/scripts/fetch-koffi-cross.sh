@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 
 KOFFI_VERSION=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/koffi/package.json','utf8')).version")
 
-for pkg in koffi-win32-x64 koffi-linux-x64; do
+for pkg in koffi-win32-x64 koffi-win32-arm64 koffi-linux-x64; do
   dest="node_modules/@koromix/$pkg"
   if [ -d "$dest" ]; then
     have=$(node -p "JSON.parse(require('fs').readFileSync('$dest/package.json','utf8')).version" 2>/dev/null || echo none)

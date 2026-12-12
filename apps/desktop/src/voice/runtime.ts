@@ -20,6 +20,14 @@ import * as path from 'node:path';
 /** Pinned engine version. The devDependency copy must match, so dev and
  *  packaged builds run the same binaries. */
 export const SHERPA_VERSION = '1.13.7';
+/** Upstream's first release with a Windows ARM package. Only that
+ *  host uses it; every other host stays on the version above. */
+export const SHERPA_VERSION_WIN_ARM64 = '1.13.8';
+
+/** The engine version a host downloads. */
+export function sherpaVersion(platform: string = process.platform, arch: string = process.arch): string {
+  return platform === 'win32' && arch === 'arm64' ? SHERPA_VERSION_WIN_ARM64 : SHERPA_VERSION;
+}
 /** Approximate compressed size of both packages, for the prompt. */
 export const ENGINE_DOWNLOAD_MB = 10;
 export const NPM_REGISTRY = 'https://registry.npmjs.org';
@@ -35,7 +43,7 @@ export function enginePackages(platform?: string, arch?: string): string[] {
   return ['sherpa-onnx-node', platformPackageName(platform, arch)];
 }
 
-export function packumentUrl(name: string, version: string = SHERPA_VERSION): string {
+export function packumentUrl(name: string, version: string = sherpaVersion()): string {
   return `${NPM_REGISTRY}/${name}/${version}`;
 }
 

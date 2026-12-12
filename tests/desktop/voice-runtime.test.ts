@@ -10,6 +10,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   SHERPA_VERSION,
+  SHERPA_VERSION_WIN_ARM64,
+  sherpaVersion,
   enginePackages,
   enginePresentAt,
   packumentUrl,
@@ -30,6 +32,14 @@ describe('voice engine runtime helpers', () => {
     expect(platformPackageName('win32', 'x64'), 'win32 is published as win').toBe('sherpa-onnx-win-x64');
     expect(enginePackages('win32', 'x64')).toEqual(['sherpa-onnx-node', 'sherpa-onnx-win-x64']);
     expect(packumentUrl('sherpa-onnx-node')).toBe(`https://registry.npmjs.org/sherpa-onnx-node/${SHERPA_VERSION}`);
+  });
+
+  it('only Windows on ARM takes the newer engine, the first with a package for it', () => {
+    expect(sherpaVersion('win32', 'arm64')).toBe(SHERPA_VERSION_WIN_ARM64);
+    expect(platformPackageName('win32', 'arm64')).toBe('sherpa-onnx-win-arm64');
+    for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['darwin', 'x64'], ['linux', 'x64'], ['linux', 'arm64']] as const) {
+      expect(sherpaVersion(platform, arch)).toBe(SHERPA_VERSION);
+    }
   });
 
   it('the devDependency pin matches the download pin', () => {

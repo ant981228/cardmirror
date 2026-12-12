@@ -294,6 +294,19 @@ in each release, see `CHANGELOG.md`.
   so and gives the installer for the machine's architecture, and the
   CPU-only retry is skipped (`startFailure`).
 
+### Changed: Windows installer carries a native ARM64 build
+
+- `win.target` lists `x64` and `arm64`, so electron-builder makes one
+  NSIS installer holding both and picks by machine. One file name and
+  one `latest.yml` entry: an Intel build already running under
+  emulation on an ARM machine moves to the native build at its next
+  update.
+- `fetch-koffi-cross.sh` also fetches `koffi-win32-arm64`.
+- Voice: `sherpa-onnx-win-arm64` first exists at 1.13.8, so that host
+  alone downloads 1.13.8 (`sherpaVersion`); all others stay on 1.13.7.
+  The engine directory is per version, so the Intel engine left by an
+  earlier install is replaced, not reused.
+
 ### Changed: koffi 3.1.1
 
 - First release with a Windows ARM64 prebuilt, so a native ARM64 build

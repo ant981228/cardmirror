@@ -74,6 +74,13 @@ see `DETAILED_CHANGELOG.md`.
   Undoing a reorder of a few hundred items takes several seconds.
 - **Co-editing: undo goes back further.** A session now keeps 400 undo
   steps, up from 100.
+- **Windows on ARM runs CardMirror natively.** The Windows installer
+  now carries a build for ARM computers (Snapdragon laptops and the
+  like) alongside the Intel/AMD one and installs whichever matches
+  your machine. If you already have CardMirror on an ARM computer, the
+  next update switches you over. Voice control asks to download its
+  speech engine again after the switch. The installer is about twice
+  the size it was.
 
 ### Fixed
 
