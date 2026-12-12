@@ -154,13 +154,13 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.3",
-    "koffi": "^3.0.2"
+    "koffi": "^3.1.1"
   },
   "devDependencies": {
-    "sherpa-onnx-node": "1.13.7",
     "concurrently": "^9.1.0",
     "electron": "^42.2.0",
     "electron-builder": "^26.8.1",
+    "sherpa-onnx-node": "1.13.7",
     "typescript": "^5.7.2",
     "wait-on": "^8.0.1"
   }
