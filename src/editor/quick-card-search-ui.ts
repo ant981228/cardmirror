@@ -1106,6 +1106,30 @@ function fileSearchPriority(): FolderPriority {
   };
 }
 
+/** Horizontal placement of the palette: `left` is its CENTER (the CSS
+ *  shifts it back by half its width), and `width` its clamped width.
+ *  Centered over the target pane, then kept `margin` px inside the window:
+ *  a pane narrower than the palette's minimum width at the window's edge,
+ *  or a pane partly scrolled out of view in the wide-scroll layout, would
+ *  otherwise put part of the bar off screen. Exported for tests. */
+export function paletteHorizontalPlacement(
+  pane: { left: number; width: number } | null,
+  viewportWidth: number,
+  margin = 8,
+): { left: number; width: number } {
+  const hasPane = pane !== null && pane.width > 0;
+  const available = hasPane ? pane.width : viewportWidth;
+  const width = Math.round(
+    Math.min(Math.max(240, Math.min(540, available - 24)), viewportWidth - 2 * margin),
+  );
+  const center = hasPane ? pane.left + pane.width / 2 : viewportWidth / 2;
+  const half = width / 2;
+  const lo = margin + half;
+  const hi = viewportWidth - margin - half;
+  const left = hi < lo ? viewportWidth / 2 : Math.min(Math.max(center, lo), hi);
+  return { left: Math.round(left), width };
+}
+
 class QuickCardSearchUI {
   private root: HTMLDivElement | null = null;
   private input!: HTMLInputElement;
@@ -1331,15 +1355,15 @@ class QuickCardSearchUI {
   }
 
   /** Center over the target pane and clamp the width to fit it, so the
-   *  bar shrinks elegantly in narrow / multi-pane windows. Re-run on
+   *  bar shrinks elegantly in narrow / multi-pane windows, without letting
+   *  it run off the window (see `paletteHorizontalPlacement`). Re-run on
    *  resize since panes reflow with the window. */
   private reposition(): void {
     if (!this.root) return;
-    const rect = this.paneEl?.getBoundingClientRect();
-    const available = rect && rect.width > 0 ? rect.width : window.innerWidth;
-    const centerX = rect && rect.width > 0 ? rect.left + rect.width / 2 : window.innerWidth / 2;
-    this.root.style.left = `${Math.round(centerX)}px`;
-    this.root.style.width = `${Math.round(Math.max(240, Math.min(540, available - 24)))}px`;
+    const rect = this.paneEl?.getBoundingClientRect() ?? null;
+    const { left, width } = paletteHorizontalPlacement(rect, window.innerWidth);
+    this.root.style.left = `${left}px`;
+    this.root.style.width = `${width}px`;
   }
 
   private overlayToken: symbol | null = null;
