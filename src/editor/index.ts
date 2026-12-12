@@ -289,7 +289,7 @@ import { isRightClickContextMenu } from './context-menu-gate.js';
 import { textContextMenuPlugin } from './text-context-menu-plugin.js';
 import { wordSelectionPlugin } from './word-selection-plugin.js';
 import { typeOverBoundaryPlugin, crossContainerDeleteSelection, neverThrow } from './type-over-boundary.js';
-import { readerViewPlugin, applyReaderViewToTarget } from './reader-view.js';
+import { readerViewPlugin, applyReaderViewToTarget, disposeReaderView } from './reader-view.js';
 import { headingIdGuardPlugin } from './heading-id-guard.js';
 import { smartQuotesPlugin } from './smart-quotes-plugin.js';
 import { customDashPlugin } from './custom-dash-plugin.js';
@@ -6205,6 +6205,13 @@ function mountView(doc: PMNode, threads: Thread[] = [], prebuilt?: EditorState):
   remoteWindow = null;
   if (view) {
     editorDragSurface.detach();
+    // Reading view is per-doc: drop the old view's overlays (they sit on
+    // the editor's parent) and start the next doc with it off.
+    disposeReaderView(view);
+    if (readerViewOn) {
+      readerViewOn = false;
+      refreshReaderViewBtn();
+    }
     view.destroy();
   }
   const state = prebuilt ?? EditorState.create({
