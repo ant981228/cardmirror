@@ -24,7 +24,13 @@ import { LoroUndoPlugin } from 'loro-prosemirror';
 import { LoroDoc, LoroMap, UndoManager } from 'loro-crdt';
 import { schema, newHeadingId } from '../../src/schema/index.js';
 import { alphabetizeSlots, type SectionSlot } from '../../src/editor/alphabetize-headings.js';
-import { createUndoGuard, type UndoGuard } from '../../src/editor/collab/undo-guard.js';
+import {
+  createUndoGuard,
+  REORDER_TOO_OLD_MESSAGE,
+  reorderTooLargeMessage,
+  type UndoGuard,
+} from '../../src/editor/collab/undo-guard.js';
+import { SESSION_MAX_REORDER_MOVES, SESSION_UNDO_STEPS } from '../../src/editor/collab/collab-ui.js';
 import { createLoroPeers, settle, docOf, cardNode, findText, type LoroPeer } from './_loro-helpers.js';
 
 declare global {
@@ -52,6 +58,50 @@ async function rig(seed: PMNode, n = 1): Promise<Rig> {
   await settle();
   return { peers, guards };
 }
+/** A rig with its own limits: `maxMoves` is the guard's reorder ceiling,
+ *  `maxSteps` the manager's stack size. Merging is off, so every edit is
+ *  a step of its own. `said` collects what the guard told the user. */
+async function limitedRig(
+  seed: PMNode,
+  n: number,
+  limits: { maxMoves?: number; maxSteps?: number },
+): Promise<Rig & { said: string[] }> {
+  globalThis.__CM_MOVABLE_LIST__ = true;
+  const guards: UndoGuard[] = [];
+  const said: string[] = [];
+  const views: Array<EditorView | null> = [];
+  const peers = await createLoroPeers(seed, n, (ldoc: LoroDoc) => {
+    const um = new UndoManager(ldoc, {
+      mergeInterval: 0,
+      ...(limits.maxSteps !== undefined ? { maxUndoSteps: limits.maxSteps } : {}),
+    });
+    const idx = guards.length;
+    const g = createUndoGuard({
+      doc: ldoc,
+      undoManager: um,
+      getView: () => views[idx] ?? null,
+      onBlocked: (m) => said.push(m),
+      mergeInterval: 0,
+      ...(limits.maxMoves !== undefined ? { maxGroupMoves: limits.maxMoves } : {}),
+    });
+    guards.push(g);
+    return [LoroUndoPlugin({ doc: ldoc as never, undoManager: um }), g.plugin];
+  });
+  peers.forEach((p, i) => (views[i] = p.view));
+  await settle();
+  return { peers, guards, said };
+}
+/** Cards in REVERSE alphabetical order: sorting n of them takes exactly
+ *  n - 1 moves (each step brings one card to its place from the end). */
+const reversedDoc = (n: number): PMNode =>
+  docOf(
+    ...Array.from({ length: n }, (_, i) => `Card ${String(n - 1 - i).padStart(3, '0')}`).map((t) =>
+      cardNode(t, [`${t} body`]),
+    ),
+  );
+const sortedNames = (n: number): string[] => Array.from({ length: n }, (_, i) => `Card ${String(i).padStart(3, '0')}`);
+const tick = (): Promise<void> => new Promise((res) => setTimeout(res, 5));
+
 async function sync(peers: LoroPeer[]): Promise<void> {
   for (let r = 0; r < 3; r++) {
     const blobs = peers.map((p) => p.exportAll());
@@ -297,6 +347,80 @@ describe('undo of a multi-move reorder (one move per undo step)', () => {
     expect(A.doc().textContent).toContain('Echo body early');
     await press(r, 0, 'undo');
     expect(A.doc().textContent, 'the earlier typing undoes next').not.toContain('early');
+    for (const p of r.peers) p.destroy();
+  });
+
+  it('the shipped limits leave room: the stack is deeper than the largest undoable reorder', () => {
+    expect(SESSION_MAX_REORDER_MOVES).toBe(300);
+    expect(SESSION_UNDO_STEPS).toBeGreaterThan(SESSION_MAX_REORDER_MOVES);
+  });
+
+  it('a reorder at the limit undoes; one move over is applied, not recorded, and says so', async () => {
+    // 8 reversed cards sort in exactly 7 moves.
+    const at = await limitedRig(reversedDoc(8), 1, { maxMoves: 7 });
+    const [A] = at.peers as [LoroPeer];
+    const before = outline(A.doc());
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    await tick();
+    expect(at.said).toEqual([]);
+    expect(await press(at, 0, 'undo')).toBe(true);
+    expect(outline(A.doc())).toEqual(before);
+    A.destroy();
+
+    const over = await limitedRig(reversedDoc(8), 2, { maxMoves: 6 });
+    const [C, D] = over.peers as [LoroPeer, LoroPeer];
+    // An earlier edit, to show the history behind the reorder survives.
+    C.view.dispatch(C.view.state.tr.insertText(' early', findText(C.doc(), 'Card 003 body').to));
+    await settle();
+    alphabetize(C.view, topLevelSlots(C.doc()));
+    await settle();
+    await tick();
+    expect(outline(C.doc()), 'the reorder is applied').toEqual(sortedNames(8));
+    expect(over.said).toEqual([reorderTooLargeMessage(7, 6)]);
+    await sync(over.peers);
+    expect(outline(D.doc()), 'and reaches the partner').toEqual(sortedNames(8));
+    // Undo does not touch the reorder: it takes the edit before it.
+    expect(await press(over, 0, 'undo')).toBe(true);
+    expect(outline(C.doc()), 'still sorted').toEqual(sortedNames(8));
+    expect(C.doc().textContent).not.toContain('early');
+    expect(await press(over, 0, 'undo'), 'nothing further to undo').toBe(false);
+    expect(outline(C.doc())).toEqual(sortedNames(8));
+    await sync(over.peers);
+    expect(C.doc().eq(D.doc())).toBe(true);
+    expect(loroOutline(C.ldoc)).toEqual(sortedNames(8));
+    for (const p of over.peers) p.destroy();
+  });
+
+  it('a reorder whose first steps have left the history is refused whole, not half undone', async () => {
+    // 7 moves on a 10-step stack; 5 later edits push 2 of the moves out.
+    const r = await limitedRig(reversedDoc(8), 2, { maxSteps: 10 });
+    const [A, B] = r.peers as [LoroPeer, LoroPeer];
+    alphabetize(A.view, topLevelSlots(A.doc()));
+    await settle();
+    for (let k = 0; k < 5; k++) {
+      A.view.dispatch(A.view.state.tr.insertText(`${k}`, findText(A.doc(), 'Card 004 body').to));
+      await settle();
+    }
+    expect(A.doc().textContent).toContain('Card 004 body43210');
+    for (let k = 0; k < 5; k++) expect(await press(r, 0, 'undo')).toBe(true);
+    expect(A.doc().textContent).toContain('Card 004 bodyCard');
+    expect(outline(A.doc())).toEqual(sortedNames(8));
+    // The reorder is next, and only 5 of its 7 steps are left.
+    expect(await press(r, 0, 'undo'), 'refused').toBe(false);
+    await tick();
+    expect(outline(A.doc()), 'the order is exactly as it was').toEqual(sortedNames(8));
+    expect(r.said).toEqual([REORDER_TOO_OLD_MESSAGE]);
+    // Asking again is refused again, at once, with nothing moved.
+    expect(await press(r, 0, 'undo')).toBe(false);
+    expect(outline(A.doc())).toEqual(sortedNames(8));
+    await sync(r.peers);
+    expect(outline(B.doc())).toEqual(sortedNames(8));
+    expect(A.doc().eq(B.doc())).toBe(true);
+    expect(loroOutline(A.ldoc)).toEqual(sortedNames(8));
+    // The edits undone before it can still be redone.
+    expect(await press(r, 0, 'redo')).toBe(true);
+    expect(A.doc().textContent).toContain('Card 004 body0');
     for (const p of r.peers) p.destroy();
   });
 });

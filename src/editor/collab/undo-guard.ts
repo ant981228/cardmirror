@@ -117,6 +117,12 @@ export interface UndoGuardOptions {
   /** The manager's configured merge interval (ms), restored after an
    *  isolated step. Loro's default when omitted. */
   mergeInterval?: number;
+  /** The most moves one edit (a section drag, Alphabetize) may make and
+   *  still be undoable. A multi-move edit is one undo step per move, so
+   *  this must stay below the manager's `maxUndoSteps`. An edit over it
+   *  is applied but not recorded for undo, and `onBlocked` says so.
+   *  No limit when omitted. */
+  maxGroupMoves?: number;
 }
 
 /** Commit origin of the guard's put-it-back write. The undo manager must
@@ -128,6 +134,11 @@ export const undoSkippedMessage = (n: number): string =>
     : `Skipped ${n} undo steps — a partner has edited the cards they would remove.`;
 /** A run of consecutive skips is bounded; past this the undo stops. */
 const MAX_SKIPS_PER_UNDO = 25;
+
+export const reorderTooLargeMessage = (moves: number, max: number): string =>
+  `That reorder moved ${moves} items, more than a session can undo at once (${max}). It was applied, but Undo won\u2019t reverse it.`;
+export const REORDER_TOO_OLD_MESSAGE =
+  'Can\u2019t undo that reorder: it is too far back in this session\u2019s history to reverse completely.';
 
 export const UNDO_BLOCKED_MESSAGE =
   "Can't undo that here — a partner has edited the card it would remove.";
@@ -206,6 +217,16 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
    *  moves — so merging is off throughout and none of them counts. */
   let batching = false;
   const unregisterMoveBatch = cardmirrorRegisterMoveBatchHooks(doc, {
+    ...(opts.maxGroupMoves !== undefined
+      ? {
+          maxMoves: opts.maxGroupMoves,
+          // Deferred: this runs inside the binding's write.
+          oversize: (moves: number) => {
+            const max = opts.maxGroupMoves!;
+            setTimeout(() => opts.onBlocked(reorderTooLargeMessage(moves, max)), 0);
+          },
+        }
+      : {}),
     begin: () => {
       batching = true;
       undoManager.setMergeInterval(0);
@@ -471,7 +492,13 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
   // and a sweep that only ran after the group would never be reached.
   // The answer tells the group whether the step did anything.
   let lastFrontiers = '';
-  const unregisterStepHook = cardmirrorRegisterUndoStepHook(undoManager, () => {
+  const unregisterStepHook = cardmirrorRegisterUndoStepHook(undoManager, (event) => {
+    if (event === 'incomplete') {
+      // The stack no longer held the whole reorder; the binding put back
+      // what it had popped. Deferred: still inside the undo call.
+      setTimeout(() => opts.onBlocked(REORDER_TOO_OLD_MESSAGE), 0);
+      return;
+    }
     sweepHollow();
     const now = JSON.stringify(doc.frontiers());
     const moved = now !== lastFrontiers;

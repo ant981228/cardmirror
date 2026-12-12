@@ -81,6 +81,20 @@ import { CollabSession } from './collab-session.js';
 import { compareAppVersions } from '../relay-protocol.js';
 import { appVersion } from '../install-info.js';
 
+/** The largest reorder (in moves) a session can undo. A multi-move edit
+ *  is one undo step per move, and undoing it costs more than linearly:
+ *  measured 2026-12-11 in the test rig, an Alphabetize of 100 shuffled
+ *  cards undid in 0.3 s, 200 in 1.2 s, 300 in about 5 s, 400 in 14 s and
+ *  800 in over two minutes, with the editor frozen throughout. 300 is
+ *  the owner's chosen ceiling. A larger reorder is applied but not
+ *  recorded for undo, and says so. */
+export const SESSION_MAX_REORDER_MOVES = 300;
+/** How many undo steps a session keeps (Loro's default is 100). Above
+ *  the reorder ceiling by the old default, so a full-size reorder stays
+ *  undoable through the next hundred steps instead of losing its first
+ *  moves to the very next edit. */
+export const SESSION_UNDO_STEPS = SESSION_MAX_REORDER_MOVES + 100;
+
 export interface CollabUiDeps {
   getView(): EditorView | null;
   refreshPlugins(): void;
@@ -606,6 +620,7 @@ function installSeams(
   notifyCollabCopresenceChange();
   const undoManager = new UndoManager(session.loroDoc, {
     excludeOriginPrefixes: [COMMENTS_COMMIT_ORIGIN, META_COMMIT_ORIGIN],
+    maxUndoSteps: SESSION_UNDO_STEPS,
   });
   // Container-safe undo: an undo/redo that would delete a container a
   // partner edited since is reversed and explained (see undo-guard.ts).
@@ -614,6 +629,7 @@ function installSeams(
     undoManager,
     getView: () => (deps.getViewForUid?.(ownerUid) ?? null) ?? deps.getView(),
     onBlocked: (message) => showToast(message),
+    maxGroupMoves: SESSION_MAX_REORDER_MOVES,
   });
   registerCollabPluginSource({
     ownerUid,
