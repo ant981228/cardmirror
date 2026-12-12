@@ -144,7 +144,8 @@ export function initPairingWiring(): void {
   // comes up or ends (it can end from the other machine, or from the
   // account), and keep the settings mirror current.
   if (electron?.pairingMirrorAvailable()) {
-    const noteMirror = (st: { state: string; partnerLabel: string; partnerCode: string }): void => {
+    const noteMirror = (st: { state: string; partnerLabel: string; partnerCode: string } | null | undefined): void => {
+      if (!st) return;
       const partner = st.state === 'active' ? st.partnerLabel || st.partnerCode : '';
       if (settings.get('pairingMirrorPartner') !== partner) settings.set('pairingMirrorPartner', partner);
     };

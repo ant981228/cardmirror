@@ -2876,7 +2876,13 @@ function buildPairingMirrorEditor(row: HTMLElement): HTMLElement {
   message.className = 'pmd-pairing-account-message';
   wrap.appendChild(message);
 
-  function render(st: PairingMirrorStatusIpc): void {
+  function render(st: PairingMirrorStatusIpc | null | undefined): void {
+    // A host that answers nothing (a shell older than the feature behind
+    // a newer page) has no mirroring to show.
+    if (!st || typeof st.state !== 'string') {
+      row.style.display = 'none';
+      return;
+    }
     const linked = st.state !== 'none';
     input.hidden = linked;
     linkBtn.hidden = linked;
