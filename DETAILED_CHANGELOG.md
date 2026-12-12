@@ -122,6 +122,36 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/desktop/pairing-mirror.test.ts`,
   `tests/editor/pairing-mirror-ui.test.ts`.
 
+### Fixed: a hollow list slot after undoing a move in a session
+
+- **Cause (Loro 1.13.9, reproduced with the bare library).** Undoing a
+  MovableList move puts the item back at its old index. If a partner has
+  deleted that item meanwhile, the undo inserts an empty map there: no
+  node name, no attributes, no children. One drag is enough: A drags a
+  card, B deletes it, A presses undo.
+- **Why it lost data.** `createNodeFromLoroObj` threw `Invalid nodeName`
+  on the empty map, which failed the whole document build. Peers already
+  in the room kept a stale editor (the error went unhandled, and nothing
+  else in that import rendered either). A peer joining built nothing and
+  showed an empty document; its first edit, written back as the full
+  document state, deleted every other card on every peer. If a peer
+  already in the room edited first, its write removed the slot and the
+  room was fine, so the window was: undo, then a join and an edit before
+  anyone present typed.
+- **Fix, reader.** The binding patch skips a nameless non-root entry
+  (returns null, which every caller already drops) instead of throwing.
+  A joining peer sees every card and its writes clear the slot. A
+  nameless ROOT still throws.
+- **Fix, writer.** `collab/hollow-entries.ts` (`purgeHollowEntries`)
+  deletes such entries; the undo guard runs it synchronously after every
+  manager undo/redo, committing under `UNDO_SKIP_ORIGIN` so it is not an
+  undo step. The slot is gone before the step is exported, which also
+  protects partners on builds that still throw on it. Safe because the
+  binding names a map in the commit that creates it, so a nameless map
+  in a children list is never a node in progress.
+- Tests: `tests/collab/hollow-entry.test.ts` (includes a canary that
+  fails when a Loro upgrade stops producing the slot).
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

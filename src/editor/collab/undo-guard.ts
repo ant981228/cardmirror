@@ -45,6 +45,11 @@
  *     was lost.
  *   - A blocked REDO is still reversed (undo of the redo) and explained;
  *     it stays on the redo stack.
+ *   - HOLLOW SLOTS are removed. Loro's undo of a list move re-inserts an
+ *     empty entry when a partner has deleted the moved item meanwhile
+ *     (hollow-entries.ts). Every undo and redo is followed, at once and
+ *     on this machine, by a sweep that deletes any such entry with the
+ *     same excluded commit, so it never reaches a partner.
  *   - Container-creating and container-deleting edits are ISOLATED into
  *     undo steps of their own. The manager merges edits that land within
  *     its merge interval, so without this a skipped step would drag along
@@ -64,6 +69,7 @@ import type { Node as PMNode } from 'prosemirror-model';
 import type { LoroDoc, UndoManager } from 'loro-crdt';
 import { loroSyncPluginKey, undo as loroUndo, redo as loroRedo } from 'loro-prosemirror';
 import { HEADING_TYPE_NAMES } from '../../schema/ids.js';
+import { purgeHollowEntries } from './hollow-entries.js';
 
 export interface UndoGuard {
   undo: Command;
@@ -73,7 +79,16 @@ export interface UndoGuard {
   /** Test/diagnostic counters. `unrecoverable` = a reversal was needed
    *  but the manager could no longer perform it (a new local edit had
    *  already cleared the redo stack). */
-  readonly stats: { blocked: number; allowed: number; unrecoverable: number; skipped: number; rescued: number };
+  readonly stats: {
+    blocked: number;
+    allowed: number;
+    unrecoverable: number;
+    skipped: number;
+    rescued: number;
+    /** Hollow list slots an undo/redo left behind and the guard removed
+     *  (hollow-entries.ts). */
+    hollowPurged: number;
+  };
   dispose(): void;
 }
 
@@ -147,7 +162,7 @@ function childFingerprints(child: PMNode, doc: PMNode): [string, string][] {
 
 export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
   const { undoManager, getView, doc } = opts;
-  const stats = { blocked: 0, allowed: 0, unrecoverable: 0, skipped: 0, rescued: 0 };
+  const stats = { blocked: 0, allowed: 0, unrecoverable: 0, skipped: 0, rescued: 0, hollowPurged: 0 };
   const baseMergeInterval = opts.mergeInterval ?? 1000;
   undoManager.addExcludeOriginPrefix(UNDO_SKIP_ORIGIN);
   /** Local commits still to land with merging off (see `isolateStep`). */
@@ -372,6 +387,7 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
     stats.blocked++;
     if (!isUndo) {
       const reverted = undoManager.undo();
+      if (reverted) sweepHollow();
       if (!reverted) stats.unrecoverable++;
       opts.onBlocked(REDO_BLOCKED_MESSAGE);
       return;
@@ -383,7 +399,8 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
       if (!v) return;
       if (!restoreDoc(v, docBefore, before.selection)) {
         // Could not rebuild the document — fall back to the reversal.
-        if (!undoManager.redo()) stats.unrecoverable++;
+        if (undoManager.redo()) sweepHollow();
+        else stats.unrecoverable++;
         opts.onBlocked(UNDO_BLOCKED_MESSAGE);
         return;
       }
@@ -399,9 +416,22 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
       // Carry on to the step before it.
       const state = v.state;
       const ran = loroUndo(state, (tr) => v.dispatch(tr), v);
+      if (ran) sweepHollow();
       if (ran) queueMicrotask(() => verify(state, true, done));
       else (opts.onSkipped ?? opts.onBlocked)(undoSkippedMessage(done));
     }, 0);
+  };
+
+  /** Remove what the manager's undo/redo may have left in the list (see
+   *  hollow-entries.ts). Synchronous, straight after the manager call:
+   *  the slot is gone from the document before this machine exports the
+   *  step to anyone. A failure here must not take the undo down with it. */
+  const sweepHollow = (): void => {
+    try {
+      stats.hollowPurged += purgeHollowEntries(doc, UNDO_SKIP_ORIGIN);
+    } catch (err) {
+      console.warn('[collab] hollow-slot sweep failed:', err);
+    }
   };
 
   const wrap =
@@ -409,6 +439,7 @@ export function createUndoGuard(opts: UndoGuardOptions): UndoGuard {
     (state: EditorState, dispatch?: (tr: Transaction) => void, view?: EditorView) => {
       if (!dispatch) return inner(state, dispatch, view);
       const ran = inner(state, dispatch, view);
+      if (ran) sweepHollow();
       // Check as early as the runtime allows — after Loro's event
       // microtask, before any later keystroke can clear the redo stack.
       if (ran) queueMicrotask(() => verify(state, isUndo, 0));

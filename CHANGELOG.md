@@ -47,6 +47,17 @@ see `DETAILED_CHANGELOG.md`.
   from the account ends the mirror. Not available on a self-hosted
   relay or in the web app.
 
+### Fixed
+
+- **Co-editing: undoing a drag could leave the session unreadable to
+  someone joining.** If you dragged a card, a partner deleted that card,
+  and you then pressed undo, the session was left holding an empty,
+  invisible entry. Everyone already in the session saw the right
+  document, but a person joining at that moment got an empty one, and
+  their first edit could replace the document for everyone. The entry
+  is now removed the moment the undo happens, and a session that
+  already contains one loads normally.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added

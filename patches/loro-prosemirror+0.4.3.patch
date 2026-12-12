@@ -1,5 +1,13 @@
+diff --git a/node_modules/loro-prosemirror/LICENSE b/node_modules/loro-prosemirror/LICENSE
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/README.md b/node_modules/loro-prosemirror/README.md
+old mode 100644
+new mode 100755
 diff --git a/node_modules/loro-prosemirror/dist/index.cjs b/node_modules/loro-prosemirror/dist/index.cjs
-index 74c4b30..5c15300 100644
+old mode 100644
+new mode 100755
+index 74c4b30..9fc2fa1
 --- a/node_modules/loro-prosemirror/dist/index.cjs
 +++ b/node_modules/loro-prosemirror/dist/index.cjs
 @@ -15,6 +15,7 @@ const NODE_NAME_KEY = "nodeName";
@@ -98,7 +106,29 @@ index 74c4b30..5c15300 100644
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -41,7 +121,9 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -35,13 +115,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+ 		const attributes = getLoroMapAttributes(obj);
+ 		const children = getLoroMapChildren(obj);
+ 		const nodeName = obj.get("nodeName");
+-		if (nodeName == null || typeof nodeName !== "string") throw new Error("Invalid nodeName");
++		// CardMirror patch: a list entry with no node name is a HOLLOW SLOT,
++		// not a node. Loro's undo of a list move makes one when a partner has
++		// since deleted the moved item: the item goes back to its old place
++		// with nothing in it (loro-crdt 1.13.9; tests/collab/hollow-entry
++		// .test.ts keeps a canary). Upstream threw here, which failed the
++		// WHOLE document build: a peer already in the room kept a stale
++		// editor, and a peer joining got an empty one whose first edit then
++		// overwrote the room. Skip the slot instead (every caller drops a
++		// null child); the next local write removes it from the list, and
++		// the undo guard removes it at once on the machine that made it.
++		// The ROOT with no name is still an error: that is not a room.
++		if (nodeName == null || typeof nodeName !== "string") {
++			if (String(obj.id).startsWith("cid:root-")) throw new Error("Invalid nodeName");
++			mapping.delete(obj.id);
++			return null;
++		}
+ 		const mappedChildren = children.toArray().flatMap((child) => createNodeFromLoroObj(schema, child, mapping)).filter((n) => n !== null);
+ 		try {
  			retval = schema.node(nodeName, attributes.toJSON(), mappedChildren);
  			WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(retval, obj.id);
  		} catch (e) {
@@ -109,7 +139,7 @@ index 74c4b30..5c15300 100644
  		}
  	} else if (obj instanceof loro_crdt.LoroText) {
  		retval = [];
-@@ -83,23 +165,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -83,23 +180,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -206,7 +236,7 @@ index 74c4b30..5c15300 100644
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -107,11 +253,52 @@ function valueToAttrs(value) {
+@@ -107,11 +268,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -263,7 +293,7 @@ index 74c4b30..5c15300 100644
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -125,16 +312,57 @@ function eqLoroObjNode(obj, node) {
+@@ -125,16 +327,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof loro_crdt.LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -307,12 +337,12 @@ index 74c4b30..5c15300 100644
 +		if (av.length !== bv.length) return false;
 +		for (let i = 0; i < av.length; i++) if (!cardmirrorCanonicalAttrsEqual(av[i], bv[i])) return false;
 +		return true;
- 	}
--	return eq;
++	}
 +	const keys = new Set([...Object.keys(av), ...Object.keys(bv)]);
 +	for (const key of keys) {
 +		if (!cardmirrorCanonicalAttrsEqual(av[key] ?? null, bv[key] ?? null)) return false;
-+	}
+ 	}
+-	return eq;
 +	return true;
 +}
 +function cardmirrorCanonicalizeAttrs(attrs) {
@@ -330,7 +360,7 @@ index 74c4b30..5c15300 100644
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -156,6 +384,11 @@ function eqMappedNode(mapped, node) {
+@@ -156,6 +399,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -342,7 +372,7 @@ index 74c4b30..5c15300 100644
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -226,13 +459,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -226,13 +474,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!(0, lib0_function.equalityDeep)(attrs.get(key), value)) attrs.set(key, value);
@@ -906,7 +936,7 @@ index 74c4b30..5c15300 100644
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -258,13 +1038,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -258,13 +1053,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -943,7 +973,7 @@ index 74c4b30..5c15300 100644
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof loro_crdt.LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -422,27 +1224,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -422,27 +1239,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -992,7 +1022,7 @@ index 74c4b30..5c15300 100644
  	}
  	return prosemirror_view.DecorationSet.create(state.doc, d);
  }
-@@ -506,7 +1310,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -506,7 +1325,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -1001,7 +1031,7 @@ index 74c4b30..5c15300 100644
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -573,7 +1377,17 @@ const LoroSyncPlugin = (props) => {
+@@ -573,7 +1392,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -1020,7 +1050,7 @@ index 74c4b30..5c15300 100644
  						break;
  					case "update-state":
  						state = {
-@@ -587,11 +1401,37 @@ const LoroSyncPlugin = (props) => {
+@@ -587,11 +1416,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -1059,7 +1089,7 @@ index 74c4b30..5c15300 100644
  			return null;
  		},
  		view: (view) => {
-@@ -642,22 +1482,167 @@ function init(view) {
+@@ -642,22 +1497,167 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -1233,7 +1263,7 @@ index 74c4b30..5c15300 100644
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -848,7 +1833,14 @@ const LoroUndoPlugin = (props) => {
+@@ -848,7 +1848,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();
@@ -1249,8 +1279,19 @@ index 74c4b30..5c15300 100644
  					const { anchor, focus } = convertPmSelectionToCursors(oldEditorState.doc, oldEditorState.selection, loroState);
  					lastSelection = {
  						anchor: anchor ?? null,
+diff --git a/node_modules/loro-prosemirror/dist/index.cjs.map b/node_modules/loro-prosemirror/dist/index.cjs.map
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/dist/index.d.cts b/node_modules/loro-prosemirror/dist/index.d.cts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/dist/index.d.ts b/node_modules/loro-prosemirror/dist/index.d.ts
+old mode 100644
+new mode 100755
 diff --git a/node_modules/loro-prosemirror/dist/index.js b/node_modules/loro-prosemirror/dist/index.js
-index e41095d..1f2497b 100644
+old mode 100644
+new mode 100755
+index e41095d..3acd2a4
 --- a/node_modules/loro-prosemirror/dist/index.js
 +++ b/node_modules/loro-prosemirror/dist/index.js
 @@ -1,6 +1,185 @@
@@ -1536,7 +1577,29 @@ index e41095d..1f2497b 100644
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -40,7 +299,9 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -34,13 +293,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+ 		const attributes = getLoroMapAttributes(obj);
+ 		const children = getLoroMapChildren(obj);
+ 		const nodeName = obj.get("nodeName");
+-		if (nodeName == null || typeof nodeName !== "string") throw new Error("Invalid nodeName");
++		// CardMirror patch: a list entry with no node name is a HOLLOW SLOT,
++		// not a node. Loro's undo of a list move makes one when a partner has
++		// since deleted the moved item: the item goes back to its old place
++		// with nothing in it (loro-crdt 1.13.9; tests/collab/hollow-entry
++		// .test.ts keeps a canary). Upstream threw here, which failed the
++		// WHOLE document build: a peer already in the room kept a stale
++		// editor, and a peer joining got an empty one whose first edit then
++		// overwrote the room. Skip the slot instead (every caller drops a
++		// null child); the next local write removes it from the list, and
++		// the undo guard removes it at once on the machine that made it.
++		// The ROOT with no name is still an error: that is not a room.
++		if (nodeName == null || typeof nodeName !== "string") {
++			if (String(obj.id).startsWith("cid:root-")) throw new Error("Invalid nodeName");
++			mapping.delete(obj.id);
++			return null;
++		}
+ 		const mappedChildren = children.toArray().flatMap((child) => createNodeFromLoroObj(schema, child, mapping)).filter((n) => n !== null);
+ 		try {
  			retval = schema.node(nodeName, attributes.toJSON(), mappedChildren);
  			WEAK_NODE_TO_LORO_CONTAINER_MAPPING.set(retval, obj.id);
  		} catch (e) {
@@ -1547,7 +1610,7 @@ index e41095d..1f2497b 100644
  		}
  	} else if (obj instanceof LoroText) {
  		retval = [];
-@@ -82,23 +343,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -82,23 +358,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -1643,7 +1706,7 @@ index e41095d..1f2497b 100644
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -106,11 +431,52 @@ function valueToAttrs(value) {
+@@ -106,11 +446,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -1700,7 +1763,7 @@ index e41095d..1f2497b 100644
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -124,16 +490,57 @@ function eqLoroObjNode(obj, node) {
+@@ -124,16 +505,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -1748,7 +1811,8 @@ index e41095d..1f2497b 100644
 +	const keys = new Set([...Object.keys(av), ...Object.keys(bv)]);
 +	for (const key of keys) {
 +		if (!cardmirrorCanonicalAttrsEqual(av[key] ?? null, bv[key] ?? null)) return false;
-+	}
+ 	}
+-	return eq;
 +	return true;
 +}
 +function cardmirrorCanonicalizeAttrs(attrs) {
@@ -1756,8 +1820,7 @@ index e41095d..1f2497b 100644
 +	for (const key of Object.keys(attrs ?? {})) {
 +		const v = attrs[key];
 +		if (v !== null && v !== undefined) out[key] = v;
- 	}
--	return eq;
++	}
 +	return out;
 +}
 +// PATCHED (cardmirror): canonical equality — the old form counted
@@ -1767,7 +1830,7 @@ index e41095d..1f2497b 100644
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -155,6 +562,11 @@ function eqMappedNode(mapped, node) {
+@@ -155,6 +577,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -1779,7 +1842,7 @@ index e41095d..1f2497b 100644
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -225,13 +637,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -225,13 +652,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!equalityDeep(attrs.get(key), value)) attrs.set(key, value);
@@ -2165,7 +2228,7 @@ index e41095d..1f2497b 100644
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -257,13 +1038,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -257,13 +1053,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -2202,7 +2265,7 @@ index e41095d..1f2497b 100644
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -421,27 +1224,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -421,27 +1239,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -2251,7 +2314,7 @@ index e41095d..1f2497b 100644
  	}
  	return DecorationSet.create(state.doc, d);
  }
-@@ -505,7 +1310,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -505,7 +1325,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -2260,7 +2323,7 @@ index e41095d..1f2497b 100644
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -572,7 +1377,17 @@ const LoroSyncPlugin = (props) => {
+@@ -572,7 +1392,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -2279,7 +2342,7 @@ index e41095d..1f2497b 100644
  						break;
  					case "update-state":
  						state = {
-@@ -586,11 +1401,37 @@ const LoroSyncPlugin = (props) => {
+@@ -586,11 +1416,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -2318,7 +2381,7 @@ index e41095d..1f2497b 100644
  			return null;
  		},
  		view: (view) => {
-@@ -641,22 +1482,176 @@ function init(view) {
+@@ -641,22 +1497,176 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -2501,7 +2564,7 @@ index e41095d..1f2497b 100644
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -847,7 +1842,14 @@ const LoroUndoPlugin = (props) => {
+@@ -847,7 +1857,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();
@@ -2517,3 +2580,36 @@ index e41095d..1f2497b 100644
  					const { anchor, focus } = convertPmSelectionToCursors(oldEditorState.doc, oldEditorState.selection, loroState);
  					lastSelection = {
  						anchor: anchor ?? null,
+diff --git a/node_modules/loro-prosemirror/dist/index.js.map b/node_modules/loro-prosemirror/dist/index.js.map
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/cursor/awareness.ts b/node_modules/loro-prosemirror/src/cursor/awareness.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/cursor/common.ts b/node_modules/loro-prosemirror/src/cursor/common.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/cursor/ephemeral.ts b/node_modules/loro-prosemirror/src/cursor/ephemeral.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/index.ts b/node_modules/loro-prosemirror/src/index.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/lib.ts b/node_modules/loro-prosemirror/src/lib.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/sync-plugin-key.ts b/node_modules/loro-prosemirror/src/sync-plugin-key.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/sync-plugin.ts b/node_modules/loro-prosemirror/src/sync-plugin.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/text-style.ts b/node_modules/loro-prosemirror/src/text-style.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/undo-plugin-key.ts b/node_modules/loro-prosemirror/src/undo-plugin-key.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/loro-prosemirror/src/undo-plugin.ts b/node_modules/loro-prosemirror/src/undo-plugin.ts
+old mode 100644
+new mode 100755
