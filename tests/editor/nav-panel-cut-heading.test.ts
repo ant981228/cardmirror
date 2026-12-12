@@ -195,6 +195,56 @@ describe('nav-pane context ops on a multi-selection', () => {
   });
 });
 
+describe('nav-pane context ops on a row the outline has not rebuilt yet', () => {
+  // The outline rebuild is debounced; until it runs, a row's entry is only
+  // remapped through each edit. A deleted or moved heading's pos then lands
+  // on the NEXT section, which Delete / Cut must never act on.
+  function block(label: string): PMNode {
+    return schema.nodes['block']!.create({ id: newHeadingId() }, schema.text(label));
+  }
+  /** Apply `tr` the way dispatchTransaction does between rebuilds: remap
+   *  the rows, don't re-render them. */
+  function partnerEdit(view: EditorView, nav: NavigationPanel, build: (tr: EditorState['tr']) => void) {
+    const tr = view.state.tr;
+    build(tr);
+    view.dispatch(tr);
+    nav.remapPositions(tr.mapping);
+  }
+
+  it("deleting a heading's stale row after a partner deleted it touches nothing", () => {
+    const { view, nav } = setup(
+      block('Block A'), card('Card A', 'a body'),
+      block('Block B'), card('Card B', 'b body'),
+    );
+    const staleA = entryFor(nav, 'Block A');
+    const endA = view.state.doc.child(0).nodeSize + view.state.doc.child(1).nodeSize;
+    partnerEdit(view, nav, (tr) => tr.delete(0, endA));
+    del(nav, staleA);
+    expect(view.state.doc.textContent).toContain('Block B');
+    expect(view.state.doc.textContent).toContain('Card B');
+  });
+
+  it("acts on a moved heading's real section, not the one now at its old position", () => {
+    const { view, nav } = setup(
+      block('Block A'), card('Card A', 'a body'),
+      block('Block B'), card('Card B', 'b body'),
+    );
+    const staleA = entryFor(nav, 'Block A');
+    const endA = view.state.doc.child(0).nodeSize + view.state.doc.child(1).nodeSize;
+    const sectionA = view.state.doc.slice(0, endA).content;
+    partnerEdit(view, nav, (tr) => {
+      tr.delete(0, endA);
+      tr.insert(tr.doc.content.size, sectionA); // A now follows B
+    });
+    del(nav, staleA);
+    const text = view.state.doc.textContent;
+    expect(text).toContain('Block B');
+    expect(text).toContain('Card B');
+    expect(text).not.toContain('Block A');
+    expect(text).not.toContain('Card A');
+  });
+});
+
 describe('nav-pane Select on a multi-selection', () => {
   const select = (nav: NavigationPanel, entry: unknown): void => {
     (

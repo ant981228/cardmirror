@@ -2272,7 +2272,9 @@ export class NavigationPanel {
     }
 
     const items: DragItem[] = [];
-    for (const e of entriesToDrag) {
+    for (const entry of entriesToDrag) {
+      const e = this.liveEntry(entry); // the row may predate the last edits
+      if (!e) continue;
       // Dragging a transcluded heading moves the WHOLE zone as one unit (with a
       // visual indicator); other nav ops act on the single heading.
       const range =
@@ -2931,7 +2933,25 @@ export class NavigationPanel {
     entry: HeadingEntry,
   ): { from: number; to: number; useNodeSelection: boolean } | null {
     if (!this.view) return null;
-    return computeHeadingRange(this.view.state.doc, entry);
+    const live = this.liveEntry(entry);
+    return live ? computeHeadingRange(this.view.state.doc, live) : null;
+  }
+
+  /** `entry` as it stands in the live doc, or null once its heading is
+   *  gone. A rendered row's entry is only remapped (`remapPositions`)
+   *  until the debounced rebuild, so after a heading is deleted or moved
+   *  (a partner's edit) its row's `pos` points at whatever followed —
+   *  and Delete / Cut / drag would act on that section instead. Trust
+   *  `pos` only while the heading there still carries the row's id;
+   *  otherwise find the id again. Zone rows always re-read, since
+   *  `zonePos` is never remapped. Window rows (no id) pass through. */
+  private liveEntry(entry: HeadingEntry): HeadingEntry | null {
+    if (!this.view || entry.id == null || entry.windowed) return entry;
+    const doc = this.view.state.doc;
+    if (entry.zonePos == null && entry.pos <= doc.content.size) {
+      if (doc.nodeAt(entry.pos)?.attrs['id'] === entry.id) return entry;
+    }
+    return collectHeadings(doc, { skipCite: true }).find((h) => h.id === entry.id) ?? null;
   }
 
   /** The entries a context-menu action should act on: the whole
