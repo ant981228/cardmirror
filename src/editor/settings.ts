@@ -1779,6 +1779,12 @@ export interface Settings {
    *  Electron main; this mirror only drives the settings row's status
    *  line. Linking gates nothing while the relay runs ungated. */
   pairingConnectedUntil: number;
+  /** Display mirror of the inbox-mirroring link: the other machine's
+   *  name while one is linked (or its code, when it gave no name), ''
+   *  otherwise. The link itself lives in the main process
+   *  (pairing-mirror.ts); this only lets the settings row and search
+   *  show it. Desktop only. */
+  pairingMirrorPartner: string;
   /** Pairing: this machine's own shareable code — its relay address.
    *  Generated once (lazily on first enable) and shown in settings with
    *  Copy / Regenerate. Share it with a partner so they can send to you. */
@@ -2173,6 +2179,7 @@ const DEFAULTS: Settings = {
   pairingRelayUrl: '',
   pairingRelayToken: '',
   pairingConnectedUntil: 0,
+  pairingMirrorPartner: '',
   pairingOwnCode: '',
   pairingDisplayName: '',
   collabShowCursors: true,
@@ -2367,6 +2374,7 @@ export interface SettingMeta {
     | 'cardCutterDisable'
     | 'pairingOwnCode'
     | 'pairingAccount'
+    | 'pairingMirror'
     | 'pairingPartners'
     | 'pairingGroups'
     | 'pairingBlocked'
@@ -4460,6 +4468,20 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['account', 'auth', 'authorize', 'debate decoded', 'connect code', 'membership'],
   },
   {
+    key: 'pairingMirrorPartner',
+    label: 'Mirror your inbox on your other machine',
+    description:
+      'Keeps the same inbox on two of your own computers. Whatever either one receives appears on both, ' +
+      'and so do your tags, notes, renamed subjects, read marks, archiving and deletions. To link, paste ' +
+      'the OTHER machine\u2019s pairing code here. Both machines must be linked to the same Debate ' +
+      'Decoded account, and both need a version of CardMirror that has this setting. One mirror per machine.',
+    kind: 'pairingMirror',
+    category: 'pairing',
+    dependsOn: 'pairingEnabled',
+    electronOnly: true,
+    aliases: ['mirror inbox', 'sync inbox', 'second computer', 'two machines', 'laptop and desktop', 'link machines'],
+  },
+  {
     key: 'pairingDisplayName',
     label: 'Your display name',
     // Web too (not electronOnly): co-editing presence cursors carry
@@ -5571,6 +5593,7 @@ function sanitize(s: Settings): Settings {
     pluginsEnabled: !isLiteBuild() && s.pluginsEnabled === true,
     pluginCommunityInstalls: s.pluginCommunityInstalls === true,
     pairingEnabled: !isLiteBuild() && s.pairingEnabled === true,
+    pairingMirrorPartner: typeof s.pairingMirrorPartner === 'string' ? s.pairingMirrorPartner.slice(0, 200) : '',
     pairingConnectedUntil: Number.isFinite(Number(s.pairingConnectedUntil))
       ? Math.max(0, Number(s.pairingConnectedUntil))
       : DEFAULTS.pairingConnectedUntil,

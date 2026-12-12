@@ -22,6 +22,7 @@ import { showToast } from '../toast.js';
 import { RELAY_FIX_PATH } from '../relay-decline.js';
 import { postNotice } from '../status-notices.js';
 import { inboxStore } from './inbox-store.js';
+import { pairingMirrorEndedText } from './mirror-text.js';
 import { SendPillController } from './send-pill-ui.js';
 import { ReceivePillController } from './receive-pill-ui.js';
 
@@ -135,6 +136,26 @@ export function initPairingWiring(): void {
             '(another machine took the seat). Re-link from the connect page ' +
             'to keep using collaboration features here.',
         );
+      }
+    });
+  }
+
+  // Inbox mirroring with the member's other machine: say so when a link
+  // comes up or ends (it can end from the other machine, or from the
+  // account), and keep the settings mirror current.
+  if (electron?.pairingMirrorAvailable()) {
+    const noteMirror = (st: { state: string; partnerLabel: string; partnerCode: string }): void => {
+      const partner = st.state === 'active' ? st.partnerLabel || st.partnerCode : '';
+      if (settings.get('pairingMirrorPartner') !== partner) settings.set('pairingMirrorPartner', partner);
+    };
+    // (Rejects where main registers no pairing handlers at all.)
+    void electron.pairingMirrorStatus().then(noteMirror, () => {});
+    electron.onPairingMirrorChanged(({ status, event }) => {
+      noteMirror(status);
+      if (event?.type === 'linked') {
+        showToast(`Now mirroring your inbox with ${event.partnerLabel || 'your other machine'}`);
+      } else if (event?.type === 'ended' && event.reason !== 'user') {
+        showToast(pairingMirrorEndedText(event.reason));
       }
     });
   }

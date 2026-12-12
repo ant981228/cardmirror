@@ -78,8 +78,10 @@ export function cleanInboxTags(raw: unknown): string[] {
   return out;
 }
 
-/** Longest note kept on an inbox item. */
-export const INBOX_NOTE_MAX_LENGTH = 4000;
+/** Longest note kept on an inbox item. Room for two long notes joined
+ *  by inbox mirroring when both machines edited one while apart
+ *  (apps/desktop/src/pairing-mirror.ts, which mirrors this number). */
+export const INBOX_NOTE_MAX_LENGTH = 20000;
 /** A note as stored: trailing whitespace dropped, capped. (Line breaks
  *  inside it are the user's.) */
 export function cleanInboxNote(raw: unknown): string {
@@ -204,11 +206,15 @@ class InboxStore {
     this.fire();
   }
 
-  async remove(id: string): Promise<void> {
+  /** Remove an item. `localOnly` takes it off THIS machine without
+   *  deleting it from a mirrored partner: for a session invite the user
+   *  just joined, which the other machine may still want. A plain remove
+   *  is the user deleting it, and that is mirrored. */
+  async remove(id: string, opts?: { localOnly?: boolean }): Promise<void> {
     this.items = this.items.filter((it) => it.id !== id);
     const electron = getElectronHost();
     if (electron?.pairingInboxRemove) {
-      await electron.pairingInboxRemove(id);
+      await electron.pairingInboxRemove(id, opts?.localOnly === true);
     } else {
       writeLocal(this.items);
     }

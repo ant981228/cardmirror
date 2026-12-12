@@ -70,6 +70,8 @@ import {
 import { buildKeybindingsEditor } from './keybindings-editor.js';
 import { TRANSLATION_LANGUAGES } from './translate.js';
 import { getHost, getElectronHost, isWindowsHost } from './host/index.js';
+import type { PairingMirrorStatusIpc } from './host/electron-host.js';
+import { PAIRING_MIRROR_ERRORS, pairingMirrorEndedText, pairingMirrorStatusText } from './pairing/mirror-text.js';
 import { pushOverlay, popOverlay } from './overlay-stack.js';
 import {
   installModalKeys,
@@ -1567,6 +1569,10 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildPairingAccountEditor(row));
       return row;
+    } else if (meta.kind === 'pairingMirror') {
+      row.appendChild(text);
+      row.appendChild(buildPairingMirrorEditor(row));
+      return row;
     } else if (meta.kind === 'pairingPartners') {
       row.appendChild(text);
       row.appendChild(buildPairingPartnersEditor());
@@ -2832,6 +2838,105 @@ function buildReadersEditor(): HTMLElement {
  *  the user back to the blog page. The row waits for the main process
  *  to report the flow available, so an older main (or the web edition,
  *  which has no pairing IPC at all) leaves it hidden. */
+/** The inbox-mirroring row: paste the other machine's code to link, or
+ *  see and end the current link. Desktop only (the link, its key and
+ *  every decision live in the main process). */
+function buildPairingMirrorEditor(row: HTMLElement): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-pairing-account';
+  const electron = getElectronHost();
+  if (!electron?.pairingMirrorAvailable()) {
+    row.style.display = 'none';
+    return wrap;
+  }
+
+  const controls = document.createElement('div');
+  controls.className = 'pmd-pairing-account-controls';
+  const chip = document.createElement('div');
+  chip.className = 'pmd-pairing-account-connected';
+  controls.appendChild(chip);
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'pmd-settings-text';
+  input.placeholder = 'paste the other machine\u2019s pairing code';
+  input.spellcheck = false;
+  controls.appendChild(input);
+  const linkBtn = document.createElement('button');
+  linkBtn.type = 'button';
+  linkBtn.className = 'pmd-settings-btn';
+  linkBtn.textContent = 'Link';
+  controls.appendChild(linkBtn);
+  const unlinkBtn = document.createElement('button');
+  unlinkBtn.type = 'button';
+  unlinkBtn.className = 'pmd-settings-btn';
+  controls.appendChild(unlinkBtn);
+  wrap.appendChild(controls);
+
+  const message = document.createElement('div');
+  message.className = 'pmd-pairing-account-message';
+  wrap.appendChild(message);
+
+  function render(st: PairingMirrorStatusIpc): void {
+    const linked = st.state !== 'none';
+    input.hidden = linked;
+    linkBtn.hidden = linked;
+    unlinkBtn.hidden = !linked;
+    unlinkBtn.textContent = st.state === 'pending' ? 'Cancel' : 'Unlink';
+    chip.replaceChildren();
+    chip.classList.toggle('pmd-pairing-account-notlinked', st.state !== 'active');
+    const glyph = document.createElement('span');
+    glyph.className =
+      st.state === 'active' ? 'pmd-pairing-account-check' : 'pmd-pairing-account-check pmd-pairing-account-cross';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = st.state === 'active' ? '\u2713' : st.state === 'pending' ? '\u2026' : '\u2715';
+    chip.append(glyph, document.createTextNode(pairingMirrorStatusText(st)));
+    const blocked = !linked && st.unavailable ? (PAIRING_MIRROR_ERRORS[st.unavailable] ?? '') : '';
+    input.disabled = blocked !== '';
+    linkBtn.disabled = blocked !== '';
+    if (blocked) message.textContent = blocked;
+    else if (Object.values(PAIRING_MIRROR_ERRORS).includes(message.textContent ?? '') && linked) message.textContent = '';
+  }
+
+  async function link(): Promise<void> {
+    const code = input.value.trim();
+    if (!code || !electron) return;
+    linkBtn.disabled = true;
+    message.textContent = 'Checking\u2026';
+    try {
+      const res = await electron.pairingMirrorLink(code);
+      if (res.ok) {
+        input.value = '';
+        message.textContent = '';
+      } else {
+        message.textContent = PAIRING_MIRROR_ERRORS[res.error ?? ''] ?? `Couldn\u2019t link (${res.error}).`;
+      }
+      render(await electron.pairingMirrorStatus());
+    } finally {
+      linkBtn.disabled = false;
+    }
+  }
+
+  linkBtn.addEventListener('click', () => void link());
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') void link();
+  });
+  unlinkBtn.addEventListener('click', () => {
+    message.textContent = '';
+    void electron.pairingMirrorUnlink();
+  });
+
+  void electron.pairingMirrorStatus().then(render, () => {
+    row.style.display = 'none';
+  });
+  const off = electron.onPairingMirrorChanged(({ status, event }) => {
+    if (event?.type === 'ended' && event.reason !== 'user') message.textContent = pairingMirrorEndedText(event.reason);
+    else if (event?.type === 'linked') message.textContent = '';
+    render(status);
+  });
+  registerRowCleanup(wrap, off);
+  return wrap;
+}
+
 function buildPairingAccountEditor(row: HTMLElement): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'pmd-pairing-account';

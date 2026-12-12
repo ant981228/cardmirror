@@ -878,7 +878,7 @@ export function openInboxModal(deps: InboxModalDeps, selectId?: string, showView
           close();
           // Consumed only when the join lands (as in the Receive pill).
           void joiner(invite.shareCode).then((joined) => {
-            if (joined) void inboxStore.remove(item.id);
+            if (joined) void inboxStore.remove(item.id, { localOnly: true });
           });
         });
         box.appendChild(join);

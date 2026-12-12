@@ -461,7 +461,7 @@ export class ReceivePillController {
         // re-invite for every retry). A dead room (session ended) reports
         // true from the flow so the useless row still clears.
         void joiner(invite.shareCode).then((joined) => {
-          if (joined) void inboxStore.remove(item.id);
+          if (joined) void inboxStore.remove(item.id, { localOnly: true });
         });
       });
       row.appendChild(join);

@@ -44,6 +44,23 @@ export interface QuickCardIpc {
   updatedAt: number;
 }
 
+/** Inbox mirroring status (main's pairing-mirror.ts, through
+ *  pairing-ipc.ts). `unavailable` says why linking cannot be used. */
+export interface PairingMirrorStatusIpc {
+  state: 'none' | 'pending' | 'active';
+  partnerCode: string;
+  partnerLabel: string;
+  paused: boolean;
+  unavailable: '' | 'off' | 'selfHosted' | 'noAccount';
+}
+export interface PairingMirrorChangeIpc {
+  status: PairingMirrorStatusIpc;
+  event?:
+    | { type: 'linked'; partnerLabel: string }
+    | { type: 'ended'; reason: 'user' | 'partner' | 'account' | 'refusedBusy' | 'refusedAccount' | 'expired' }
+    | { type: 'status' };
+}
+
 /** Cross-machine card sharing IPC shapes. Declared locally (structurally
  *  identical to the renderer's pairing types) so this module takes no
  *  import dependency on the pairing stores — same convention as
@@ -396,7 +413,7 @@ interface ElectronAPI {
   pairingRegenerateKey?(): Promise<{ ownCode: string }>;
   pairingSend?(payload: PairingSendIpc): Promise<{ ok: number; fail: number; authFail?: number }>;
   pairingInboxList?(): Promise<PairingInboxItemIpc[]>;
-  pairingInboxRemove?(id: string): Promise<void>;
+  pairingInboxRemove?(id: string, localOnly?: boolean): Promise<void>;
   pairingInboxClear?(): Promise<void>;
   pairingInboxMarkAllRead?(): Promise<void>;
   /** Mark one inbox card read (absent on preloads older than this). */
@@ -436,6 +453,10 @@ interface ElectronAPI {
   }): Promise<PairingConnectResultIpc>;
   pairingAccountStatus?(): Promise<PairingAccountStatusIpc>;
   pairingDisconnectAccount?(): Promise<PairingAccountStatusIpc>;
+  pairingMirrorStatus?(): Promise<PairingMirrorStatusIpc>;
+  pairingMirrorLink?(code: string): Promise<{ ok: boolean; error?: string }>;
+  pairingMirrorUnlink?(): Promise<PairingMirrorStatusIpc>;
+  onPairingMirrorChanged?(handler: (payload: PairingMirrorChangeIpc) => void): () => void;
   citeModelInfo?(): Promise<CiteModelInfo>;
   citeModelDownload?(): Promise<{ ok: boolean; error?: string }>;
   citeModelDelete?(): Promise<{ ok: boolean; error?: string }>;
@@ -1283,8 +1304,40 @@ export class ElectronHost implements Host {
     return (await api().pairingInboxList?.()) ?? [];
   }
 
-  async pairingInboxRemove(id: string): Promise<void> {
-    await api().pairingInboxRemove?.(id);
+  /** `localOnly`: off this machine only, kept on a mirrored partner
+   *  (a session invite the user joined here). */
+  async pairingInboxRemove(id: string, localOnly = false): Promise<void> {
+    await api().pairingInboxRemove?.(id, localOnly);
+  }
+
+  /** Whether this desktop build can mirror its inbox with the member's
+   *  other machine (absent on Lite and on shells older than the feature). */
+  pairingMirrorAvailable(): boolean {
+    return typeof api().pairingMirrorStatus === 'function';
+  }
+
+  async pairingMirrorStatus(): Promise<PairingMirrorStatusIpc> {
+    return (
+      (await api().pairingMirrorStatus?.()) ?? {
+        state: 'none',
+        partnerCode: '',
+        partnerLabel: '',
+        paused: false,
+        unavailable: 'off',
+      }
+    );
+  }
+
+  async pairingMirrorLink(code: string): Promise<{ ok: boolean; error?: string }> {
+    return (await api().pairingMirrorLink?.(code)) ?? { ok: false, error: 'off' };
+  }
+
+  async pairingMirrorUnlink(): Promise<void> {
+    await api().pairingMirrorUnlink?.();
+  }
+
+  onPairingMirrorChanged(handler: (payload: PairingMirrorChangeIpc) => void): () => void {
+    return api().onPairingMirrorChanged?.(handler) ?? (() => {});
   }
 
   async pairingInboxClear(): Promise<void> {

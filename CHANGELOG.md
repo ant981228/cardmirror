@@ -31,6 +31,21 @@ see `DETAILED_CHANGELOG.md`.
   told apart, or wrapped onto as many lines as it needs. Cutting off
   the end stays the default, and tags and analytics always cut off at
   the end.
+- **One inbox across your two computers (desktop).** Settings →
+  Collaboration has a new **Mirror your inbox on your other machine**
+  row. Paste your other computer's pairing code into it and the two
+  keep the same inbox from then on: whatever either one receives shows
+  up on both, still marked with who sent it, and so do your tags, notes,
+  renamed subjects, read marks, archiving and deletions. It works only
+  between two machines linked to the same Debate Decoded account, one
+  mirror per machine, and both need a CardMirror version that has the
+  setting. Things done while one computer was off catch up when it
+  comes back. If the two disagree: a delete always wins, archiving
+  wins over un-archiving, two different notes are both kept, tag lists
+  are combined, and the later subject wins. A session invite you join
+  on one computer stays in the other's inbox. Unlinking either machine
+  from the account ends the mirror. Not available on a self-hosted
+  relay or in the web app.
 
 ## 1.18.2 — 2026-11-30
 

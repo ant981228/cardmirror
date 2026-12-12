@@ -70,6 +70,58 @@ in each release, see `CHANGELOG.md`.
   and the rules are scoped to `body:not(.pmd-mobile)`.
 - Tests: `tests/editor/nav-long-headings.test.ts`.
 
+### Added: inbox mirroring between a member's two machines (desktop)
+
+- **Shape.** `apps/desktop/src/pairing-mirror.ts` holds every decision
+  and touches no Electron, network or file API; `pairing-ipc.ts` gives
+  it a send function, a same-account check and the inbox. Two engines
+  and a pretend relay are the test rig.
+- **Linking.** The user pastes the other machine's pairing code. Each
+  machine asks the relay, independently, whether that code's machine is
+  bound to its own member (`POST /relay/mirror/check`, entitlement +
+  routing header; the relay answers about one routing code and lists
+  nothing). Then `hello` → `accept` → `ack`, each side contributing half
+  of a secret sealed to the other; the link key is the HKDF of both.
+  Pairing messages are sealed but anonymous, so the sender code in one
+  is only a claim: the handshake never trusts it (a hello "from" a
+  machine that did not send it is answered to the real machine, which
+  ignores it, and the half-made link expires after three hours). Every
+  later mirror message carries an HMAC under the link key. A machine
+  with an active mirror refuses a second.
+- **State, not events.** The relay keeps a message three hours, so
+  nothing depends on one arriving. Each machine sends a summary (every
+  item's state, tombstones, locally hidden ids) when the link comes up,
+  when its stream reconnects, and every 30 minutes; the receiver merges
+  it, answers with its own, asks for the items it lacks and sends the
+  ones the other lacks. Changes also go out as they happen. Merges are
+  idempotent, so duplicates and reordering are harmless.
+- **Merge rules.** Items keep the id the first machine gave them. Each
+  of archive, note, tags and subject carries a per-machine counter
+  (a two-entry version vector), so "changed apart" is decided by
+  counting: delete always wins (tombstones kept 180 days); archive wins
+  a tie; read wins; two notes are joined with a divider, in the same
+  order on both machines (one that already contains the other is kept
+  as is); tag lists are combined; the later subject wins (the only rule
+  that reads the clock). The note limit rises from 4,000 to 20,000
+  characters so two joined notes are not cut.
+- **Joined invites.** Joining a session removes its invite locally
+  (`inboxStore.remove(id, { localOnly: true })`): hidden on that
+  machine, not deleted, so the other keeps it.
+- **Account.** Mirror POSTs carry `X-CardMirror-Mirror`; the relay
+  refuses one whose recipient is not a live seat of the sender's member
+  (403 `mirrorNotSameAccount`) and the client ends the link. Disconnect
+  and Regenerate tell the partner first; an evicted machine drops its
+  link; a lapsed membership only pauses sending (the existing grace
+  applies) and the link catches up afterwards. Official relay only:
+  a self-hosted relay has no accounts, and `relay/server.py` is
+  unchanged.
+- **Compatibility.** A mirror message has no `item`, so a build without
+  mirroring drops it silently. An unmirrored inbox file is byte-for-byte
+  what it was (versions are written only once a link exists). The web
+  mailbox is untouched.
+- Tests: `tests/desktop/pairing-mirror.test.ts`,
+  `tests/editor/pairing-mirror-ui.test.ts`.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

@@ -52,6 +52,22 @@ import {
   type EntitlementState,
   renewalRetryDelayMs,
 } from './pairing-entitlement.js';
+import {
+  MirrorEngine,
+  MIRROR_NOTE_MAX_LENGTH,
+  bumpVersion,
+  emptyMirrorState,
+  parseMirrorState,
+  randomMirrorId,
+  type ItemSync,
+  type MirrorEnvelope,
+  type MirrorEvent,
+  type MirrorField,
+  type MirrorPersisted,
+  type MirrorSendResult,
+  type MirrorStatus,
+  type SameAccount,
+} from './pairing-mirror.js';
 
 // Mirrors src/editor/relay-protocol.ts (the renderer's copy). Declared
 // locally because this tsc's rootDir excludes src/ — a VALUE import
@@ -138,6 +154,9 @@ interface InnerPayload {
   /** Optional subject of the send. Older receivers ignore the field. */
   subject?: string;
   item?: SendItem;
+  /** An inbox-mirroring message (pairing-mirror.ts) in place of an
+   *  item. Older receivers see no item and drop it. */
+  mirror?: MirrorEnvelope;
 }
 
 /** Same rule as src/editor/pairing/send-subject.ts (which this build
@@ -162,10 +181,13 @@ interface InboxItem {
   note?: string;
   /** Moved to the Archive: kept, but out of the inbox and the pill. */
   archived?: boolean;
-  /** The user's own tags on this item (the Inbox). Local only. */
+  /** The user's own tags on this item (the Inbox). */
   tags?: string[];
   receivedAt: number;
   read: boolean;
+  /** Per-field versions, present once inbox mirroring has been in use
+   *  (pairing-mirror.ts). The renderer ignores it. */
+  sync?: ItemSync;
 }
 
 /** What the relay returns per stored message: routing metadata in the clear
@@ -345,6 +367,11 @@ async function connectAccount(
     entitlementState = next;
     await persistEntitlement();
     broadcastEntitlement(evicted ? { evicted: true } : undefined);
+    // Unlinked from the account: this machine is no longer one of the
+    // member's, so its mirror link ends (it cannot send to say so; the
+    // partner learns from the relay).
+    if (evicted) void withMirror((engine) => engine.drop('account'));
+    else broadcastMirror();
   } else if (membershipLapsed !== wasLapsed) {
     // No state change to announce, but the lapse flag moved — an open
     // settings dialog should show it without waiting for a reopen.
@@ -521,6 +548,12 @@ function compareVersions(a: string, b: string): number {
 
 // ── Relay HTTP ───────────────────────────────────────────────────────
 
+/** Marks a POST as an inbox-mirroring message. The relay then requires
+ *  the recipient to be a machine on the sender's own account and
+ *  refuses otherwise (the client ends the link on that refusal). Relays
+ *  that predate mirroring ignore the header. */
+const RELAY_MIRROR_HEADER = 'X-CardMirror-Mirror';
+
 function authHeaders(extra?: Record<string, string>): Record<string, string> {
   // Machine binding: when the bearer is our entitlement, name the
   // machine it was minted for. Never sent with the shared token or a
@@ -581,6 +614,7 @@ async function pollOnce(): Promise<void> {
 async function processMessages(messages: RelayMessage[]): Promise<void> {
   await ensureInboxLoaded();
   let changed = false;
+  const arrived: string[] = [];
   for (const m of messages) {
       if (!m || typeof m.msgId !== 'string') continue;
       if (consumed.has(m.msgId)) continue;
@@ -618,6 +652,13 @@ async function processMessages(messages: RelayMessage[]): Promise<void> {
         continue;
       }
 
+      if (inner.mirror && typeof inner.mirror === 'object') {
+        const from = typeof inner.senderCode === 'string' ? inner.senderCode : '';
+        await withMirror((engine) => engine.receive(from, inner.mirror));
+        deleteMessage(m.msgId);
+        continue;
+      }
+
       const item = inner.item;
       if (!item || typeof item !== 'object') {
         deleteMessage(m.msgId);
@@ -642,6 +683,7 @@ async function processMessages(messages: RelayMessage[]): Promise<void> {
           },
         ];
         changed = true;
+        arrived.push(id);
       }
       deleteMessage(m.msgId);
     }
@@ -650,7 +692,190 @@ async function processMessages(messages: RelayMessage[]): Promise<void> {
     broadcastInbox();
     await persistInbox();
   }
+  // Pass what just arrived on to this machine's mirror.
+  if (arrived.length > 0) void withMirror((engine) => engine.localAdded(arrived));
 }
+
+// ── Inbox mirroring (pairing-mirror.ts) ──────────────────────────────
+// This file owns the files, the relay calls and the inbox; the engine
+// owns every decision.
+
+function mirrorPath(): string {
+  return path.join(app.getPath('userData'), 'pairing-mirror.json');
+}
+
+let mirrorEngine: MirrorEngine | null = null;
+/** The engine replaced the inbox: broadcast and write after it returns. */
+let inboxDirty = false;
+let mirrorWriteTail: Promise<void> = Promise.resolve();
+
+function persistMirror(state: MirrorPersisted): void {
+  const text = JSON.stringify({ version: 1, ...state });
+  mirrorWriteTail = mirrorWriteTail
+    .catch(() => {})
+    .then(async () => {
+      const finalPath = mirrorPath();
+      const tmpPath = `${finalPath}.tmp`;
+      await fs.writeFile(tmpPath, text, { mode: 0o600 });
+      await fs.rename(tmpPath, finalPath);
+    })
+    .catch((err) => console.warn('[pairing] Failed to write pairing-mirror.json:', err));
+}
+
+/** Why mirroring cannot be used right now ('' = it can). It needs the
+ *  official relay (a self-hosted relay has no accounts to vouch that two
+ *  machines are the same person's) and a linked account that can send. */
+function mirrorUnavailable(): '' | 'off' | 'selfHosted' | 'noAccount' {
+  if (!config.enabled) return 'off';
+  if (config.relayUrl.trim()) return 'selfHosted';
+  if (validEntitlement() === null) return 'noAccount';
+  return '';
+}
+
+interface MirrorStatusIpc extends MirrorStatus {
+  unavailable: '' | 'off' | 'selfHosted' | 'noAccount';
+}
+
+function mirrorStatus(): MirrorStatusIpc {
+  const base: MirrorStatus = mirrorEngine?.status() ?? { state: 'none', partnerCode: '', partnerLabel: '', paused: false };
+  return { ...base, unavailable: mirrorUnavailable() };
+}
+
+function broadcastMirror(event?: MirrorEvent): void {
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (!w.isDestroyed()) w.webContents.send('pairing:mirror-changed', { status: mirrorStatus(), event });
+  }
+}
+
+/** Seal `env` to the partner and POST it, flagged as a mirror message. */
+async function mirrorSend(partnerCode: string, env: MirrorEnvelope): Promise<MirrorSendResult> {
+  if (mirrorUnavailable()) return 'auth';
+  try {
+    const inner: InnerPayload = {
+      schemaVersion: config.schemaVersion,
+      senderCode: ks().ownPublicCode(),
+      mirror: env,
+    };
+    const body = {
+      v: 1 as const,
+      recipientCode: routingId(partnerCode),
+      sentAt: Date.now(),
+      ...ks().seal(inner, partnerCode),
+    };
+    const res = await fetch(`${relayUrl()}/messages`, {
+      method: 'POST',
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        'Content-Encoding': 'gzip',
+        [RELAY_MIRROR_HEADER]: '1',
+      }),
+      body: gzipSync(Buffer.from(JSON.stringify(body), 'utf8')),
+    });
+    if (res.ok) return 'ok';
+    if (res.status === 403) {
+      const text = await res.text().catch(() => '');
+      if (text.includes('mirrorNotSameAccount')) return 'notSameAccount';
+    }
+    if (res.status === 401 || res.status === 403) return 'auth';
+    console.warn(`[pairing] mirror POST returned ${res.status}`);
+    return 'fail';
+  } catch (err) {
+    console.warn('[pairing] mirror send failed:', err);
+    return 'fail';
+  }
+}
+
+/** Ask the relay whether the machine behind a routing id is on this
+ *  machine's account. The relay answers about that one id only. */
+async function mirrorSameAccount(partnerRoutingId: string): Promise<SameAccount> {
+  if (mirrorUnavailable()) return 'unauthorized';
+  try {
+    const res = await fetch(`${relayUrl()}/mirror/check`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ routingCode: partnerRoutingId }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (res.status === 401 || res.status === 403) return 'unauthorized';
+    if (!res.ok) return 'error'; // includes a relay that predates mirroring
+    const data = (await res.json().catch(() => null)) as { sameAccount?: unknown } | null;
+    if (!data || typeof data.sameAccount !== 'boolean') return 'error';
+    return data.sameAccount ? 'same' : 'different';
+  } catch {
+    return 'error';
+  }
+}
+
+let mirrorLoading: Promise<MirrorEngine> | null = null;
+function mirror(): Promise<MirrorEngine> {
+  if (mirrorEngine) return Promise.resolve(mirrorEngine);
+  mirrorLoading ??= (async () => {
+    await ensureInboxLoaded();
+    let initial = emptyMirrorState();
+    try {
+      initial = parseMirrorState(JSON.parse(await fs.readFile(mirrorPath(), 'utf8')));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn('[pairing] Failed to read pairing-mirror.json:', err);
+      }
+    }
+    mirrorEngine = new MirrorEngine(
+      {
+        now: () => Date.now(),
+        myCode: () => ks().ownPublicCode(),
+        routingId,
+        label: deviceLabel,
+        randomId: randomMirrorId,
+        send: mirrorSend,
+        sameAccount: mirrorSameAccount,
+        getInbox: () => inbox,
+        setInbox: (items) => {
+          inbox = items as InboxItem[];
+          inboxDirty = true;
+        },
+        persist: persistMirror,
+        emit: (event) => broadcastMirror(event),
+      },
+      initial,
+    );
+    return mirrorEngine;
+  })();
+  return mirrorLoading;
+}
+
+/** Broadcast and write the inbox if the engine changed it. */
+async function flushMirroredInbox(): Promise<void> {
+  if (!inboxDirty) return;
+  inboxDirty = false;
+  broadcastInbox();
+  await persistInbox();
+}
+
+/** Run an engine call, then publish whatever it did to the inbox. */
+async function withMirror(run: (engine: MirrorEngine) => Promise<void> | void): Promise<void> {
+  try {
+    await run(await mirror());
+  } catch (err) {
+    console.warn('[pairing] mirror error:', err);
+  }
+  await flushMirroredInbox();
+}
+
+/** Version a field this machine's user just changed (a no-op until a
+ *  mirror link exists, so an unmirrored inbox file is unchanged). */
+function versioned(item: InboxItem, field: MirrorField): InboxItem {
+  return mirrorEngine?.tracking ? bumpVersion(item, field, ks().ownRoutingId(), Date.now()) : item;
+}
+
+function mirrorCatchUp(): void {
+  if (mirrorUnavailable() === 'off') return;
+  void withMirror((engine) => engine.catchUp());
+}
+
+/** While delivery runs: level the two inboxes on a slow timer, for the
+ *  case where a notice outlived the relay's three hours undelivered. */
+const MIRROR_CATCHUP_MS = 30 * 60 * 1000;
+let mirrorTimer: ReturnType<typeof setInterval> | null = null;
 
 // ── Delivery channel (push stream, poll catch-up, legacy fallback) ───
 
@@ -665,6 +890,10 @@ function stopDelivery(): void {
   }
   stream?.stop();
   stream = null;
+  if (mirrorTimer !== null) {
+    clearInterval(mirrorTimer);
+    mirrorTimer = null;
+  }
 }
 
 /** Legacy mode — the relay has no /stream endpoint: today's interval
@@ -675,6 +904,7 @@ function startFallbackPolling(): void {
   console.log(`[pairing] polling every ${ms / 1000}s for ${ks().ownRoutingId()}`);
   void pollOnce();
   pollTimer = setInterval(() => void pollOnce(), ms);
+  mirrorCatchUp();
 }
 
 /** (Re)start the delivery channel to match `config`. Push-first: open the
@@ -688,6 +918,7 @@ function applyDelivery(): void {
     console.log('[pairing] delivery off');
     return;
   }
+  mirrorTimer = setInterval(mirrorCatchUp, MIRROR_CATCHUP_MS);
   if (streamUnsupportedUrl !== null && streamUnsupportedUrl === relayUrl()) {
     startFallbackPolling();
     return;
@@ -701,7 +932,7 @@ function applyDelivery(): void {
     callbacks: {
       onConnected: () => {
         console.log('[pairing] push stream connected; running catch-up poll');
-        void pollOnce();
+        void pollOnce().then(mirrorCatchUp);
       },
       onMessage: (data) => {
         if (data && typeof (data as RelayMessage).msgId === 'string') {
@@ -799,7 +1030,10 @@ export function registerPairingIpc(): void {
     },
   );
 
-  ipcMain.handle('host:pairing-regenerate-key', (): { ownCode: string } => {
+  ipcMain.handle('host:pairing-regenerate-key', async (): Promise<{ ownCode: string }> => {
+    // A new key is a new machine as far as the partner is concerned:
+    // end the mirror link first, while the old identity can still say so.
+    await withMirror((engine) => engine.unlink('user'));
     // The entitlement is bound to the OLD routing code — a new keypair
     // needs a fresh connect from the blog page. Capture the old identity
     // first: the seat release must name the routing id the entitlement
@@ -841,6 +1075,9 @@ export function registerPairingIpc(): void {
   });
   ipcMain.handle('host:pairing-disconnect-account', async () => {
     await ensureEntitlementLoaded();
+    // Leaving the account ends the mirror link. Tell the partner before
+    // the entitlement goes: after it, this machine cannot send.
+    await withMirror((engine) => engine.unlink('account'));
     if (entitlementState !== null || membershipLapsed) {
       const entitlement = entitlementState?.entitlement ?? '';
       entitlementState = null;
@@ -959,28 +1196,37 @@ export function registerPairingIpc(): void {
 
   ipcMain.handle('host:pairing-inbox-list', async () => {
     await ensureInboxLoaded();
+    await mirror();
     return inbox;
   });
 
-  ipcMain.handle('host:pairing-inbox-remove', async (_event, id: string) => {
+  // `localOnly` removes the item from THIS machine without deleting it
+  // from a mirrored partner: a session invite the user joined here is
+  // still wanted on the other machine.
+  ipcMain.handle('host:pairing-inbox-remove', async (_event, id: string, localOnly?: unknown) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
+    await mirror();
     const next = inbox.filter((it) => it.id !== id);
     if (next.length === inbox.length) return;
     inbox = next;
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => (localOnly === true ? engine.localHidden(id) : engine.localDeleted([id])));
   });
 
   // Clear empties the INBOX; archived items stay (that is what the
   // Archive is for).
   ipcMain.handle('host:pairing-inbox-clear', async () => {
     await ensureInboxLoaded();
+    await mirror();
     const kept = inbox.filter((it) => it.archived === true);
     if (kept.length === inbox.length) return;
+    const cleared = inbox.filter((it) => it.archived !== true).map((it) => it.id);
     inbox = kept;
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localDeleted(cleared));
   });
 
   // The user's tags on one item (the Inbox). The renderer cleans them
@@ -989,6 +1235,7 @@ export function registerPairingIpc(): void {
   ipcMain.handle('host:pairing-inbox-set-tags', async (_event, id: string, raw: unknown) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
+    await mirror();
     const tags = Array.isArray(raw)
       ? raw
           .filter((t): t is string => typeof t === 'string' && t.trim() !== '')
@@ -1000,34 +1247,40 @@ export function registerPairingIpc(): void {
     inbox = inbox.map((it) => {
       if (it.id !== id) return it;
       const { tags: _old, ...rest } = it;
-      return tags.length > 0 ? { ...rest, tags } : rest;
+      return versioned(tags.length > 0 ? { ...rest, tags } : rest, 'tags');
     });
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged([id]));
   });
 
   // Move one item to the Archive (also marks it read) or back.
   ipcMain.handle('host:pairing-inbox-set-archived', async (_event, id: string, archived: unknown) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
+    await mirror();
     const to = archived === true;
     const item = inbox.find((it) => it.id === id);
     if (!item || (item.archived === true) === to) return;
     inbox = inbox.map((it) => {
       if (it.id !== id) return it;
       const { archived: _old, ...rest } = it;
-      return to ? { ...rest, archived: true, read: true } : rest;
+      return versioned(to ? { ...rest, archived: true, read: true } : rest, 'arc');
     });
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged([id]));
   });
 
   ipcMain.handle('host:pairing-inbox-mark-read', async () => {
     await ensureInboxLoaded();
-    if (!inbox.some((it) => !it.read)) return;
+    await mirror();
+    const unread = inbox.filter((it) => !it.read).map((it) => it.id);
+    if (unread.length === 0) return;
     inbox = inbox.map((it) => (it.read ? it : { ...it, read: true }));
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged(unread));
   });
 
   // One card (inserted into a document). Same shape as mark-all: no
@@ -1035,10 +1288,12 @@ export function registerPairingIpc(): void {
   ipcMain.handle('host:pairing-inbox-mark-read-one', async (_event, id: string) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
+    await mirror();
     if (!inbox.some((it) => it.id === id && !it.read)) return;
     inbox = inbox.map((it) => (it.id === id ? { ...it, read: true } : it));
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged([id]));
   });
 
   // The user's own name for one item (the Inbox's subject field): it
@@ -1046,16 +1301,18 @@ export function registerPairingIpc(): void {
   ipcMain.handle('host:pairing-inbox-set-subject', async (_event, id: string, raw: unknown) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
+    await mirror();
     const subject = cleanSubject(raw);
     const item = inbox.find((it) => it.id === id);
     if (!item || (item.subject ?? '') === subject) return;
     inbox = inbox.map((it) => {
       if (it.id !== id) return it;
       const { subject: _old, ...rest } = it;
-      return subject ? { ...rest, subject } : rest;
+      return versioned(subject ? { ...rest, subject } : rest, 'subj');
     });
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged([id]));
   });
 
   // The user's private note on one item (the Inbox). Empty removes it.
@@ -1063,15 +1320,39 @@ export function registerPairingIpc(): void {
   ipcMain.handle('host:pairing-inbox-set-note', async (_event, id: string, raw: unknown) => {
     if (typeof id !== 'string' || !id) return;
     await ensureInboxLoaded();
-    const note = typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, 4000) : '';
+    await mirror();
+    const note = typeof raw === 'string' ? raw.replace(/\s+$/, '').slice(0, MIRROR_NOTE_MAX_LENGTH) : '';
     const item = inbox.find((it) => it.id === id);
     if (!item || (item.note ?? '') === note) return;
     inbox = inbox.map((it) => {
       if (it.id !== id) return it;
       const { note: _old, ...rest } = it;
-      return note ? { ...rest, note } : rest;
+      return versioned(note ? { ...rest, note } : rest, 'note');
     });
     broadcastInbox();
     await persistInbox();
+    await withMirror((engine) => engine.localChanged([id]));
+  });
+
+  // Inbox mirroring with this member's other machine (pairing-mirror.ts).
+  ipcMain.handle('host:pairing-mirror-status', async () => {
+    await ensureEntitlementLoaded();
+    await mirror();
+    return mirrorStatus();
+  });
+  ipcMain.handle('host:pairing-mirror-link', async (_event, code: unknown) => {
+    await ensureEntitlementLoaded();
+    const unavailable = mirrorUnavailable();
+    if (unavailable) return { ok: false, error: unavailable };
+    if (typeof code !== 'string' || !code.trim()) return { ok: false, error: 'badCode' };
+    const engine = await mirror();
+    const result = await engine.requestLink(code);
+    await flushMirroredInbox();
+    broadcastMirror();
+    return result;
+  });
+  ipcMain.handle('host:pairing-mirror-unlink', async () => {
+    await withMirror((engine) => engine.unlink('user'));
+    return mirrorStatus();
   });
 }

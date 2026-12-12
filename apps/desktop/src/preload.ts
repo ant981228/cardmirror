@@ -46,6 +46,23 @@ interface QuickCardIpc {
   updatedAt: number;
 }
 
+/** Inbox mirroring status (main's pairing-mirror.ts, through
+ *  pairing-ipc.ts). `unavailable` says why linking cannot be used. */
+interface PairingMirrorStatusIpc {
+  state: 'none' | 'pending' | 'active';
+  partnerCode: string;
+  partnerLabel: string;
+  paused: boolean;
+  unavailable: '' | 'off' | 'selfHosted' | 'noAccount';
+}
+interface PairingMirrorChangeIpc {
+  status: PairingMirrorStatusIpc;
+  event?:
+    | { type: 'linked'; partnerLabel: string }
+    | { type: 'ended'; reason: 'user' | 'partner' | 'account' | 'refusedBusy' | 'refusedAccount' | 'expired' }
+    | { type: 'status' };
+}
+
 interface PairingAccountStatusIpc {
   enabled: boolean;
   connected: boolean;
@@ -743,8 +760,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }>,
   pairingInboxList: () =>
     ipcRenderer.invoke('host:pairing-inbox-list') as Promise<PairingInboxItemIpc[]>,
-  pairingInboxRemove: (id: string) =>
-    ipcRenderer.invoke('host:pairing-inbox-remove', id),
+  pairingInboxRemove: (id: string, localOnly?: boolean) =>
+    ipcRenderer.invoke('host:pairing-inbox-remove', id, localOnly === true),
   pairingInboxClear: () => ipcRenderer.invoke('host:pairing-inbox-clear'),
   pairingInboxMarkAllRead: () => ipcRenderer.invoke('host:pairing-inbox-mark-read'),
   pairingInboxMarkRead: (id: string) => ipcRenderer.invoke('host:pairing-inbox-mark-read-one', id),
@@ -797,6 +814,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('host:pairing-account-status') as Promise<PairingAccountStatusIpc>,
   pairingDisconnectAccount: () =>
     ipcRenderer.invoke('host:pairing-disconnect-account') as Promise<PairingAccountStatusIpc>,
+  /** Inbox mirroring with the member's other machine (pairing-mirror.ts). */
+  pairingMirrorStatus: () => ipcRenderer.invoke('host:pairing-mirror-status') as Promise<PairingMirrorStatusIpc>,
+  pairingMirrorLink: (code: string) =>
+    ipcRenderer.invoke('host:pairing-mirror-link', code) as Promise<{ ok: boolean; error?: string }>,
+  pairingMirrorUnlink: () => ipcRenderer.invoke('host:pairing-mirror-unlink') as Promise<PairingMirrorStatusIpc>,
+  onPairingMirrorChanged(handler: (payload: PairingMirrorChangeIpc) => void): () => void {
+    const listener = (_evt: unknown, payload: PairingMirrorChangeIpc): void => handler(payload);
+    ipcRenderer.on('pairing:mirror-changed', listener);
+    return () => ipcRenderer.removeListener('pairing:mirror-changed', listener);
+  },
   /** The local cite model (see cite-model/ipc.ts): a one-time download
    *  into userData, then chat completions answered by a model server
    *  main starts and stops on its own. */

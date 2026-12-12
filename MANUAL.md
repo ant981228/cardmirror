@@ -1774,6 +1774,35 @@ edition's mobile layout has neither.
    - **Blocked senders** — cards and invites from these codes are dropped
      silently.
 
+#### One inbox on two computers
+
+If you use two computers, **Mirror your inbox on your other machine**
+(Settings → Collaboration, desktop only) keeps the same inbox on both.
+On one of them, paste the OTHER machine's pairing code into the row and
+press **Link**. Nothing needs doing on the second machine; it shows a
+notice once the link is up.
+
+- **What is shared.** Every received card and invite, still marked with
+  who sent it, plus your tags, notes, renamed subjects, read marks,
+  archiving and deletions. The inboxes the two machines already had are
+  combined when you link.
+- **Requirements.** Both machines must be linked to the same Debate
+  Decoded account, and both need a CardMirror version that has this
+  setting. A machine can have one mirror. It is not available with a
+  self-hosted relay, or in the web app.
+- **When a computer was off.** Whatever happened meanwhile catches up
+  when it is back online. If the two disagree, a delete always wins;
+  archiving wins over un-archiving; two different notes are both kept,
+  one under the other, for you to tidy; tag lists are combined; and for
+  a renamed subject the later edit wins.
+- **Session invites.** Joining a session removes its invite from the
+  computer you joined on only, so you can still join from the other.
+- **Ending it.** **Unlink** on either machine stops the mirror on both.
+  Each keeps the inbox it has. Unlinking a machine from the account, or
+  regenerating its pairing code, also ends the mirror. If your
+  membership lapses, mirroring pauses when sending does and resumes
+  when the membership does, without re-linking.
+
 **Debate Decoded account.** A linked paid membership is required for card sharing and co-editing on the official relay. To link: click **Open the connect page** in the settings row (or visit
 [debate-decoded.ghost.io/cardmirror-connect](https://debate-decoded.ghost.io/cardmirror-connect/)),
 sign in, and paste the code the page shows into the settings row. Codes are
@@ -1931,8 +1960,9 @@ first heading, with no subject), and its tags, note and content come
 along. The Inbox closes and Manage Quick Cards opens on the new card.
 
 **Notes.** The box under the view keeps a note about the message. Notes
-are yours alone, stay on this machine, and go when the message is
-deleted. A message with a note shows a small note icon in the list.
+are yours alone, are never sent to anyone else (they do appear on your
+own second computer if you [mirror your inbox](#one-inbox-on-two-computers)),
+and go when the message is deleted. A message with a note shows a small note icon in the list.
 
 The flash is configurable — **Flash the Receive pill on a new card**: once,
 every 10 seconds until you open the pill, or off.
