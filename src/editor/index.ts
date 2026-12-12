@@ -6323,7 +6323,8 @@ function mountView(doc: PMNode, threads: Thread[] = [], prebuilt?: EditorState):
         // depth instead of landing fully expanded. Synchronous, before
         // the debounced rebuild — the hook diffs against lastSeenIds,
         // which any intervening render would refresh (see its JSDoc).
-        if (isSyncOrigin(tx)) navPanel.applyMaxLevelToNewHeadings();
+        // Fold only; the scheduleHeavyUpdate above paints.
+        if (isSyncOrigin(tx)) navPanel.foldSyncedHeadings(tx);
       }
       // Selection-only changes refresh just the word-count readout so
       // the read time reflects the selection immediately instead of
