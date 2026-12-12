@@ -198,6 +198,20 @@ export function removeRecent(handle: string | null): void {
   }
 }
 
+/** Take one entry off the Recent list (the user's ✕ on its row). Only
+ *  that list: the same file under Recent exports stays. */
+export function forgetRecent(entry: RecentFile): void {
+  write(read().filter((e) => !sameFile(e, entry)));
+}
+
+/** Take one entry off the Recent exports list. */
+export function forgetRecentExport(entry: RecentFile): void {
+  write(
+    read(EXPORTS_STORAGE_KEY).filter((e) => !sameFile(e, entry)),
+    EXPORTS_STORAGE_KEY,
+  );
+}
+
 export function clearRecents(): void {
   write([]);
 }

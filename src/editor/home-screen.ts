@@ -26,6 +26,8 @@ import {
   clearRecentExports,
   subscribeRecentExports,
   clearRecents,
+  forgetRecent,
+  forgetRecentExport,
   type RecentFile,
 } from './recents-store.js';
 import {
@@ -561,7 +563,7 @@ class HomeScreen {
       return;
     }
     for (const r of recents) {
-      this.recentsEl.appendChild(this.recentRow(r));
+      this.recentsEl.appendChild(this.recentRow(r, () => forgetRecent(r)));
     }
   }
 
@@ -573,7 +575,7 @@ class HomeScreen {
     const exports = listRecentExports();
     this.exportsSection.hidden = exports.length === 0;
     this.exportsEl.innerHTML = '';
-    for (const r of exports) this.exportsEl.appendChild(this.recentRow(r));
+    for (const r of exports) this.exportsEl.appendChild(this.recentRow(r, () => forgetRecentExport(r)));
   }
 
   /** Rebuild the Sessions section from the collab store. Hidden when
@@ -908,7 +910,11 @@ class HomeScreen {
     this.workspaceEl.append(row, list);
   }
 
-  private recentRow(recent: RecentFile): HTMLButtonElement {
+  /** One file row: the file itself (click reopens it) and a ✕ that
+   *  takes it off its list. The file on disk is never touched. */
+  private recentRow(recent: RecentFile, forget: () => void): HTMLDivElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'pmd-home-recent-row';
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'pmd-home-recent';
@@ -948,7 +954,17 @@ class HomeScreen {
     if (reopenable) {
       row.addEventListener('click', () => this.callbacks?.openRecent(recent));
     }
-    return row;
+    wrap.appendChild(row);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'pmd-home-session-forget';
+    remove.textContent = '✕';
+    remove.title = 'Remove from this list (the file is not touched)';
+    remove.setAttribute('aria-label', `Remove ${recent.filename} from this list`);
+    remove.addEventListener('click', forget);
+    wrap.appendChild(remove);
+    return wrap;
   }
 }
 

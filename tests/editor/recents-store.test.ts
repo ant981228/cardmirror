@@ -18,6 +18,8 @@ import {
   MAX_RECENT_EXPORTS,
   AUTOSAVE_RECENT_INTERVAL_MS,
   removeRecent,
+  forgetRecent,
+  forgetRecentExport,
   clearRecents,
   subscribeRecents,
   type RecentFile,
@@ -34,6 +36,30 @@ function record(handle: string): void {
 }
 
 describe('recents store', () => {
+  it('forgets one entry from one list, leaving the rest and the other list', () => {
+    record('/r/a.cmir');
+    record('/r/b.cmir');
+    recordRecentExport({ handle: '/r/a.cmir', filename: 'a.cmir', format: 'cmir' });
+    recordRecentExport({ handle: '/r/c.docx', filename: 'c.docx', format: 'docx' });
+    const seen: number[] = [];
+    const unsub = subscribeRecents(() => seen.push(listRecents().length));
+    forgetRecent(listRecents().find((r) => r.handle === '/r/a.cmir')!);
+    unsub();
+    expect(listRecents().map((r) => r.handle)).toEqual(['/r/b.cmir']);
+    expect(seen).toEqual([1]);
+    expect(listRecentExports().map((r) => r.handle)).toEqual(['/r/c.docx', '/r/a.cmir']);
+    forgetRecentExport(listRecentExports()[0]!);
+    expect(listRecentExports().map((r) => r.handle)).toEqual(['/r/a.cmir']);
+    expect(listRecents()).toHaveLength(1);
+  });
+
+  it('forgets a browser entry, which has no path, by name', () => {
+    recordRecent({ handle: null, filename: 'web.cmir', format: 'cmir' });
+    record('/r/b.cmir');
+    forgetRecent(listRecents().find((r) => r.handle === null)!);
+    expect(listRecents().map((r) => r.filename)).toEqual(['b.cmir']);
+  });
+
   it('caps at 10, newest first, oldest rotated out', () => {
     for (let i = 1; i <= 12; i++) {
       record(`/r/file-${i}.cmir`);
