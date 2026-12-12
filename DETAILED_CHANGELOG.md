@@ -152,6 +152,36 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/collab/hollow-entry.test.ts` (includes a canary that
   fails when a Loro upgrade stops producing the slot).
 
+### Fixed: a room this build cannot render is refused at join
+
+- **The general hazard.** The binding writes the editor's document to
+  Loro as the whole truth. If the initial build loses the room's content
+  for any reason, the next local transaction deletes the room for every
+  peer. Driving the real join flow against a room whose top-level nodes
+  carry an unknown type showed it needs no keystroke: a normalizer
+  transaction on the same tick wrote the empty document back, and
+  `CollabSession.stop()`'s final flush would then send it. An app-level
+  check after the fact is therefore too late.
+- **Guard, in the binding.** `init` samples the room's first non-empty
+  text (`cardmirrorTextProbe`, first 40 characters) and requires it in
+  the document it built. Otherwise it marks the Loro doc in
+  `globalThis.__CM_UNREADABLE_ROOMS__`, leaves the editor untouched,
+  drops its subscription, and `updateLoroToPmState` returns early for
+  that doc, so nothing local is ever recorded and there is nothing to
+  flush or persist.
+- **App.** `collab/room-readable.ts` reads the mark. The join and resume
+  flows check it one macrotask after `refreshPlugins()` (behind the
+  binding's own deferred init, still under the join veil), throw
+  `UnreadableRoomError`, tear the session down, take the binding out of
+  the editor, and show "Couldn't open the shared document…".
+- **Deliberately narrow.** It asks only whether the room's text arrived
+  at all. It does not compare counts or structure, because the binding
+  legitimately heals malformed content on load. A room with no text
+  passes. Content that becomes unreadable mid-session (after a
+  successful join) is not covered.
+- Tests: `tests/collab/collab-ui-flows.test.ts` ("a room this machine
+  cannot render is refused").
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

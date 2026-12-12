@@ -676,6 +676,67 @@ describe('collab UI flows through the editor seams', () => {
     }
   }, 20_000);
 
+  it('a room this machine cannot render is refused: nothing mounted, nothing written (2026-12-11)', async () => {
+    // The binding writes the editor back to the room as the whole truth.
+    // A joiner whose editor holds none of the room (it could not build the
+    // document) would delete the room with its first edit. Here every
+    // top-level node carries a type this build has never heard of, as a
+    // newer version's content might.
+    const client = new RoomsClient({ baseUrl: () => mock.url, token: () => mock.token });
+    const { session: rawHost, shareCode } = await CollabSession.host({
+      pmDoc: simpleDoc('contents only a newer build can read'),
+      client,
+      flushMs: 25,
+      minBackoffMs: 20,
+      maxBackoffMs: 60,
+    });
+    const hostView = mkView(rawHost.plugins());
+    await settle();
+    const kids = rawHost.loroDoc.getMap('doc').get('children') as unknown as {
+      length: number;
+      get(i: number): { set(k: string, v: string): void };
+    };
+    rawHost.start();
+    await sleep(80);
+    // After start(), so the session sends it like any other local change.
+    for (let i = 0; i < kids.length; i++) kids.get(i).set('nodeName', 'node_from_a_newer_version');
+    rawHost.loroDoc.commit();
+    await sleep(200);
+    const roomBefore = JSON.stringify(rawHost.loroDoc.getMap('doc').toJSON());
+    expect(roomBefore).toContain('contents only a newer build can read');
+
+    const viewJ = mkIndexStyleView('doc-unreadable');
+    const depsJ = {
+      getView: () => viewJ,
+      getOwnerUid: () => 'doc-unreadable',
+      getViewForUid: (u: string): EditorView | null => (u === 'doc-unreadable' ? viewJ : null),
+      refreshPlugins: () =>
+        viewJ.updateState(viewJ.state.reconfigure({ plugins: buildMiniPlugins('doc-unreadable') })),
+      newSessionDoc: () => true,
+    };
+    const stopSpy = vi.spyOn(CollabSession.prototype, 'stop');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await collabUi.joinSessionWithCode(depsJ, shareCode), 'the join is refused').toBe(false);
+      expect(document.body.textContent).toContain('could not read it');
+      expect(collabPluginSourceFor('doc-unreadable'), 'no session left on the doc').toBeNull();
+      expect(
+        stopSpy.mock.contexts.some((s) => (s as unknown as CollabSession).roomId === rawHost.roomId),
+        'the joiner session is stopped',
+      ).toBe(true);
+      // What would have wiped the room: the refused machine edits its doc.
+      typeAfter(viewJ, 'shared prep doc contents', ' and keeps typing');
+      await sleep(300);
+      expect(JSON.stringify(rawHost.loroDoc.getMap('doc').toJSON()), 'the room is untouched').toBe(roomBefore);
+    } finally {
+      stopSpy.mockRestore();
+      errorSpy.mockRestore();
+      await rawHost.stop();
+      hostView.destroy();
+      viewJ.destroy();
+    }
+  }, 20_000);
+
   it('exposes per-doc copresence for the shell footer, isolated per session', async () => {
     const viewA = mkIndexStyleView('cp-A');
     const viewB = mkIndexStyleView('cp-B');

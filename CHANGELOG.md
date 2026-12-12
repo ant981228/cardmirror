@@ -57,6 +57,11 @@ see `DETAILED_CHANGELOG.md`.
   their first edit could replace the document for everyone. The entry
   is now removed the moment the undo happens, and a session that
   already contains one loads normally.
+- **Co-editing: a session CardMirror cannot display is refused, not
+  joined.** If the shared document can't be shown on your machine (for
+  example because it holds something this version doesn't understand),
+  the join now stops with a message and changes nothing. Before, your
+  copy could open empty and then overwrite the session for everyone.
 
 ## 1.18.2 — 2026-11-30
 

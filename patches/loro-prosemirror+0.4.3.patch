@@ -7,18 +7,55 @@ new mode 100755
 diff --git a/node_modules/loro-prosemirror/dist/index.cjs b/node_modules/loro-prosemirror/dist/index.cjs
 old mode 100644
 new mode 100755
-index 74c4b30..9fc2fa1
+index 74c4b30..53cd732
 --- a/node_modules/loro-prosemirror/dist/index.cjs
 +++ b/node_modules/loro-prosemirror/dist/index.cjs
-@@ -15,6 +15,7 @@ const NODE_NAME_KEY = "nodeName";
+@@ -15,7 +15,44 @@ const NODE_NAME_KEY = "nodeName";
  * Maps PM non-text nodes to their corresponding Loro Container IDs.
  */
  const WEAK_NODE_TO_LORO_CONTAINER_MAPPING = /* @__PURE__ */ new WeakMap();
 +let cardmirrorCommitOrigin = null;
++/**
++ * CardMirror patch: ROOMS THIS BUILD COULD NOT RENDER.
++ *
++ * The binding writes the editor's document back to Loro as the whole
++ * truth. When the initial build of a room loses the room's content (an
++ * entry this build cannot parse, a library oddity), the editor holds
++ * none of the room, and the very next local transaction — the user's
++ * first keystroke, or a normalizer plugin's on the same tick — deletes
++ * the room for every peer; even stopping the session flushes it. Found
++ * 2026-12-11 (tests/collab/collab-ui-flows.test.ts drives it).
++ *
++ * So `init` checks its own work: a sample of the room's first non-empty
++ * text must appear in what it built. If not, the room is marked
++ * unreadable, the editor is left alone, the subscription is dropped,
++ * and `updateLoroToPmState` refuses to write for that doc — nothing
++ * local is ever recorded, so there is nothing to flush. The app reads
++ * the mark (globalThis.__CM_UNREADABLE_ROOMS__) and backs out of the
++ * session. Narrow on purpose: it asks only whether the room's text
++ * arrived AT ALL; a room with no text has nothing to lose and passes.
++ */
++const cardmirrorUnreadableRooms = globalThis.__CM_UNREADABLE_ROOMS__ ??= /* @__PURE__ */ new WeakSet();
++function cardmirrorTextProbe(obj) {
++	if (obj instanceof loro_crdt.LoroText) {
++		const text = obj.toString();
++		return text.trim() ? text.slice(0, 40) : null;
++	}
++	if (!(obj instanceof loro_crdt.LoroMap)) return null;
++	const children = obj.get(CHILDREN_KEY);
++	if (children == null || typeof children.toArray !== "function") return null;
++	for (const child of children.toArray()) {
++		const hit = cardmirrorTextProbe(child);
++		if (hit !== null) return hit;
++	}
++	return null;
++}
  function updateLoroToPmState(doc, mapping, editorState, containerId) {
++	if (cardmirrorUnreadableRooms.has(doc)) return;
  	const node = editorState.doc;
  	const map = containerId ? doc.getContainerById(containerId) : doc.getMap(ROOT_DOC_KEY);
-@@ -26,7 +27,86 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
+ 	let isInit = false;
+@@ -26,7 +63,86 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
  	}
  	updateLoroMap(map, node, mapping);
  	if (isInit) doc.commit({ origin: "sys:init" });
@@ -106,7 +143,7 @@ index 74c4b30..9fc2fa1
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -35,13 +115,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -35,13 +151,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
  		const attributes = getLoroMapAttributes(obj);
  		const children = getLoroMapChildren(obj);
  		const nodeName = obj.get("nodeName");
@@ -139,7 +176,7 @@ index 74c4b30..9fc2fa1
  		}
  	} else if (obj instanceof loro_crdt.LoroText) {
  		retval = [];
-@@ -83,23 +180,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -83,23 +216,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -236,7 +273,7 @@ index 74c4b30..9fc2fa1
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -107,11 +268,52 @@ function valueToAttrs(value) {
+@@ -107,11 +304,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -293,7 +330,7 @@ index 74c4b30..9fc2fa1
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -125,16 +327,57 @@ function eqLoroObjNode(obj, node) {
+@@ -125,16 +363,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof loro_crdt.LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -337,12 +374,12 @@ index 74c4b30..9fc2fa1
 +		if (av.length !== bv.length) return false;
 +		for (let i = 0; i < av.length; i++) if (!cardmirrorCanonicalAttrsEqual(av[i], bv[i])) return false;
 +		return true;
-+	}
+ 	}
+-	return eq;
 +	const keys = new Set([...Object.keys(av), ...Object.keys(bv)]);
 +	for (const key of keys) {
 +		if (!cardmirrorCanonicalAttrsEqual(av[key] ?? null, bv[key] ?? null)) return false;
- 	}
--	return eq;
++	}
 +	return true;
 +}
 +function cardmirrorCanonicalizeAttrs(attrs) {
@@ -360,7 +397,7 @@ index 74c4b30..9fc2fa1
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -156,6 +399,11 @@ function eqMappedNode(mapped, node) {
+@@ -156,6 +435,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -372,7 +409,7 @@ index 74c4b30..9fc2fa1
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -226,13 +474,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -226,13 +510,560 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!(0, lib0_function.equalityDeep)(attrs.get(key), value)) attrs.set(key, value);
@@ -936,7 +973,7 @@ index 74c4b30..9fc2fa1
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -258,13 +1053,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -258,13 +1089,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -973,7 +1010,7 @@ index 74c4b30..9fc2fa1
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof loro_crdt.LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -422,27 +1239,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -422,27 +1275,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -1022,7 +1059,7 @@ index 74c4b30..9fc2fa1
  	}
  	return prosemirror_view.DecorationSet.create(state.doc, d);
  }
-@@ -506,7 +1325,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -506,7 +1361,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -1031,7 +1068,7 @@ index 74c4b30..9fc2fa1
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -573,7 +1392,17 @@ const LoroSyncPlugin = (props) => {
+@@ -573,7 +1428,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -1050,7 +1087,7 @@ index 74c4b30..9fc2fa1
  						break;
  					case "update-state":
  						state = {
-@@ -587,11 +1416,37 @@ const LoroSyncPlugin = (props) => {
+@@ -587,11 +1452,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -1089,7 +1126,22 @@ index 74c4b30..9fc2fa1
  			return null;
  		},
  		view: (view) => {
-@@ -642,22 +1497,167 @@ function init(view) {
+@@ -630,6 +1521,14 @@ function init(view) {
+ 	} else {
+ 		const schema = view.state.schema;
+ 		const node = createNodeFromLoroObj(schema, innerDoc, mapping);
++		// CardMirror patch: see cardmirrorUnreadableRooms.
++		const probe = cardmirrorTextProbe(innerDoc);
++		if (probe !== null && !(node != null && !Array.isArray(node) && node.textContent.includes(probe))) {
++			cardmirrorUnreadableRooms.add(state.doc);
++			docSubscription?.();
++			console.error("[cardmirror] could not render the shared document; this editor will not write to it");
++			return;
++		}
+ 		const tr = view.state.tr.replace(0, view.state.doc.content.size, new prosemirror_model.Slice(prosemirror_model.Fragment.from(node), 0, 0));
+ 		tr.setMeta(loroSyncPluginKey, {
+ 			type: "update-state",
+@@ -642,22 +1541,167 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -1263,7 +1315,7 @@ index 74c4b30..9fc2fa1
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -848,7 +1848,14 @@ const LoroUndoPlugin = (props) => {
+@@ -848,7 +1892,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();
@@ -1291,7 +1343,7 @@ new mode 100755
 diff --git a/node_modules/loro-prosemirror/dist/index.js b/node_modules/loro-prosemirror/dist/index.js
 old mode 100644
 new mode 100755
-index e41095d..3acd2a4
+index e41095d..e76b716
 --- a/node_modules/loro-prosemirror/dist/index.js
 +++ b/node_modules/loro-prosemirror/dist/index.js
 @@ -1,6 +1,185 @@
@@ -1481,15 +1533,52 @@ index e41095d..3acd2a4
  import { Decoration, DecorationSet, EditorView } from "prosemirror-view";
  import { simpleDiff } from "lib0/diff";
  import { equalityDeep } from "lib0/function";
-@@ -14,6 +193,7 @@ const NODE_NAME_KEY = "nodeName";
+@@ -14,7 +193,44 @@ const NODE_NAME_KEY = "nodeName";
  * Maps PM non-text nodes to their corresponding Loro Container IDs.
  */
  const WEAK_NODE_TO_LORO_CONTAINER_MAPPING = /* @__PURE__ */ new WeakMap();
 +let cardmirrorCommitOrigin = null;
++/**
++ * CardMirror patch: ROOMS THIS BUILD COULD NOT RENDER.
++ *
++ * The binding writes the editor's document back to Loro as the whole
++ * truth. When the initial build of a room loses the room's content (an
++ * entry this build cannot parse, a library oddity), the editor holds
++ * none of the room, and the very next local transaction — the user's
++ * first keystroke, or a normalizer plugin's on the same tick — deletes
++ * the room for every peer; even stopping the session flushes it. Found
++ * 2026-12-11 (tests/collab/collab-ui-flows.test.ts drives it).
++ *
++ * So `init` checks its own work: a sample of the room's first non-empty
++ * text must appear in what it built. If not, the room is marked
++ * unreadable, the editor is left alone, the subscription is dropped,
++ * and `updateLoroToPmState` refuses to write for that doc — nothing
++ * local is ever recorded, so there is nothing to flush. The app reads
++ * the mark (globalThis.__CM_UNREADABLE_ROOMS__) and backs out of the
++ * session. Narrow on purpose: it asks only whether the room's text
++ * arrived AT ALL; a room with no text has nothing to lose and passes.
++ */
++const cardmirrorUnreadableRooms = globalThis.__CM_UNREADABLE_ROOMS__ ??= /* @__PURE__ */ new WeakSet();
++function cardmirrorTextProbe(obj) {
++	if (obj instanceof LoroText) {
++		const text = obj.toString();
++		return text.trim() ? text.slice(0, 40) : null;
++	}
++	if (!(obj instanceof LoroMap)) return null;
++	const children = obj.get(CHILDREN_KEY);
++	if (children == null || typeof children.toArray !== "function") return null;
++	for (const child of children.toArray()) {
++		const hit = cardmirrorTextProbe(child);
++		if (hit !== null) return hit;
++	}
++	return null;
++}
  function updateLoroToPmState(doc, mapping, editorState, containerId) {
++	if (cardmirrorUnreadableRooms.has(doc)) return;
  	const node = editorState.doc;
  	const map = containerId ? doc.getContainerById(containerId) : doc.getMap(ROOT_DOC_KEY);
-@@ -25,7 +205,86 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
+ 	let isInit = false;
+@@ -25,7 +241,86 @@ function updateLoroToPmState(doc, mapping, editorState, containerId) {
  	}
  	updateLoroMap(map, node, mapping);
  	if (isInit) doc.commit({ origin: "sys:init" });
@@ -1577,7 +1666,7 @@ index e41095d..3acd2a4
  }
  function createNodeFromLoroObj(schema, obj, mapping) {
  	let retval = mapping.get(obj.id) ?? null;
-@@ -34,13 +293,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
+@@ -34,13 +329,30 @@ function createNodeFromLoroObj(schema, obj, mapping) {
  		const attributes = getLoroMapAttributes(obj);
  		const children = getLoroMapChildren(obj);
  		const nodeName = obj.get("nodeName");
@@ -1610,7 +1699,7 @@ index e41095d..3acd2a4
  		}
  	} else if (obj instanceof LoroText) {
  		retval = [];
-@@ -82,23 +358,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
+@@ -82,23 +394,87 @@ function createLoroText(parentList, pos, nodes, mapping) {
  function updateLoroText(obj, nodes, mapping) {
  	mapping.set(obj.id, nodes);
  	let str = obj.toString();
@@ -1706,7 +1795,7 @@ index e41095d..3acd2a4
  	return pattrs;
  }
  function valueToAttrs(value) {
-@@ -106,11 +446,52 @@ function valueToAttrs(value) {
+@@ -106,11 +482,52 @@ function valueToAttrs(value) {
  	return null;
  }
  function eqLoroTextNodes(obj, nodes) {
@@ -1763,7 +1852,7 @@ index e41095d..3acd2a4
  }
  /**
  * Whether the loro object is equal to the node.
-@@ -124,16 +505,57 @@ function eqLoroObjNode(obj, node) {
+@@ -124,16 +541,57 @@ function eqLoroObjNode(obj, node) {
  	}
  	return obj instanceof LoroText && Array.isArray(node) && eqLoroTextNodes(obj, node);
  }
@@ -1830,7 +1919,7 @@ index e41095d..3acd2a4
  }
  function eqNodeName(obj, node) {
  	return !Array.isArray(node) && obj.get("nodeName") === node.type.name;
-@@ -155,6 +577,11 @@ function eqMappedNode(mapped, node) {
+@@ -155,6 +613,11 @@ function eqMappedNode(mapped, node) {
  	return false;
  }
  function normalizeNodeContent(node) {
@@ -1842,7 +1931,7 @@ index e41095d..3acd2a4
  	const res = [];
  	let textNodes = null;
  	node.content.forEach((node, _offset, _i) => {
-@@ -225,13 +652,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
+@@ -225,13 +688,382 @@ function updateLoroMapAttributes(obj, node, _mapping) {
  	for (const [key, value] of Object.entries(pAttrs)) {
  		if (value !== null) {
  			if (!equalityDeep(attrs.get(key), value)) attrs.set(key, value);
@@ -2228,7 +2317,7 @@ index e41095d..3acd2a4
  }
  function updateLoroMapChildren(obj, node, mapping) {
  	const loroChildren = getLoroMapChildren(obj);
-@@ -257,13 +1053,35 @@ function updateLoroMapChildren(obj, node, mapping) {
+@@ -257,13 +1089,35 @@ function updateLoroMapChildren(obj, node, mapping) {
  			if (!Array.isArray(rightNode)) updateLoroMap(rightLoro, rightNode, mapping);
  		} else break;
  	}
@@ -2265,7 +2354,7 @@ index e41095d..3acd2a4
  			left += 1;
  		} else {
  			let updateLeft = leftLoro instanceof LoroMap && eqNodeName(leftLoro, leftNode);
-@@ -421,27 +1239,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
+@@ -421,27 +1275,29 @@ function createDecorations(state, store, _plugin, createSelection, createCursor)
  	for (const [peer, cursor] of Object.entries(all)) {
  		if (peer === thisPeer) continue;
  		if (!cursor.anchor || !cursor.focus) continue;
@@ -2314,7 +2403,7 @@ index e41095d..3acd2a4
  	}
  	return DecorationSet.create(state.doc, d);
  }
-@@ -505,7 +1325,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
+@@ -505,7 +1361,7 @@ function cursorToAbsolutePosition(cursor, doc, mapping) {
  	}
  	while (loroNode != null) {
  		const children = loroNode.get(CHILDREN_KEY);
@@ -2323,7 +2412,7 @@ index e41095d..3acd2a4
  			const childIds = children.toArray();
  			for (const iter of childIds) {
  				if (iter.id === targetChildId) break;
-@@ -572,7 +1392,17 @@ const LoroSyncPlugin = (props) => {
+@@ -572,7 +1428,17 @@ const LoroSyncPlugin = (props) => {
  				else state.changedBy = "local";
  				switch (meta?.type) {
  					case "doc-changed":
@@ -2342,7 +2431,7 @@ index e41095d..3acd2a4
  						break;
  					case "update-state":
  						state = {
-@@ -586,11 +1416,37 @@ const LoroSyncPlugin = (props) => {
+@@ -586,11 +1452,37 @@ const LoroSyncPlugin = (props) => {
  						break;
  					default: break;
  				}
@@ -2381,7 +2470,22 @@ index e41095d..3acd2a4
  			return null;
  		},
  		view: (view) => {
-@@ -641,22 +1497,176 @@ function init(view) {
+@@ -629,6 +1521,14 @@ function init(view) {
+ 	} else {
+ 		const schema = view.state.schema;
+ 		const node = createNodeFromLoroObj(schema, innerDoc, mapping);
++		// CardMirror patch: see cardmirrorUnreadableRooms.
++		const probe = cardmirrorTextProbe(innerDoc);
++		if (probe !== null && !(node != null && !Array.isArray(node) && node.textContent.includes(probe))) {
++			cardmirrorUnreadableRooms.add(state.doc);
++			docSubscription?.();
++			console.error("[cardmirror] could not render the shared document; this editor will not write to it");
++			return;
++		}
+ 		const tr = view.state.tr.replace(0, view.state.doc.content.size, new Slice(Fragment.from(node), 0, 0));
+ 		tr.setMeta(loroSyncPluginKey, {
+ 			type: "update-state",
+@@ -641,22 +1541,176 @@ function init(view) {
  		view.dispatch(tr);
  	}
  }
@@ -2564,7 +2668,7 @@ index e41095d..3acd2a4
  }
  /**
  * Update ProseMirror selection based on the given Loro cursors.
-@@ -847,7 +1857,14 @@ const LoroUndoPlugin = (props) => {
+@@ -847,7 +1901,14 @@ const LoroUndoPlugin = (props) => {
  				if (!undoState || !loroState) return state;
  				const canUndo = undoState.undoManager.canUndo();
  				const canRedo = undoState.undoManager.canRedo();

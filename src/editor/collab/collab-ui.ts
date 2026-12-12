@@ -18,6 +18,7 @@
 import type { EditorView } from 'prosemirror-view';
 import { LoroUndoPlugin, loroSyncPluginKey, loroUndoPluginKey } from 'loro-prosemirror';
 import { createUndoGuard } from './undo-guard.js';
+import { roomUnreadable, UnreadableRoomError, UNREADABLE_ROOM_MESSAGE } from './room-readable.js';
 import { settings } from '../settings.js';
 import { showToast } from '../toast.js';
 import { surfaceError } from '../error-surface.js';
@@ -956,7 +957,20 @@ function sessionCallbacks(deps: CollabUiDeps, getSess: () => ActiveSession | nul
  *  401 is inherently ambiguous between "hosted relay, needs a paid
  *  account" and "self-host, wrong token", so the message names both
  *  without asserting which. Any non-401 keeps its raw reason. */
+/** After the binding has had its turn to load the room into the editor,
+ *  ask whether it could (room-readable.ts; the binding marks a room it
+ *  failed to render and never writes to it). The binding initializes on
+ *  a setTimeout(0) queued by refreshPlugins; a timeout queued after it
+ *  runs after it. Throws `UnreadableRoomError`, which the flow's catch
+ *  turns into a full teardown; the session has recorded nothing local,
+ *  so its final flush sends nothing. */
+async function assertRoomRendered(session: CollabSession): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (roomUnreadable(session.loroDoc)) throw new UnreadableRoomError();
+}
+
 export function relayFailureMessage(err: unknown, opts: { initiating: boolean; verb: string }): string {
+  if (err instanceof UnreadableRoomError) return UNREADABLE_ROOM_MESSAGE;
   if (err instanceof RoomsError && err.status === 401) {
     return opts.initiating
       ? 'Starting a collaboration session requires a relay. ' + RELAY_FIX_PATH
@@ -1350,6 +1364,9 @@ async function joinSessionWithCodeInner(
       sessRef.commentsSync.pull();
       adoptSharedTitle(deps, session);
       session.start();
+      // Still under the veil: no keystroke can reach the editor before
+      // this has decided whether the editor is showing the room.
+      await assertRoomRendered(session);
     } finally {
       // FIFO with the binding's own setTimeout(0) init — see the host
       // flow's finally for why this is a timeout, not an await.
@@ -1373,6 +1390,9 @@ async function joinSessionWithCodeInner(
     return true;
   } catch (err) {
     if (sessRef) void teardownSession(sessRef).catch((e) => surfaceError('collab teardown', e));
+    // The editor is not showing the room: take the binding out of it too,
+    // so nothing typed here can be written toward the room.
+    if (err instanceof UnreadableRoomError) deps.refreshPlugins();
     // A dead room's invite and seed are useless — purge the seed and report
     // consumed so the Receive pill clears the row. Every other failure keeps
     // both, so the user can retry once the network/slot situation changes.
@@ -1507,6 +1527,7 @@ async function resumeSessionFlowInner(
     sessRef.commentsSync.pull();
     adoptSharedTitle(deps, session);
     session.start();
+    await assertRoomRendered(session);
     sessRef.lastStatus = { connected: false, queuedUpdates: session.queuedUpdates };
     updateChip({ connected: false, queuedUpdates: session.queuedUpdates });
     showToast(record.role === 'spectator' ? 'Watching again — catching up' : 'Session resumed — syncing');
@@ -1524,6 +1545,7 @@ async function resumeSessionFlowInner(
     } else if (ended) {
       void deleteRecentRoom(roomId).catch((e) => surfaceError('collab recent rooms', e));
     }
+    if (err instanceof UnreadableRoomError) deps.refreshPlugins(); // see the join flow
     showToast(relayFailureMessage(err, { initiating: false, verb: 'resume' }));
     return false;
   }
