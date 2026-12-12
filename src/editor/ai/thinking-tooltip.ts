@@ -241,10 +241,7 @@ export class ThinkingTooltip {
       const vrect = viewport.getBoundingClientRect();
       const bandTop = Math.max(vrect.top, topChromeBottom(), 0) + EDGE;
       const bandBottom = Math.min(vrect.bottom, window.innerHeight) - EDGE;
-      const dz = document.querySelector('.pmd-dropzone-root');
-      const dropFloor = dz
-        ? Math.min(dz.getBoundingClientRect().top - SEL_GAP, bandBottom)
-        : bandBottom;
+      const dropFloor = pillFloor(document.querySelector('.pmd-dropzone-root'), bandBottom);
       const left = rect.left + EDGE;
 
       const items = pills.map((p) => {
@@ -284,4 +281,15 @@ export class ThinkingTooltip {
     });
     return personalizeActivity(pickRandomActivity(pool), getAiPersona());
   }
+}
+
+/** The lowest a pill may sit: just above the dropzone shelf, or the
+ *  bottom of the band when there is no shelf on screen. A hidden shelf
+ *  (`display: none`) reports an all-zero rectangle, which read as "the
+ *  shelf is at the very top" and pinned every pill to the top edge. */
+export function pillFloor(dropzone: Element | null, bandBottom: number): number {
+  if (!dropzone) return bandBottom;
+  const r = dropzone.getBoundingClientRect();
+  if (r.width === 0 && r.height === 0) return bandBottom;
+  return Math.min(r.top - SEL_GAP, bandBottom);
 }

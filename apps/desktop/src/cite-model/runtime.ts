@@ -279,3 +279,32 @@ export async function downloadPinned(
   }
   fs.renameSync(part, dest);
 }
+
+/** Windows' exit status for a program that could not load a DLL it
+ *  links against (STATUS_DLL_NOT_FOUND), as Node reports it. */
+export const WINDOWS_DLL_NOT_FOUND = 0xc0000135;
+
+/** Why the engine exited before it could serve, in words for the
+ *  person. `missingRuntime` marks the one cause a retry cannot fix:
+ *  the upstream Windows builds link Microsoft's Visual C++ runtime
+ *  dynamically and do not ship it, so a machine without it (common on
+ *  Windows on ARM, where little else installs the ARM copy) cannot
+ *  start the engine at all. */
+export function startFailure(
+  code: number | null,
+  tail: string,
+  platform: string = process.platform,
+  arch: string = process.arch,
+): { message: string; missingRuntime: boolean } {
+  if (platform === 'win32' && code === WINDOWS_DLL_NOT_FOUND) {
+    const build = arch === 'arm64' ? 'arm64' : 'x64';
+    return {
+      missingRuntime: true,
+      message:
+        `This computer is missing Microsoft's Visual C++ runtime, which the model engine needs. ` +
+        `Install it from https://aka.ms/vs/17/release/vc_redist.${build}.exe and try again.`,
+    };
+  }
+  const last = tail.trim().split('\n').slice(-3).join(' ').slice(0, 300);
+  return { missingRuntime: false, message: `The model engine failed to start.${last ? ` (${last})` : ''}` };
+}

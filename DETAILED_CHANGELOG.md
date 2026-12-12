@@ -278,6 +278,27 @@ in each release, see `CHANGELOG.md`.
 - Tests: `tests/collab/collab-ui-flows.test.ts` ("a room this machine
   cannot render is refused").
 
+### Fixed: Thinking pill pinned to the top when the dropzone shelf is hidden
+
+- **Cause.** The pill column keeps pills above the dropzone shelf by
+  reading the shelf's rectangle. A hidden shelf (`display: none`, the
+  default) reports all zeros, so the floor came out above the band and
+  every pill clamped to the top edge.
+- **Fix.** `pillFloor` ignores a shelf with a zero-size rectangle.
+
+### Changed: local cite model names a missing Visual C++ runtime (Windows)
+
+- The upstream Windows engine builds link Microsoft's Visual C++
+  runtime dynamically and do not ship it. On a machine without it the
+  engine exits with `STATUS_DLL_NOT_FOUND`; the start error now says
+  so and gives the installer for the machine's architecture, and the
+  CPU-only retry is skipped (`startFailure`).
+
+### Changed: koffi 3.1.1
+
+- First release with a Windows ARM64 prebuilt, so a native ARM64 build
+  can install.
+
 ## 1.18.2 — 2026-11-30
 
 ### Added: Unlink for file-linked quick cards

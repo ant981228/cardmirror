@@ -32,6 +32,7 @@ import {
   findServerBinary,
   pinnedPresent,
   serverArgs,
+  startFailure,
   sha256File,
   type PinnedFile,
 } from './runtime.js';
@@ -215,8 +216,16 @@ function touchIdle(): void {
  *  engine, which is several times faster than a translated one and does
  *  not depend on the translator's instruction-set coverage. */
 function hostEngine(): PinnedFile | null {
-  return engineAsset(process.platform, app.runningUnderARM64Translation ? 'arm64' : process.arch);
+  return engineAsset(process.platform, hostArch());
 }
+
+function hostArch(): string {
+  return app.runningUnderARM64Translation ? 'arm64' : process.arch;
+}
+
+/** The engine cannot run until something is installed; trying again
+ *  without the GPU would fail the same way. */
+class MissingRuntimeError extends Error {}
 
 /** Set once a start with the GPU failed and a CPU-only start worked,
  *  so later starts this session skip the failing attempt. */
@@ -229,6 +238,7 @@ async function start(): Promise<Running> {
   } catch (err) {
     // Stopped (quit, delete) while loading: not a driver problem.
     if (!starting) throw err;
+    if (err instanceof MissingRuntimeError) throw err;
     console.error(`cite-model: start with GPU failed, retrying on CPU (${err instanceof Error ? err.message : err})`);
     const r = await startWith(false);
     cpuOnly = true;
@@ -255,8 +265,10 @@ async function startWith(gpu: boolean): Promise<Running> {
   });
   const me: Running = { child, port };
   let exited = false;
+  let exitCode: number | null = null;
   child.once('exit', (code) => {
     exited = true;
+    exitCode = code;
     if (running === me) {
       console.error(`cite-model: server exited (code ${code})`);
       running = null;
@@ -269,8 +281,8 @@ async function startWith(gpu: boolean): Promise<Running> {
   // /health answers 503 while the model loads and 200 once it can serve.
   for (;;) {
     if (exited) {
-      const last = tail.trim().split('\n').slice(-3).join(' ').slice(0, 300);
-      throw new Error(`The model engine failed to start.${last ? ` (${last})` : ''}`);
+      const why = startFailure(exitCode, tail, process.platform, hostArch());
+      throw why.missingRuntime ? new MissingRuntimeError(why.message) : new Error(why.message);
     }
     if (Date.now() - t0 > START_TIMEOUT_MS) {
       child.kill();

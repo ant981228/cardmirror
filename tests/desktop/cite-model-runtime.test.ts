@@ -18,6 +18,8 @@ import {
   findServerBinary,
   pinnedPresent,
   serverArgs,
+  startFailure,
+  WINDOWS_DLL_NOT_FOUND,
   type PinnedFile,
 } from '../../apps/desktop/src/cite-model/runtime.js';
 
@@ -182,5 +184,24 @@ describe('downloadPinned', () => {
     fs.writeFileSync(path.join(dir, 'model.bin.part'), Buffer.concat([DATA, DATA]));
     await downloadPinned(dir, pin(), undefined, server() as never);
     expect(fs.readFileSync(path.join(dir, 'model.bin')).equals(DATA)).toBe(true);
+  });
+});
+
+describe('startFailure', () => {
+  it('names the missing Visual C++ runtime on Windows, with the installer for the machine', () => {
+    const arm = startFailure(WINDOWS_DLL_NOT_FOUND, '', 'win32', 'arm64');
+    expect(arm.missingRuntime).toBe(true);
+    expect(arm.message).toContain('Visual C++ runtime');
+    expect(arm.message).toContain('vc_redist.arm64.exe');
+    expect(startFailure(WINDOWS_DLL_NOT_FOUND, '', 'win32', 'x64').message).toContain('vc_redist.x64.exe');
+  });
+
+  it('reports any other exit with the end of the engine output', () => {
+    const other = startFailure(1, 'a\nb\nfailed to load model\n', 'win32', 'x64');
+    expect(other.missingRuntime).toBe(false);
+    expect(other.message).toBe('The model engine failed to start. (a b failed to load model)');
+    // The same status means nothing special off Windows.
+    expect(startFailure(WINDOWS_DLL_NOT_FOUND, '', 'linux', 'x64').missingRuntime).toBe(false);
+    expect(startFailure(null, '', 'darwin', 'arm64').message).toBe('The model engine failed to start.');
   });
 });

@@ -101,6 +101,10 @@ see `DETAILED_CHANGELOG.md`.
   example because it holds something this version doesn't understand),
   the join now stops with a message and changes nothing. Before, your
   copy could open empty and then overwrite the session for everyone.
+- **The "Thinking…" pill sat at the top of the editor.** With the
+  dropzone shelf hidden, which is the default, the pill for a running
+  AI request appeared at the top of the editor instead of above the
+  text it was working on. It now follows the selection.
 
 ## 1.18.2 — 2026-11-30
 

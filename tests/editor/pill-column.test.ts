@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { packColumn } from '../../src/editor/ai/thinking-tooltip.js';
+import { packColumn, pillFloor } from '../../src/editor/ai/thinking-tooltip.js';
 
 const BAND_TOP = 100;
 const FLOOR = 700;
@@ -81,5 +81,20 @@ describe('packColumn', () => {
     const items = Array.from({ length: 40 }, () => ({ h: H, desired: FLOOR - H }));
     const tops = packColumn(items, BAND_TOP, FLOOR, GAP);
     for (const t of tops) expect(t).toBeGreaterThanOrEqual(BAND_TOP);
+  });
+});
+
+describe('pillFloor', () => {
+  const shelf = (top: number, width: number, height: number): Element =>
+    ({ getBoundingClientRect: () => ({ top, width, height }) }) as unknown as Element;
+
+  it('sits just above a visible dropzone shelf', () => {
+    expect(pillFloor(shelf(600, 300, 40), 800)).toBeLessThan(600);
+    expect(pillFloor(shelf(900, 300, 40), 800)).toBe(800);
+  });
+
+  it('ignores a hidden shelf, whose rectangle is all zeros', () => {
+    expect(pillFloor(shelf(0, 0, 0), 800)).toBe(800);
+    expect(pillFloor(null, 800)).toBe(800);
   });
 });
