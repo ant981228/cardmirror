@@ -978,7 +978,16 @@ create an invalid structure don't light up, and bad drops are refused):
   reorder; Ctrl/Alt-drag to copy.
 - **From the page** — hold **Mod-Shift-Alt** and drag a card or analytic
   directly. The cursor switches to a grab cursor and the card's boundary
-  highlights as you go.
+  highlights as you go. To hold different keys, see **Settings → Keyboard
+  shortcuts → Keys held to drag from the page**: it offers Mod-Shift-Alt,
+  Mod-Alt and Mod-Shift, plus **Custom**, which takes any combination of
+  modifier keys and, if you like, one more key (a letter, say) held along
+  with them. Be careful with a custom combination: while the keys are
+  held, clicks on the page pick things up instead of doing what they
+  normally do, so a combination that already means something on a click
+  (Shift to extend a selection, for example) loses that meaning, and an
+  extra key no longer types or runs its shortcut while the modifiers are
+  down.
 
 In the [multi-doc workspace](#7-the-multi-doc-workspace), dragging across
 panes copies the content into the other document.
@@ -3711,6 +3720,8 @@ everyone, apply direct formatting in the document itself).
 ## 19. Keyboard shortcuts
 
 All defaults; rebind any of them in **Settings → Keyboard shortcuts**.
+The same page sets the keys held to
+[drag a card off the page](#drag-and-drop) (Mod-Shift-Alt by default).
 **Mod** = Ctrl (Windows/Linux) or ⌘ (macOS).
 
 ### Structure and formatting

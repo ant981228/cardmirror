@@ -98,6 +98,18 @@ import {
   renderSpeechFilename,
 } from './speech-filename.js';
 import { isBackdropClick } from './backdrop-click.js';
+import {
+  PICKUP_CHORD_PRESETS,
+  explicitPickupChord,
+  isCustomPickupChord,
+  normalizePickupChord,
+  pickupChordKey,
+  pickupChordLabel,
+  pickupChordTokens,
+  pickupKeyLabel,
+  pickupTokenLabel,
+  type PickupChordToken,
+} from './pickup-chord.js';
 
 interface SeatCandidateUi {
   routingCode: string;
@@ -1174,6 +1186,10 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildArrangeSpeechSideEditor());
       return row;
+    } else if (meta.kind === 'pickupChord') {
+      row.appendChild(text);
+      row.appendChild(buildPickupChordEditor());
+      return row;
     } else if (meta.kind === 'colorOverrides') {
       row.appendChild(text);
       row.appendChild(buildColorOverridesEditor());
@@ -1235,7 +1251,18 @@ class SettingsModal {
       // and the list fills in invisibly (its panel starts hidden).
       const slot = document.createElement('div');
       row.appendChild(slot);
-      requestAnimationFrame(() => slot.appendChild(buildKeybindingsEditor()));
+      // The drag-keys row belongs between the list and the macros, both
+      // of which this editor owns, so it is moved in from the panel.
+      let dragKeysRow: HTMLElement | null = null;
+      const beforeMacros = (): HTMLElement | null => {
+        dragKeysRow ??=
+          row.parentElement?.querySelector<HTMLElement>(
+            ':scope > .pmd-settings-row[data-setting-key="editorPickupChord"]',
+          ) ?? null;
+        dragKeysRow?.classList.add('pmd-settings-row-nested');
+        return dragKeysRow;
+      };
+      requestAnimationFrame(() => slot.appendChild(buildKeybindingsEditor({ beforeMacros })));
       return row;
     } else if (meta.kind === 'ribbonCustomButtons') {
       row.appendChild(text);
@@ -5447,6 +5474,125 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
     for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
     }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** The keys held to drag off the page: three named chords, or Custom,
+ *  which opens a checkbox per modifier key. */
+function buildPickupChordEditor(): HTMLElement {
+  const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform ?? '');
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-pickup-chord';
+  const choices = document.createElement('div');
+  choices.className = 'pmd-theme-editor';
+  wrap.appendChild(choices);
+  const CUSTOM = 'custom';
+  const addChoice = (value: string, label: string, pick: () => void): void => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-theme-editor-btn';
+    btn.textContent = label;
+    btn.dataset['value'] = value;
+    btn.addEventListener('click', pick);
+    choices.appendChild(btn);
+  };
+  for (const chord of PICKUP_CHORD_PRESETS) {
+    addChoice(chord, pickupChordLabel(chord, mac), () => settings.set('editorPickupChord', chord));
+  }
+  addChoice(CUSTOM, 'Custom', () => {
+    const cur = settings.get('editorPickupChord');
+    if (!isCustomPickupChord(cur)) settings.set('editorPickupChord', explicitPickupChord(cur, mac));
+  });
+
+  const custom = document.createElement('div');
+  custom.className = 'pmd-pickup-chord-custom';
+  const keys = document.createElement('div');
+  keys.className = 'pmd-pickup-chord-keys';
+  const tokens: PickupChordToken[] = mac ? ['meta', 'shift', 'alt', 'ctrl'] : ['ctrl', 'shift', 'alt', 'meta'];
+  const boxes = new Map<PickupChordToken, HTMLInputElement>();
+  for (const token of tokens) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.addEventListener('change', () => {
+      const held: string[] = tokens.filter((t) => boxes.get(t)!.checked);
+      // A chord needs a modifier; the last one stays ticked.
+      if (held.length === 0) {
+        box.checked = true;
+        return;
+      }
+      const key = pickupChordKey(settings.get('editorPickupChord'));
+      if (key) held.push(`key:${key}`);
+      settings.set('editorPickupChord', normalizePickupChord(held.join('+')));
+    });
+    boxes.set(token, box);
+    label.append(box, document.createTextNode(` ${pickupTokenLabel(token, mac)}`));
+    keys.appendChild(label);
+  }
+  // Optional extra key, recorded by pressing it.
+  const keyRow = document.createElement('div');
+  keyRow.className = 'pmd-pickup-chord-key';
+  const keyBtn = document.createElement('button');
+  keyBtn.type = 'button';
+  keyBtn.className = 'pmd-pickup-chord-key-btn';
+  const clearKey = document.createElement('button');
+  clearKey.type = 'button';
+  clearKey.className = 'pmd-pickup-chord-key-clear';
+  clearKey.textContent = 'Remove';
+  keyRow.append(document.createTextNode('Plus this key: '), keyBtn, clearKey);
+  const setKey = (code: string | null): void => {
+    const held: string[] = pickupChordTokens(settings.get('editorPickupChord'));
+    if (code) held.push(`key:${code}`);
+    settings.set('editorPickupChord', normalizePickupChord(held.join('+')));
+  };
+  let stopCapture: (() => void) | null = null;
+  keyBtn.addEventListener('click', () => {
+    if (stopCapture) return;
+    keyBtn.textContent = 'Press a key… (Esc cancels)';
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
+      e.preventDefault();
+      e.stopPropagation();
+      stopCapture?.();
+      if (e.key !== 'Escape') setKey(e.code);
+      refresh();
+    };
+    document.addEventListener('keydown', onKey, true);
+    stopCapture = () => {
+      document.removeEventListener('keydown', onKey, true);
+      stopCapture = null;
+    };
+  });
+  clearKey.addEventListener('click', () => setKey(null));
+  registerRowCleanup(keyRow, () => stopCapture?.());
+
+  const warning = document.createElement('p');
+  warning.className = 'pmd-pickup-chord-warning';
+  warning.textContent =
+    'Take care: while these keys are held, clicks on the page pick things up instead of doing what they normally do, and an extra key stops typing or running its shortcut while the checked keys are down. Some combinations already mean something else — Shift-click extends a selection, ' +
+    (mac
+      ? 'Cmd-click adds a selection or opens a link, Control-click opens the right-click menu.'
+      : 'Ctrl-click adds a selection or opens a link, Alt-click erases with a color brush.');
+  custom.append(keys, keyRow, warning);
+  wrap.appendChild(custom);
+
+  function refresh(): void {
+    const cur = settings.get('editorPickupChord');
+    const isCustom = isCustomPickupChord(cur);
+    for (const btn of choices.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
+      const on = isCustom ? btn.dataset['value'] === CUSTOM : btn.dataset['value'] === cur;
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    custom.hidden = !isCustom;
+    const held = new Set(pickupChordTokens(cur));
+    for (const [token, box] of boxes) box.checked = held.has(token);
+    const key = pickupChordKey(cur);
+    if (!stopCapture) keyBtn.textContent = key ? pickupKeyLabel(key) : 'None — click to set';
+    clearKey.hidden = !key;
   }
   refresh();
   const unsub = settings.subscribe(refresh);

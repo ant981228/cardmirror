@@ -5,6 +5,23 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **Choose the keys held to drag from the page.** Settings → Keyboard
+  shortcuts now has "Keys held to drag from the page", between the
+  shortcut list and the macros: keep
+  Mod-Shift-Alt, switch to Mod-Alt or Mod-Shift, or pick Custom and tick
+  any combination of modifier keys, optionally with one more key such as
+  a letter.
+
+### Fixed
+
+- **Select Speech Document could get stuck open.** Asking for it twice in
+  quick succession left a second copy on screen that the close button,
+  Escape and picking a document all ignored. It now opens once.
+
 ## 1.19.0 — 2026-12-12
 
 ### Added

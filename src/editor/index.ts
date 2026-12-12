@@ -5649,7 +5649,7 @@ function makeStarterDoc(): PMNode {
     ),
     blank(),
     paraText(
-      'To drag a card straight from the page, hold Mod-Shift-Alt and drag it. Drops are schema-aware: invalid targets don\'t light up.',
+      'To drag a card straight from the page, hold Mod-Shift-Alt and drag it (Settings → Keyboard changes the keys). Drops are schema-aware: invalid targets don\'t light up.',
     ),
     blank(),
 

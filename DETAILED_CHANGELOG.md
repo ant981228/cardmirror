@@ -5,6 +5,38 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Added: rebindable pickup chord
+
+- New setting `editorPickupChord` (Keyboard tab, kind `pickupChord`),
+  stored as `+`-joined tokens (`pickup-chord.ts`): `mod`, or explicit
+  `ctrl` / `meta`, then `shift`, `alt`. Presets are `mod+shift+alt`
+  (default, the old hard-coded chord), `mod+alt` and `mod+shift`; any
+  other value is a custom chord, edited with one checkbox per modifier
+  under a collision warning. Custom chords spell the platform key out
+  rather than using `mod`, so they never read back as a preset.
+- A custom chord may end with `key:<KeyboardEvent.code>`, recorded by
+  pressing the key. The drag surface's key listeners moved to the capture
+  phase so that key is claimed (default prevented, propagation stopped)
+  before the editor types it or a shortcut on it fires; once claimed it
+  stays claimed until keyup, so releasing the modifiers first types
+  nothing. It is not claimed inside form fields or with Drag to rearrange
+  off. A chord always keeps at least one modifier.
+- Matching is now exact: the chord is held only while its keys and no
+  other modifier are down, which keeps a two-key chord quiet during a
+  three-key shortcut. AltGr (reported as Ctrl+Alt on Windows) never
+  counts, via `getModifierState('AltGraph')`.
+
+### Fixed: Select Speech Document stuck open
+
+- `openSelectSpeechDocModal` awaited `host.listDocs()` before it recorded
+  the overlay, so a second call in that gap (a repeated shortcut, a double
+  click) built a second overlay. Module state tracked only the later one;
+  every close path goes through that state, so the earlier overlay stayed
+  on screen with dead controls. An `opening` flag now covers the gap.
+  Regression test: `tests/editor/select-speech-doc-modal.test.ts`.
+
 ## 1.19.0 — 2026-12-12
 
 ### Added: downloadable local model for the cite tools (desktop)

@@ -3737,6 +3737,35 @@ body.pmd-override-shading [data-shading] {
   background: var(--pmd-c-accent-hover);
 }
 .pmd-theme-editor-btn:last-child { border-right: none; }
+.pmd-pickup-chord-custom { margin-top: 0.5rem; }
+.pmd-pickup-chord-custom[hidden] { display: none; }
+.pmd-pickup-chord-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.85rem;
+}
+.pmd-pickup-chord-key {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+}
+.pmd-pickup-chord-key button {
+  margin-right: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.pmd-pickup-chord-key button:hover { background: var(--pmd-c-hover); }
+.pmd-pickup-chord-key button[hidden] { display: none; }
+.pmd-pickup-chord-warning {
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-muted);
+}
 
 
 /* Multi-slot color editor — highlight / shading display
@@ -8270,6 +8299,12 @@ body.pmd-steady-cursor .pmd-italic-caret,
 /* Keyboard macros — a section below the shortcut list. Rows reuse the
    `.pmd-keybinding-row` + binding-chip styling so they read as the same
    box; only the typed-text field and the section's Add button are new. */
+.pmd-settings-row.pmd-settings-row-nested {
+  margin-top: 0.75rem;
+  padding: 0.6rem 0 0;
+  border-top: 1px solid var(--pmd-c-border-soft);
+  border-bottom: none;
+}
 .pmd-keybindings-macros {
   margin-top: 0.75rem;
   padding-top: 0.6rem;

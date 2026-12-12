@@ -181,7 +181,13 @@ function validateKey(key: string, raw: KeyboardEvent): string | null {
   return null;
 }
 
-export function buildKeybindingsEditor(): HTMLElement {
+export interface KeybindingsEditorOptions {
+  /** An element to show between the shortcut list and the macros.
+   *  Asked for on every rebuild; the same element may be returned. */
+  beforeMacros?: () => HTMLElement | null;
+}
+
+export function buildKeybindingsEditor(opts: KeybindingsEditorOptions = {}): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'pmd-keybindings-editor';
 
@@ -627,6 +633,9 @@ export function buildKeybindingsEditor(): HTMLElement {
     });
     footer.appendChild(restoreAll);
     wrap.appendChild(footer);
+
+    const between = opts.beforeMacros?.();
+    if (between) wrap.appendChild(between);
 
     // Keyboard macros — their own section below all the shortcuts.
     wrap.appendChild(renderMacrosSection());
