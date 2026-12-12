@@ -99,6 +99,8 @@ import {
 } from './speech-filename.js';
 import { isBackdropClick } from './backdrop-click.js';
 import { HOME_TIPS_AUDIENCES } from './home-tips.js';
+import { buildRoundModeSection } from './round-mode/round-mode-ui.js';
+import { checkForUpdatesNow } from './update-check.js';
 import {
   PICKUP_CHORD_PRESETS,
   explicitPickupChord,
@@ -705,6 +707,8 @@ class SettingsModal {
       // because it isn't a user-editable setting. The Benchmark
       // action (run the in-app perf suite) sits alongside it.
       if (id === 'general') {
+        const roundMode = buildRoundModeSection();
+        if (roundMode) panel.appendChild(roundMode);
         panel.appendChild(buildBenchmarkSection(() => this.close()));
         panel.appendChild(buildInstallInfoSection());
         const crashDumps = buildCrashDumpsSection();
@@ -2078,28 +2082,8 @@ function buildInstallInfoSection(): HTMLElement {
         updatesBtn.disabled = false;
         updatesBtn.textContent = 'Check for updates';
       };
-      // .catch handles the case where the main process is older
-      // than the renderer (dev hot-reload of the renderer without
-      // restarting Electron leaves no IPC handler registered, so
-      // `invoke` rejects). Without it the button would stay in
-      // the disabled "Checking…" state forever.
-      electronHost.checkForUpdates().then((result) => {
-        restore();
-        if (result.status === 'latest') {
-          showToast("You're on the latest version.");
-        } else if (result.status === 'updating') {
-          // All platforms stage in the background now (mac via the
-          // swap updater); the chip appears when it's ready.
-          showToast('Update available — downloading in the background; watch for the status-bar chip.');
-        } else if (result.status === 'dev') {
-          showToast('Update checks are only active in packaged builds.');
-        } else {
-          showToast(`Update check failed: ${result.message ?? 'unknown error'}`);
-        }
-      }).catch((err: unknown) => {
-        restore();
-        showToast(`Update check failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
+      // The same check the Check for CardMirror Updates command runs.
+      void checkForUpdatesNow().then(restore);
     });
     actions.appendChild(updatesBtn);
     // Order (user spec, 2026-08-18): auto-check checkbox, then the

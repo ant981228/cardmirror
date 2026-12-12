@@ -7,6 +7,8 @@
  * multi-pane / mobile shells install to take over per-pane state.
  */
 
+import { loadRoundMode } from './round-mode/round-mode.js';
+import { installRoundModeButton } from './round-mode/round-mode-ui.js';
 import { ensureDocxHeaderBookmark } from './quick-card-link-io.js';
 import { linkToHeadingAt, sliceOfHeading } from './quick-card-link.js';
 import { addPiecesToDropzone } from './dropzone-send.js';
@@ -10697,6 +10699,10 @@ function positionRightTray(): void {
 // Load the per-user Learn annotation store (flashcards / schedules /
 // anchors) so review counts + the comments column have it available.
 void loadLearnStore();
+// Round Mode: read whether a round is on before anything can ask the AI
+// gate, and put its toggle in the ribbon (not in Lite).
+void loadRoundMode();
+installRoundModeButton();
 
 // Drag-and-drop file opening works in both single-doc and multi-pane modes.
 installDragToOpen();

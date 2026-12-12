@@ -649,6 +649,9 @@ export interface Settings {
    *  embedded web edition). Single-doc only; multi-pane shows
    *  per-pane chips regardless of this setting. */
   showDocNameChip: boolean;
+  /** Hide the Round Mode button in the ribbon while Round Mode is off.
+   *  It always shows while a round is on. Off by default. */
+  hideRoundModeButton: boolean;
   /** Whether the ribbon shows a vertically stacked Undo / Redo button
    *  pair at the far left (right of the timer panel when that's on
    *  the left, left of the file buttons). Off by default — undo/redo
@@ -1925,6 +1928,7 @@ const DEFAULTS: Settings = {
   themeAppliesToDocument: false,
   iconSet: 'modern',
   showDocNameChip: false,
+  hideRoundModeButton: false,
   showUndoRedoButtons: false,
   checkForUpdatesOnLaunch: true,
   updateChecksPausedUntil: 0,
@@ -3409,6 +3413,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     section: 'Theme & chrome',
   },
   {
+    key: 'hideRoundModeButton',
+    label: 'Hide the Round Mode button',
+    description:
+      'Off by default. When on, the Round Mode button is removed from the ribbon while Round Mode is off; start a round from Settings → General or with the Toggle Round Mode command. While Round Mode is on the button always shows, in red, so a round in progress is never hidden.',
+    kind: 'toggle',
+    category: 'appearance',
+    section: 'Theme & chrome',
+    aliases: ['round mode', 'tournament mode', 'competition mode', 'audit'],
+  },
+  {
     key: 'showDocNameChip',
     label: 'Show doc name in ribbon',
     description:
@@ -4638,7 +4652,8 @@ export function hiddenInLite(meta: SettingMeta): boolean {
   const k = meta.key as string;
   if (/^(ai|clod|anthropic|openrouter)/i.test(k)) return true;
   // Lite is local-only: no model download, no AI cleanup of dictation.
-  return k === 'voiceModelEngine' || k === 'voiceCleanupEnabled';
+  // Round Mode is not part of Lite, so neither is its button's setting.
+  return k === 'voiceModelEngine' || k === 'voiceCleanupEnabled' || k === 'hideRoundModeButton';
 }
 
 export function toggleableSettingMetas(env: ToggleEnv): SettingMeta[] {
@@ -5097,6 +5112,7 @@ function sanitize(s: Settings): Settings {
     // original emoji/text glyphs (survives upgrades from before this existed).
     iconSet: s.iconSet === 'classic' ? 'classic' : 'modern',
     showDocNameChip: !!s.showDocNameChip,
+    hideRoundModeButton: s.hideRoundModeButton === true,
     showUndoRedoButtons: !!s.showUndoRedoButtons,
     checkForUpdatesOnLaunch: !!s.checkForUpdatesOnLaunch,
     updateChecksPausedUntil:

@@ -859,6 +859,19 @@ export function searchSettingsSource(query: string): PaletteResult[] {
     });
   }
 
+  // Round Mode — a section of General with its own controls.
+  const roundKeys = ['round mode', 'round', 'tournament mode', 'audit log', 'round log'];
+  if (q.length > 0 && !isLiteBuild() && roundKeys.some((k) => k.startsWith(q) || q.startsWith(k))) {
+    results.unshift({
+      source: 'settings',
+      name: 'Round Mode',
+      meta: categoryLabel('general'),
+      matchedName: true,
+      snippet: null,
+      settingsTarget: { category: 'general', anchor: 'round-mode' },
+    });
+  }
+
   // Keyboard macros — the macros editor lives inside the keybindings
   // editor (Settings → Shortcuts) rather than as its own SETTING_METADATA
   // row, so it has no auto-generated palette entry. Surface it explicitly,

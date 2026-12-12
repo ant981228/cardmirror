@@ -15,6 +15,8 @@
  * the Receive pill's Join).
  */
 
+import { attachRoundSessionLog, encodeDeclaration, WHO_PREFIX, type RoundSessionLog } from '../round-mode/session-log.js';
+import { machineIdForCode } from '../round-mode/round-hash.js';
 import type { EditorView } from 'prosemirror-view';
 import { LoroUndoPlugin, loroSyncPluginKey, loroUndoPluginKey } from 'loro-prosemirror';
 import { createUndoGuard } from './undo-guard.js';
@@ -156,6 +158,7 @@ interface ActiveSession {
   unloadCleanup: () => void;
   /** Unsubscribe the meta-map (title) watcher installed by installSeams. */
   metaUnsub: () => void;
+  roundLog: RoundSessionLog;
   /** Spectators in the room, per the relay's last `w` frame / hello. */
   watchers: number;
   /** Latest connection status for THIS session. The shared status-bar chip only
@@ -583,10 +586,27 @@ function installSeams(
   // every joiner window before this, because the title was read exactly
   // once at join/resume. Hosts never adopt (their local filename is the
   // source of truth the republish flows FROM).
+  // The `meta` map also holds each participant's declaration (Round
+  // Mode, see round-mode/session-log.ts), written whenever someone
+  // joins: re-adopt only when the title itself moved, or a joiner's own
+  // local name would be reset on every arrival.
+  let adoptedTitle = sharedDocTitle(session);
   const metaUnsub = session.loroDoc.getMap('meta').subscribe((e) => {
     if (e.by === 'local' || session.role === 'host') return;
+    const title = sharedDocTitle(session);
+    if (title === adoptedTitle) return;
+    adoptedTitle = title;
     queueMicrotask(() => adoptSharedTitle(deps, session));
   });
+  const roundLog = attachRoundSessionLog({
+    loroDoc: session.loroDoc,
+    session: session.roomId.slice(0, 8),
+    role: session.role,
+    title: () => sessionDocTitle(ownerUid) || sharedDocTitle(session),
+    file: () => docTitleResolver?.(ownerUid) ?? null,
+    presenceName: (peer) => cursors.presence().find((p) => p.peer === peer)?.name ?? '',
+  });
+  void declareSelf(session);
   const sess: ActiveSession = {
     session,
     shareCode,
@@ -598,6 +618,7 @@ function installSeams(
     wakeCleanup,
     unloadCleanup,
     metaUnsub,
+    roundLog,
     watchers: 0,
     lastStatus: null,
     offlineSince: null,
@@ -665,6 +686,7 @@ function installSeams(
         lowestPeerIsLeader(session.loroDoc.peerIdStr, cursors.visiblePeers()),
       ),
       commentsSync.plugin,
+      roundLog.plugin,
       ...cursors.plugins(),
     ],
     ownsUndo: () => true,
@@ -714,6 +736,7 @@ function teardownSession(
   sess.wakeCleanup();
   sess.unloadCleanup();
   sess.metaUnsub();
+  sess.roundLog.dispose();
   sess.commentsSync.dispose();
   sess.cursors.dispose();
   // History stops writing but its file is NEVER cleared here — the
@@ -1669,6 +1692,26 @@ export function republishSessionTitle(uid: string | null): void {
 function sharedDocTitle(session: CollabSession): string {
   const t = session.loroDoc.getMap('meta').get('title');
   return typeof t === 'string' ? t.trim() : '';
+}
+
+/** Say who this participant is, once per join, inside the encrypted
+ *  session data: the machine id this device's personal code hashes to,
+ *  and its display name (round-mode/session-log.ts). Spectators cannot
+ *  write and declare nothing. */
+async function declareSelf(session: CollabSession): Promise<void> {
+  if (session.role === 'spectator') return;
+  try {
+    const rid = await machineIdForCode(settings.get('pairingOwnCode'));
+    const name = settings.get('pairingDisplayName').trim();
+    const key = `${WHO_PREFIX}${session.loroDoc.peerIdStr}`;
+    const value = encodeDeclaration(rid, name);
+    const meta = session.loroDoc.getMap('meta');
+    if (meta.get(key) === value) return;
+    meta.set(key, value);
+    session.loroDoc.commit({ origin: META_COMMIT_ORIGIN });
+  } catch (err) {
+    console.warn('[collab] could not declare this participant:', err);
+  }
 }
 
 /** Adopt the shared title in this window (joiner/resume paths). */

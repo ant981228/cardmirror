@@ -11,6 +11,9 @@
  */
 
 import { LearnStore, applyLearnOp, type LearnOp } from '../learn-store.js';
+import { onceKeys, parseRoundState, reduceRound, splitLog, type RoundOp } from '../round-mode/round-store.js';
+import { sha256Hex } from '../round-mode/round-hash.js';
+import { appVersion } from '../install-info.js';
 import type {
   FileFilter,
   Host,
@@ -24,6 +27,16 @@ import type {
 
 const LEARN_STORE_KEY = 'pmd-learn-store';
 const LEARN_STORE_LOCK = 'pmd-learn-store';
+const ROUND_STATE_KEY = 'pmd-round-mode';
+const ROUND_LOG_KEY = 'pmd-round-mode-log';
+const ROUND_LOCK = 'pmd-round-mode';
+function roundGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
 
 const DOCX_MIME =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -573,6 +586,67 @@ export class BrowserHost implements Host {
       tx.oncomplete = (): void => resolve();
       tx.onerror = (): void => reject(tx.error ?? new Error('deleteJournal failed.'));
     });
+  }
+
+  /** Web Round Mode ledger: state and log in localStorage, every change
+   *  under a Web Lock so two tabs never interleave. The first read of a
+   *  page load notes that the app started, when a round is on. */
+  private roundLaunchNoted = false;
+  private roundTail: Promise<string> = Promise.resolve('');
+  async readRoundMode(): Promise<string> {
+    if (!this.roundLaunchNoted) {
+      this.roundLaunchNoted = true;
+      return this.applyRoundOp({
+        op: 'append',
+        at: Date.now(),
+        entry: { k: 'launch', version: appVersion, edition: 'web', platform: navigator.platform || 'browser' },
+      });
+    }
+    return JSON.stringify(parseRoundState(roundGet(ROUND_STATE_KEY)));
+  }
+
+  async applyRoundOp(op: RoundOp): Promise<string> {
+    const run = async (): Promise<string> => {
+      const state = parseRoundState(roundGet(ROUND_STATE_KEY));
+      const log = roundGet(ROUND_LOG_KEY) ?? '';
+      const once = op.op === 'append' && op.once !== undefined ? onceKeys(splitLog(log)) : null;
+      const effect = await reduceRound(state, op, sha256Hex, (key) => once?.has(key) === true);
+      if (effect.state === state) return JSON.stringify(state);
+      const json = JSON.stringify(effect.state);
+      try {
+        if (effect.log === 'clear') localStorage.removeItem(ROUND_LOG_KEY);
+        else {
+          const base = effect.log === 'new' ? '' : log;
+          if (effect.append.length || effect.log === 'new') {
+            localStorage.setItem(ROUND_LOG_KEY, base + effect.append.map((l) => `${l}\n`).join(''));
+          }
+        }
+        localStorage.setItem(ROUND_STATE_KEY, json);
+      } catch (err) {
+        console.warn('Round Mode: not persisted (storage quota or disabled):', err);
+        return JSON.stringify(state);
+      }
+      return json;
+    };
+    if (typeof navigator !== 'undefined' && typeof navigator.locks?.request === 'function') {
+      return (await navigator.locks.request(ROUND_LOCK, run)) as string;
+    }
+    // No Web Locks: at least keep this tab's own operations in order.
+    const next = this.roundTail.catch(() => '').then(run);
+    this.roundTail = next;
+    return next;
+  }
+
+  async readRoundLog(): Promise<string> {
+    return parseRoundState(roundGet(ROUND_STATE_KEY)).active ? (roundGet(ROUND_LOG_KEY) ?? '') : '';
+  }
+
+  onRoundModeChanged(handler: (json: string) => void): () => void {
+    const listener = (e: StorageEvent): void => {
+      if (e.key === ROUND_STATE_KEY) handler(e.newValue ?? JSON.stringify(parseRoundState(null)));
+    };
+    window.addEventListener('storage', listener);
+    return () => window.removeEventListener('storage', listener);
   }
 
   async readLearnStore(): Promise<string | null> {

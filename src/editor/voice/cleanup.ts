@@ -46,7 +46,7 @@ export async function cleanupTranscript(raw: string, ctx: CleanupContext): Promi
     .join('\n');
   try {
     const reply = await Promise.race([
-      callLlm({ apiKey: activeApiKey(), model: resolveAiModel(), system: SYSTEM, messages: [{ role: 'user', content: user }], maxTokens: 400, temperature: 0 }),
+      callLlm({ route: 'dictation', apiKey: activeApiKey(), model: resolveAiModel(), system: SYSTEM, messages: [{ role: 'user', content: user }], maxTokens: 400, temperature: 0 }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), CLEANUP_TIMEOUT_MS)),
     ]);
     if (!reply) return text;

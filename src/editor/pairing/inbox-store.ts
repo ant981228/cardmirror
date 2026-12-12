@@ -17,9 +17,24 @@
  * arrived — drives the unread badge and the "keep flashing" behavior.
  */
 
+import { logRoundEntry, roundModeState } from '../round-mode/round-mode.js';
 import { getElectronHost } from '../host/index.js';
 import { settings } from '../settings.js';
 import { cleanSubject } from './send-subject.js';
+
+/** Round Mode: record items that arrived during the round. Every window
+ *  sees the same inbox, so each item is written once, keyed by its id. */
+function noteReceivedForRound(items: readonly InboxItem[]): void {
+  const round = roundModeState().active;
+  if (!round) return;
+  for (const it of items) {
+    if (it.receivedAt < round.startedAt) continue;
+    logRoundEntry(
+      { k: 'card-in', name: it.senderName, code: it.senderCode, label: it.subject || it.label, type: it.type },
+      `in:${it.id}`,
+    );
+  }
+}
 
 export interface InboxItem {
   /** Local id minted on receipt — stable identity within this machine. */
@@ -145,6 +160,7 @@ class InboxStore {
   private ingest(items: InboxItem[]): void {
     this.items = items;
     recordRecentSenders(items);
+    noteReceivedForRound(items);
   }
 
   /** Drop items whose sender is blocked. Blocked cards stay in the raw
@@ -202,6 +218,7 @@ class InboxStore {
     const additions = fresh.filter((f) => !this.items.some((it) => it.id === f.id));
     if (additions.length === 0) return;
     this.items = [...additions, ...this.items];
+    noteReceivedForRound(additions);
     writeLocal(this.items);
     this.fire();
   }

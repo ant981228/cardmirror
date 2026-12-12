@@ -219,6 +219,9 @@ covered in full in the section linked.
 - **[Send-to-speech with a dropzone](#send-to-speech-and-the-dropzone)** —
   send cards and headings into a speech doc, with a holding shelf for
   staging evidence before you place it.
+- **[Round Mode](#round-mode)** — for debates where outside help is not
+  allowed: blocks AI features such as Ask AI and Repair Text, and keeps a local,
+  exportable log of other people's edits in the sessions you have open.
 - **[Collaboration](#9-collaboration)** — send cards to other people's
   machines, or co-edit a document in real time; end-to-end encrypted.
   *(Desktop only.)*
@@ -1750,6 +1753,73 @@ Save Send Doc. It keeps cards only (analytics and headings are dropped); if noth
 it does nothing and tells you so. Card numbers are frozen into the saved copy as text (see
 [Send Doc](#16-saving-and-file-formats)), so the marked cards keep the numbers they had.
 
+### Round Mode
+
+Round Mode is for debates where outside help is not allowed. It is a
+period you start and end yourself, and while it is on CardMirror does two
+things so that you can show, afterwards, what did and did not happen on
+your machine.
+
+**It blocks AI features.** Ask AI, Repair Text, AI translation, generating
+alt text or a table from an image, and drafting flashcards each answer with
+a message that Round Mode is on.
+
+**It keeps a log on your device** of outside contributions:
+
+- **Co-editing sessions you have open.** For each one: that it was open,
+  who its participants say they are, and each edit another person made —
+  who, when, in which file, under which heading, how many characters were
+  added and removed, and an excerpt of up to 200 characters. A burst of
+  typing by one person in one place is a single entry. Your own edits are
+  not logged. A session you belong to but do not have open contributes
+  nothing.
+- **Cards sent and received** through Send and Receive: the other person's
+  name and personal code, the item's title, and the time.
+- **When CardMirror was started** during the round.
+
+The log is never sent anywhere. Sharing it is your choice; a tournament may
+ask to see it.
+
+**Turning it on and off.** Click the **shield** button in the ribbon, at the
+left of the settings cluster's top row, or run **Toggle Round Mode** from
+the command bar (Settings → General has the same button). Both directions
+ask first. While it is on the button is solid red; hover it to see when it
+was turned on and how long ago. The start time survives
+restarts and crashes. **Turning Round Mode off deletes that round's log**,
+and the confirmation says so; only the round's start and end times are
+kept.
+
+**Exporting the log.** While Round Mode is on, **Export Round Mode Log**
+(command bar, or the button under Settings → General → Round Mode) saves a
+report as a text file wherever you choose. The confirmation for turning
+Round Mode off offers the export too. The report lists the people who
+edited your open sessions, the files that received their edits, a full
+timeline, a verification block, and, at the very end, the start and end
+times of past rounds on this device.
+
+**Who people are.** A co-editing session identifies each participant by
+the display name they typed and by a **machine id** their copy of
+CardMirror declares when they join (a one-way hash of their personal
+code; the code itself is not shared with the session). When that machine
+id belongs to one of your contacts, the report shows the contact's name
+and full personal code so it can be checked; otherwise it shows the
+declared name and the machine id. Participants on older versions declare
+nothing and appear by display name only. Names and machine ids are
+supplied by each participant and are not proof of identity; a declaration
+that changes mid-session is flagged in the report.
+
+**What the log can and cannot show.** Each record is chained to the one
+before it, and the report says whether the chain is intact, so a log that
+was cut short or edited after the fact shows as failed. That makes
+tampering evident, not impossible: the log and the app are on your own
+machine, the times come from your own clock, and nothing outside this copy
+of CardMirror (another browser, another app) is covered. In the web
+edition the log lives in the browser's site storage, so clearing the site's
+data erases the log and the fact that a round was on.
+
+Round Mode is not part of CardMirror Lite, which has no AI or
+collaboration to begin with.
+
 ---
 
 ## 9. Collaboration
@@ -2003,6 +2073,12 @@ The document belongs to the **host**; everyone else edits a synced copy,
 and everyone keeps their copy when the session ends. A session is not a 
 permanent shared document: when the host ends it — or after about a week 
 idle — it's gone and participants retain local copies.
+
+When you join, your copy of CardMirror tells the session who you are: your
+display name and a **machine id**, a one-way hash of your personal code
+(the code itself is not shared). It travels inside the session's encrypted
+data, so the relay never sees it, and it is what lets another participant's
+[Round Mode](#round-mode) report say who made an edit.
 
 **Invite from your recipients:** click the **Send** pill and press the
 invite button on a recipient or group row. That starts a session on the
@@ -2989,7 +3065,10 @@ instead.
 at launch and once a day — and only speaks up when a new version is
 actually ready. You can turn this off with the **Check for updates
 automatically** toggle in Settings → General → About this install;
-**Help → Check for Updates…** always works either way. Linux users who
+**Help → Check for Updates…** always works either way, as do the **Check
+for updates** button in the same place and the **Check for CardMirror
+Updates** command (command bar; unbound, so give it a key in Settings →
+Keyboard shortcuts if you want one). Linux users who
 installed via the AUR update with `yay -Syu`.
 
 **Going to a tournament?** The **Pause update checks for 1 week**
@@ -3090,6 +3169,11 @@ headers shown inside each tab.
   pinch or Ctrl + mouse-wheel, in the same 10% steps as the zoom buttons
   and Mod-= / Mod--. Off by default; enable it if you'd rather zoom by
   gesture.
+- **Round Mode** *(a section of its own, not in Lite)* — shows whether
+  [Round Mode](#round-mode) is on and since when, with buttons to turn it
+  on or off and to **Export Round Mode log…** (available while it is on),
+  and the list of past rounds' start and end times with **Clear this
+  record**.
 - **Tips on the home screen** — one tip at a time under the Home
   screen's New and Open buttons. The arrows (or the left and right arrow keys) step through the tips, the
   counter shows where you are, and the check button means "I know this
@@ -3308,6 +3392,10 @@ How things look. None of these change the file — only your view (see
   the document too.
 - **Icon style** — modern line icons (default) or classic glyphs;
   interface only.
+- **Hide the Round Mode button** — removes the [Round Mode](#round-mode)
+  button from the ribbon while Round Mode is off (start a round from
+  Settings → General or the command bar instead). Off by default. While a
+  round is on the button always shows.
 - **Show doc name in ribbon** — show the active filename as a pill in the
   ribbon's center, handy when the title bar is hidden. Off by default;
   hidden in multi-pane (each pane shows its own chip).

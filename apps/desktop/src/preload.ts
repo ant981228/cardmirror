@@ -434,6 +434,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
    *  copy under `app.getPath('userData')/learn-store.json`; windows send
    *  operations and receive the resulting blob (their own reply, or a
    *  broadcast for another window's change). */
+  /** Round Mode ledger: the main process owns the state and the log
+   *  (round-mode-owner.ts); windows send operations and follow changes. */
+  readRoundMode: () => ipcRenderer.invoke('host:read-round-mode') as Promise<string>,
+  applyRoundOp: (op: unknown) => ipcRenderer.invoke('host:round-op', op) as Promise<string>,
+  readRoundLog: () => ipcRenderer.invoke('host:read-round-log') as Promise<string>,
+  onRoundModeChanged: (handler: (json: string) => void): (() => void) => {
+    const listener = (_e: unknown, json: string): void => handler(json);
+    ipcRenderer.on('host:round-mode-changed', listener);
+    return () => ipcRenderer.removeListener('host:round-mode-changed', listener);
+  },
   readLearnStore: () => ipcRenderer.invoke('host:read-learn-store') as Promise<string>,
   applyLearnOp: (op: unknown) => ipcRenderer.invoke('host:learn-op', op) as Promise<string>,
   onLearnStoreChanged: (handler: (json: string) => void): (() => void) => {

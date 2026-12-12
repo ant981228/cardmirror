@@ -1,6 +1,6 @@
 # CardMirror Privacy Policy
 
-**Last updated: August 17, 2026**
+**Last updated: December 12, 2026**
 
 CardMirror is a writing and research tool for debate and academic work. This
 policy explains, in plain language, what happens to your data when you use it.
@@ -82,6 +82,18 @@ Almost everything CardMirror knows about you stays on your own computer:
   after 30 days (or delete them yourself any time — the
   **Open Crash‑Recovery Journals Folder** command shows you where they are).
 
+- If you turn on **Round Mode**: a log of outside contributions made while it
+  is on — for each co‑editing session open on your device, who its
+  participants say they are and each edit another person made (who, when,
+  which file, how much was added and removed, and an excerpt of up to 200
+  characters); the cards you sent and received (the other person's name and
+  personal code, the title, the time); and when the app was started. Your own
+  edits are not logged. **The log is never uploaded or sent anywhere.** It
+  leaves your device only if *you* export it and hand the file to someone.
+  **Turning Round Mode off deletes the log**; the start and end time of each
+  past round is kept until you clear that record (Settings → General → Round
+  Mode). Round Mode is not part of CardMirror Lite.
+
 **Retention:** this data stays on your device until *you* delete it (delete the
 file, clear the item, or uninstall the app — session history files also expire
 on their own after 30 days). We can't reach it and we don't
@@ -120,12 +132,21 @@ on** in Settings.
 Co‑editing lets people edit the same document together in real time. It works
 in the desktop app and in the **web editor** at cardmirror.app, and it is
 **used only when you choose to** — nothing is shared until you deliberately
-start or join a session. A session holds up to 10 participants.
+start or join a session. A session holds up to 30 people editing, plus up to
+100 view‑only spectators.
 
 - **How it's protected.** Everything exchanged in a session — document edits,
   comments, and cursor presence — is **end‑to‑end encrypted** with a key that
   exists only in the invite/share link and on the participants' devices. The
   relay stores and forwards encrypted data it cannot read.
+- **What other participants can see about you.** Besides your edits, cursor
+  and display name, your copy of CardMirror tells the session a **machine
+  id** when you join: a one‑way hash of your pairing code (not the code
+  itself, so it cannot be used to send you cards). It is stored inside the
+  session's encrypted data, alongside the document, so every participant can
+  read it for as long as the session exists and the relay cannot. Its purpose
+  is attribution: it lets a participant who has Round Mode on record which
+  machine made an edit, and match it to a person already in their contacts.
 - **Invite links.** A session can be shared as a clickable link. The link's
   payload — the session's encryption key and, when enabled, a room‑scoped
   **guest pass** that lets the recipient's browser connect without any
@@ -332,6 +353,9 @@ institution's own policies and agreements also apply.
 - **A collaboration session:** the host's **"End session"** deletes the session's
   data from the relay immediately; otherwise it expires after 7 days of
   inactivity. You can also clear a session's local record on your device.
+- **Round Mode log:** turning Round Mode off deletes it. The record of past
+  rounds' start and end times is cleared with **Clear this record** in
+  Settings → General → Round Mode.
 - **API keys / display name:** clear the corresponding field in Settings.
 - **Account link (optional):** **Disconnect** in Settings → Collaboration
   unlinks this machine; contact us (§14) to have the server‑side link record

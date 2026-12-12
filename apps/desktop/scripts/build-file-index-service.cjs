@@ -48,6 +48,17 @@ buildSync({
   logLevel: 'warning',
 });
 
+// The Round Mode owner (main-process side of the round ledger): bundled
+// because it imports the shared ledger from src/editor.
+buildSync({
+  entryPoints: [path.join(__dirname, '..', 'src', 'round-mode-owner.ts')],
+  bundle: true,
+  platform: 'node',
+  format: 'cjs',
+  outfile: path.join(__dirname, '..', 'dist', 'round-mode-owner.cjs'),
+  logLevel: 'warning',
+});
+
 // The voice recognizer worker: bundled because it imports the shared
 // command vocabulary from src/editor/voice; the native runtime stays an
 // external `require` resolved from the (asar-unpacked) node_modules.

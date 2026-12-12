@@ -7,6 +7,77 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added: Check for CardMirror Updates command
+
+- `checkForUpdates` (unbound; desktop, not Lite) runs the same check as
+  the Settings button. Both now go through `update-check.ts`
+  (`checkForUpdatesNow`), which reports the outcome in a toast and joins
+  a check already in flight.
+
+### Added: Round Mode
+
+- **Ledger** (`src/editor/round-mode/round-store.ts`): a small state
+  (`active: {id, startedAt, count, head} | null`, `past: [{startedAt,
+  endedAt}]`) kept apart from the settings store, so a settings import,
+  reset or sync cannot end a round, plus a log of JSON lines. Each
+  record is chained: `head(n) = sha256(head(n-1) + "\n" + line(n))`,
+  seeded from the round id and start time. `verifyRoundLog` recomputes
+  it; a cut, edited or reordered log fails. Operations: `start`, `stop`
+  (clears the log, appends to `past`), `append` (optionally `once`-keyed,
+  written a single time per round), `clear-past`.
+- **Owners.** Desktop: `apps/desktop/src/round-mode-owner.ts` in the
+  main process (bundled like the learn-store owner) writes
+  `round-mode.json` and `round-mode-log.jsonl` under userData, serializes
+  operations, appends the record before writing the state that counts it
+  and adopts an uncounted record on load (a crash between the two), and
+  notes a `launch` when the app starts during a round. Web: `browser-host`
+  keeps both in localStorage under a Web Lock. Windows mirror the state
+  (`round-mode.ts`) and send operations in order.
+- **AI block.** `callLlm` refuses Ask AI, Repair Text, AI translation,
+  the image tools and flashcard drafting with `LlmError` kind
+  `round-mode`; `aiGateToast` says so before a feature opens its own
+  prompt. The gate works by request route (`LlmRoute`), checked in the
+  one function every request passes through. User-facing text names
+  what is blocked, feature by feature.
+- **Session log** (`round-mode/session-log.ts`), attached in
+  `installSeams`. A plugin watches the binding's remote transactions
+  (sync meta `non-local-updates` with Loro's event `by: 'import'`),
+  reads added/removed text and mark changes off the steps, and attributes
+  them to whichever peers' version-vector counters advanced since the
+  last look; a document open in several views therefore records once.
+  Bursts by the same people under the same heading merge (3 s idle, 15 s
+  cap). Excerpts are capped at 200 characters. Local edits are never
+  recorded.
+- **Identity.** Each client writes `who:<peer id>` = machine id +
+  display name into the session's `meta` map on attach (spectators
+  excepted). The machine id is the routing id of the personal code
+  (first 16 bytes of the SHA-256 of the public key), so the relay sees
+  nothing and no per-edit bytes are added. The log records declarations
+  as first seen and flags one that changes. The report matches machine
+  ids against local contacts and prints the contact's name and full
+  code on a match. The `meta` subscriber now re-adopts the shared title
+  only when the title itself changed, since declarations also land
+  there; older clients re-adopt on any `meta` change, which resets a
+  locally renamed joiner's title when someone joins.
+- **Cards.** `inbox-store` records items received during the round
+  (once per item id, since every window sees the inbox); `relayClient.send`
+  records sends that reached at least one recipient. Sender names and
+  codes are the sender's own claim.
+- **UI** (`round-mode/round-mode-ui.ts`): a shield button in a column of its
+  own at the left of the right-hand grid's first row (solid red while on;
+  tooltip with start time and elapsed), both confirmations (the stop one carries a
+  highlighted deletion warning via `promptForChoice`'s new `emphasis`
+  and offers the export first), the Settings → General section, and
+  `toggleRoundMode` / `exportRoundModeLog` commands (the export is
+  available only while a round is on). Setting `hideRoundModeButton`
+  (Appearance) hides the button only while Round Mode is off.
+- **Report** (`round-mode/round-report.ts`): people, files, cards,
+  launches, timeline, verification block with the raw records, then past
+  rounds last.
+- Not in Lite. Catch-up edits are recorded only once the document is on
+  screen; a session's content as it stood when first joined is not an
+  edit and is not logged.
+
 ### Fixed: "Highlight underlined text only" dropped underlined punctuation
 
 - Since the 2026-10-29 change `restrictToUnderlinedText` treated every non-word

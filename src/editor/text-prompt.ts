@@ -251,6 +251,9 @@ export interface ChoicePromptOptions<T extends string> {
    *  button after the choices — for a prompt with more choices than
    *  fit a right-aligned row. */
   buttonsFromLeft?: boolean;
+  /** A warning shown under the detail in the danger color — the one
+   *  consequence the reader must not miss (something will be deleted). */
+  emphasis?: string;
 }
 
 /** Modal that asks the user to pick one of N options. Returns the
@@ -282,6 +285,13 @@ export function promptForChoice<T extends string>(
       detail.textContent = opts.detail;
       if (opts.detailInline) dialog.classList.add('pmd-choice-prompt-prose');
       dialog.appendChild(detail);
+    }
+    if (opts.emphasis) {
+      const warn = document.createElement('div');
+      warn.className = 'pmd-choice-prompt-emphasis';
+      warn.textContent = opts.emphasis;
+      dialog.classList.add('pmd-choice-prompt-prose');
+      dialog.appendChild(warn);
     }
 
     const buttons = document.createElement('div');

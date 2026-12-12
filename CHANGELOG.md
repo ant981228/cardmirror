@@ -9,6 +9,29 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Added
 
+- **Check for CardMirror Updates command (desktop).** Does what the
+  Check for updates button in Settings → General does, from the command
+  bar or any key you give it.
+- **Round Mode.** For debates where outside help is not allowed. Turn it
+  on from the new shield button in the ribbon (or Settings → General,
+  or the Toggle Round Mode command) and, until you turn it off:
+  - these AI features are blocked: Ask AI, Repair Text, AI translation,
+    generating alt text or a table from an image, and drafting flashcards;
+  - CardMirror keeps a log on your device of edits other people make in
+    the co-editing sessions you have open (who, what, and in which file),
+    and of cards you send and receive.
+
+  The button turns red while a round is on, and hovering it shows when it
+  started. The start time survives restarts and crashes. The log is never
+  sent anywhere: **Export Round Mode Log** saves a readable report
+  wherever you choose. Turning Round Mode off deletes that round's log and
+  keeps only its start and end times. Available on desktop and web; not
+  in Lite. See the manual for what the log can and cannot show.
+- **Co-editing sessions now say which machine each participant is on.**
+  When you join a session, CardMirror shares a machine id (a one-way hash
+  of your personal code, not the code itself) with the other participants,
+  inside the session's encryption. This is what lets a Round Mode report
+  attribute edits. The privacy policy is updated to match.
 - **Remove one file from Recent or Recent exports.** Each row on the
   home screen now has an ✕ that takes just that file off the list. The
   file itself is not touched.

@@ -22,6 +22,7 @@ import { isWindowPlaceCommandId } from './window-placement-commands.js';
 import { settings } from './settings.js';
 import { collabEnabled } from './collab/collab-gate.js';
 import { isLiteBuild } from './lite.js';
+import { roundModeActive } from './round-mode/round-mode.js';
 import { getElectronHost, isWindowsHost } from './host/index.js';
 
 const FLOW_COMMANDS = new Set<RibbonCommandId>([
@@ -58,6 +59,12 @@ const AI_COMMANDS = new Set<RibbonCommandId>([
 
 export function isRibbonCommandAvailable(id: RibbonCommandId): boolean {
   if (isLiteBuild() && AI_COMMANDS.has(id)) return false;
+  // Round Mode is not in Lite; its log can be exported only while a
+  // round is on (ending the round deletes the log).
+  // Only the desktop app updates itself, and Lite never checks.
+  if (id === 'checkForUpdates') return getElectronHost() !== null && !isLiteBuild();
+  if (id === 'toggleRoundMode') return !isLiteBuild();
+  if (id === 'exportRoundModeLog') return !isLiteBuild() && roundModeActive();
   if (FLOW_COMMANDS.has(id)) return isWindowsHost();
   if (id === 'toggleVoice' || id === 'calibrateVoice') return getElectronHost() !== null;
   // The dev console is Chromium DevTools via the Electron host; on the

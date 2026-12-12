@@ -2140,6 +2140,43 @@ function getLearnStoreOwner(): LearnStoreOwnerLike {
   return learnStoreOwner;
 }
 ipcMain.handle('host:read-learn-store', (): Promise<string> => getLearnStoreOwner().read());
+
+// ─── Round Mode ledger ────────────────────────────────────────────
+// One owner for the Round Mode state and its log (round-mode-owner.ts):
+// windows send operations, the owner writes `{userData}/round-mode.json`
+// and `round-mode-log.jsonl` and broadcasts the state. Kept apart from
+// settings so an import or reset there cannot end a round.
+interface RoundModeOwnerLike {
+  read(): Promise<string>;
+  apply(op: unknown): Promise<string>;
+  readLog(): Promise<string>;
+}
+let roundModeOwner: RoundModeOwnerLike | null = null;
+function getRoundModeOwner(): RoundModeOwnerLike {
+  if (!roundModeOwner) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require(path.join(__dirname, 'round-mode-owner.cjs')) as {
+      createRoundModeOwner(opts: {
+        dir: string;
+        info: { version: string; edition: string; platform: string };
+        onChanged: (json: string) => void;
+      }): RoundModeOwnerLike;
+    };
+    roundModeOwner = mod.createRoundModeOwner({
+      dir: app.getPath('userData'),
+      info: { version: app.getVersion(), edition: 'desktop', platform: process.platform },
+      onChanged: (json) => {
+        for (const w of BrowserWindow.getAllWindows()) {
+          if (!w.isDestroyed()) w.webContents.send('host:round-mode-changed', json);
+        }
+      },
+    });
+  }
+  return roundModeOwner;
+}
+ipcMain.handle('host:read-round-mode', (): Promise<string> => getRoundModeOwner().read());
+ipcMain.handle('host:round-op', (_event, op: unknown): Promise<string> => getRoundModeOwner().apply(op));
+ipcMain.handle('host:read-round-log', (): Promise<string> => getRoundModeOwner().readLog());
 ipcMain.handle('host:learn-op', (_event, op: unknown): Promise<string> => getLearnStoreOwner().apply(op));
 
 // ─── Multi-window: spawn + initial-doc handshake ──────────────────

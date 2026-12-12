@@ -571,7 +571,7 @@ const FLASH_MS = 1400;
  *  model request per card (sequential), one transaction (one undo)
  *  applying every card's mapping at the end. */
 export function runRepairFormatting(view: EditorView): void {
-  if (!aiGateToast()) return;
+  if (!aiGateToast('repair-formatting')) return;
   const apiKey = activeApiKey();
   const sel = view.state.selection;
   if (sel.empty) {
@@ -614,6 +614,7 @@ export function runRepairFormatting(view: EditorView): void {
           );
         }
         const reply = await callLlm({
+          route: 'repair-formatting',
           apiKey,
           system: DEFAULT_FORMAT_REPAIR_PROMPT,
           messages: [{ role: 'user', content: buildCardRequest(analysis) }],

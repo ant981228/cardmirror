@@ -1277,6 +1277,34 @@ html:has(body.pmd-speech-banner-visible) {
 .ribbon-center { flex: 1 1 auto; justify-content: center; }
 .ribbon-right { flex: 0 0 auto; }
 
+/* Round Mode toggle: one more button in the right-hand grid, in a column
+   of its own at the left of the first row (round-mode-ui.ts adds the
+   column class and an empty cell under it). Solid red while a round is
+   on, so a round in progress cannot be missed. */
+.ribbon-right-grid.pmd-round-col { grid-template-columns: repeat(3, auto); }
+.ribbon-right-grid.pmd-web-buttons.pmd-round-col { grid-template-columns: repeat(4, auto); }
+.pmd-round-mode-spacer[hidden] { display: none; }
+#ribbon button.pmd-round-mode-btn.pmd-round-mode-on,
+#ribbon button.pmd-round-mode-btn.pmd-round-mode-on:hover:not(:disabled) {
+  color: #fff;
+  background: #c62828;
+  border-color: #8e1c1c;
+  box-shadow: 0 0 0 2px rgba(198, 40, 40, 0.3);
+}
+#ribbon button.pmd-round-mode-btn.pmd-round-mode-on:hover:not(:disabled) { background: #b71c1c; }
+.pmd-round-mode-status { margin: 0.5rem 0; font-size: 0.9rem; }
+.pmd-round-mode-status-on { color: var(--pmd-c-error); font-weight: 600; }
+.pmd-round-mode-past-title { margin-top: 0.75rem; font-size: 0.85rem; color: var(--pmd-c-text-muted); }
+.pmd-round-mode-past {
+  margin: 0.3rem 0 0.4rem;
+  padding-left: 1.1rem;
+  max-height: 9rem;
+  overflow-y: auto;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.pmd-round-mode-past[hidden], .pmd-round-mode-clear-past[hidden] { display: none; }
+
 /* All ribbon buttons share the same icon-button look: square, centered
    glyph, no padding-driven asymmetry. Flexbox centering avoids
    line-height alignment quirks that leave glyphs sitting off-center. */
@@ -6495,6 +6523,13 @@ html.pmd-nav-flat .pmd-nav-type-analytic:hover .pmd-nav-label {
 .pmd-settings-row:has(+ .pmd-settings-benchmark) {
   border-bottom: none;
 }
+/* One rhythm for every hand-built block at the bottom of General: its
+   last control sits 0.75rem above the next block's divider, the same
+   gap a settings row leaves under its control. */
+.pmd-settings-round-mode,
+.pmd-settings-benchmark {
+  padding-bottom: 0.75rem;
+}
 .pmd-settings-empty {
   text-align: center;
   color: var(--pmd-c-text-faint);
@@ -6509,7 +6544,7 @@ html.pmd-nav-flat .pmd-nav-type-analytic:hover .pmd-nav-label {
    beneath the list and are only present on Electron. */
 /* Export / Import settings — bottom of the General panel. */
 .pmd-settings-backup {
-  margin-top: 1.5rem;
+  margin-top: 0.75rem;
   padding-top: 1rem;
   border-top: 1px solid var(--pmd-c-divider-faint);
   display: flex;
@@ -6536,7 +6571,8 @@ html.pmd-nav-flat .pmd-nav-type-analytic:hover .pmd-nav-label {
 }
 
 .pmd-install-info-section {
-  margin-top: 1.5rem;
+  /* The block above (the benchmark) carries the 0.75rem itself. */
+  margin-top: 0;
 }
 .pmd-install-info-divider {
   border: none;
@@ -12790,6 +12826,18 @@ textarea.pmd-text-prompt-input {
 }
 .pmd-choice-prompt-prose {
   max-width: 30rem;
+}
+/* The consequence the reader must not miss (a deletion). */
+.pmd-choice-prompt-emphasis {
+  margin: 0.6rem 0 0.2rem;
+  padding: 0.5rem 0.65rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--pmd-c-error);
+  background: var(--pmd-c-error-bg);
+  border: 1px solid var(--pmd-c-error);
+  border-radius: 4px;
 }
 .pmd-text-prompt-buttons {
   display: flex;

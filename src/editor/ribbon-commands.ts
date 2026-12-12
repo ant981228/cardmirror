@@ -4724,6 +4724,9 @@ export type RibbonCommandId =
   | 'wordCountSelection'
   | 'openShortcutsReference'
   | 'startUiTour'
+  | 'toggleRoundMode'
+  | 'checkForUpdates'
+  | 'exportRoundModeLog'
   | 'selectSimilar'
   | 'removeHyperlinks'
   | 'linkUrls'
@@ -5014,6 +5017,9 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'wordCountSelection',
   'openShortcutsReference',
   'startUiTour',
+  'toggleRoundMode',
+  'checkForUpdates',
+  'exportRoundModeLog',
   'selectSimilar',
   'removeHyperlinks',
   'linkUrls',
@@ -5247,6 +5253,9 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   wordCountSelection: 'Word Count Selection',
   openShortcutsReference: 'Open Keyboard Shortcuts',
   startUiTour: 'Take the UI Tour',
+  toggleRoundMode: 'Toggle Round Mode',
+  checkForUpdates: 'Check for CardMirror Updates',
+  exportRoundModeLog: 'Export Round Mode Log',
   selectSimilar: 'Select Similar Formatting',
   removeHyperlinks: 'Remove Hyperlinks',
   linkUrls: 'Link URLs',
@@ -5498,6 +5507,9 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   goHome: ['start screen', 'welcome screen', 'dashboard'],
   openShortcutsReference: ['hotkeys', 'key bindings', 'shortcuts'],
   startUiTour: ['tour', 'onboarding', 'walkthrough', 'coach marks', 'tutorial'],
+  toggleRoundMode: ['round mode', 'start round', 'end round', 'tournament mode', 'competition mode', 'disable ai'],
+  checkForUpdates: ['update', 'software update', 'new version', 'upgrade', 'latest version'],
+  exportRoundModeLog: ['round log', 'audit log', 'round report', 'export round', 'save round log'],
   zoomReset: ['actual size'],
   cycleTheme: ['dark mode', 'light mode', 'toggle theme', 'switch theme', 'appearance'],
   cycleTimerPreset: ['switch timer preset', 'toggle timer preset', 'next timer preset', 'change timer preset', 'timer profile', 'timer preset'],
@@ -5689,6 +5701,9 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   wordCountSelection: '',
   openShortcutsReference: '',
   startUiTour: '',
+  toggleRoundMode: '',
+  checkForUpdates: '',
+  exportRoundModeLog: '',
   selectSimilar: '',
   removeHyperlinks: '',
   linkUrls: '',
@@ -6668,6 +6683,26 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         void import('./ui-tour.js').then((m) => m.startUiTour());
+        return true;
+      };
+    case 'toggleRoundMode':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        void import('./round-mode/round-mode-ui.js').then((m) => m.toggleRoundMode());
+        return true;
+      };
+    case 'checkForUpdates':
+      // The Settings button's check, from the command bar or a key.
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        showToast('Checking for updates…');
+        void import('./update-check.js').then((m) => m.checkForUpdatesNow());
+        return true;
+      };
+    case 'exportRoundModeLog':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        void import('./round-mode/round-mode-ui.js').then((m) => m.exportRoundLog());
         return true;
       };
     case 'selectSimilar':

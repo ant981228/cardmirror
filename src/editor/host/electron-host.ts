@@ -9,6 +9,7 @@
  */
 
 import type { LearnOp } from '../learn-store.js';
+import type { RoundOp } from '../round-mode/round-store.js';
 import type { MenuRecentsPayload } from '../menu-recents.js';
 import type { UpdateChipState } from '../update-chip.js';
 import type { WindowPlaceRequest } from '../window-placement-commands.js';
@@ -334,6 +335,10 @@ interface ElectronAPI {
   historyClear?(): Promise<void>;
   deleteHistory(roomId: string): Promise<void>;
   pickHistoryFile(): Promise<string | null>;
+  readRoundMode(): Promise<string>;
+  applyRoundOp(op: RoundOp): Promise<string>;
+  readRoundLog(): Promise<string>;
+  onRoundModeChanged(handler: (json: string) => void): () => void;
   readLearnStore(): Promise<string | null>;
   applyLearnOp(op: LearnOp): Promise<string>;
   onLearnStoreChanged(handler: (json: string) => void): () => void;
@@ -1079,6 +1084,19 @@ export class ElectronHost implements Host {
 
   async pickHistoryFile(): Promise<string | null> {
     return api().pickHistoryFile();
+  }
+
+  readRoundMode(): Promise<string> {
+    return api().readRoundMode();
+  }
+  applyRoundOp(op: RoundOp): Promise<string> {
+    return api().applyRoundOp(op);
+  }
+  readRoundLog(): Promise<string> {
+    return api().readRoundLog();
+  }
+  onRoundModeChanged(handler: (json: string) => void): () => void {
+    return api().onRoundModeChanged(handler);
   }
 
   async readLearnStore(): Promise<string | null> {

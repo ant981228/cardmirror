@@ -2,7 +2,7 @@
  * AiActivity — one handle for the "AI is working" affordances: the
  * floating "Thinking…" pill AND the purple tint over the range being
  * worked on. Every AI op that mutates a doc range (repair, formatting
- * repair, card cut, highlight-down, cite creation, image alt-text…)
+ * repair, cite creation, image alt-text…)
  * should wrap its in-flight window in one of these so the two cues stay
  * in sync and the user can always see what's being worked on.
  *
@@ -30,7 +30,7 @@ export class AiActivity {
   private range: TooltipRange;
 
   /** `scope` controls the purple box: `container` outlines the enclosing
-   *  card (card cutting); `selection` draws one box around the exact
+   *  card; `selection` draws one box around the exact
    *  worked-on range (cite/text/formatting repair, image), so it isn't
    *  expanded to the whole card. */
   constructor(

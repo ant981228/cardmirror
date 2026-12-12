@@ -20,6 +20,7 @@
  */
 
 import type { LearnOp } from '../learn-store.js';
+import type { RoundOp } from '../round-mode/round-store.js';
 
 /** File-type filter for native open/save dialogs. Mirrors Electron's
  *  `dialog.FileFilter` shape so the ElectronHost can pass it
@@ -289,6 +290,19 @@ export interface Host {
    *  save, on explicit close, or after the user discards a
    *  recovery offer. No-op when no journal exists for that uid. */
   deleteJournal(uid: string): Promise<void>;
+
+  /** Round Mode ledger (round-mode/round-store.ts): the small state as
+   *  JSON. Optional so hosts without it (tests) simply have no Round
+   *  Mode storage. */
+  readRoundMode?(): Promise<string>;
+  /** Apply one Round Mode operation at the single OWNER of the ledger
+   *  (desktop: the main process; web: this tab, under a Web Lock) and
+   *  return the resulting state. */
+  applyRoundOp?(op: RoundOp): Promise<string>;
+  /** The current round's log, one record per line ('' when none). */
+  readRoundLog?(): Promise<string>;
+  /** Follow Round Mode state changes made through ANY window or tab. */
+  onRoundModeChanged?(handler: (json: string) => void): () => void;
 
   /** Read the per-user Learn store blob (flashcards, schedules, anchors,
    *  decks — the local annotation layer). `null` when none saved yet. */
