@@ -1027,37 +1027,9 @@ ipcMain.handle('host:open-files', async (event, opts: { filters?: FileFilter[] }
   return files;
 });
 
-// ── Card-cutter local plugin (experimental; NEVER bundled in the
-// release). The engine ships as a user-installed JS bundle on disk; the
-// renderer asks for its source here and runs it in its main world. ──
-function cardCutterDefaultPath(): string {
-  return path.join(app.getPath('userData'), 'plugins', 'cardcutter.global.js');
-}
-ipcMain.handle('host:cardcutter-pick-file', async (event) => {
-  const win = ownerWindow(event.sender);
-  const result = await dialog.showOpenDialog(win ?? new BrowserWindow({ show: false }), {
-    title: 'Select card-cutter engine file',
-    properties: ['openFile'],
-    filters: [{ name: 'JavaScript', extensions: ['js', 'mjs', 'cjs'] }],
-  });
-  if (result.canceled || result.filePaths.length === 0) return null;
-  return result.filePaths[0]!;
-});
-ipcMain.handle('host:cardcutter-read', async (_event, explicit: string | null) => {
-  const target =
-    (explicit && explicit.trim()) || process.env.CARDCUTTER_ENGINE || cardCutterDefaultPath();
-  try {
-    const source = await fs.readFile(target, 'utf8');
-    return { source, path: target };
-  } catch (err) {
-    return { error: (err as Error).message, path: target };
-  }
-});
-
 // ── Plugin manager (GitHub install; Obsidian model). Installed plugins
-// live in userData/plugins/<id>/ next to the legacy cardcutter file.
-// The renderer asks for a bundle's source and runs it in its main
-// world, same as the card-cutter path above. ──
+// live in userData/plugins/<id>/. The renderer asks for a bundle's
+// source and runs it in its main world. ──
 // Two-phase install: inspect stages the release in memory and returns what
 // the consent dialog needs (incl. the real owner/repo); commit writes only
 // after consent; discard drops the staged files on decline. The allowlist

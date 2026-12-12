@@ -1,6 +1,6 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // The dev server (`npm run dev`) serves from `/`, and production builds
@@ -9,23 +9,8 @@ import path from 'node:path';
 // GitHub Pages `/cardmirror/` subpath serves only a redirect stub, see
 // web-redirect/). Override with `VITE_BASE=/foo/` if deploying under a
 // subpath somewhere else.
-//
-// `@cardcutter/browser` resolves to the separately-versioned, NOT-
-// shipped card-cutter package when it's checked out alongside this
-// repo. The app imports it dev-only and dynamically (see
-// card-cutter-port.ts, `@vite-ignore`d + try/caught), so when the
-// sibling is absent the alias just never resolves — harmless.
-const cardCutterEntry = path.resolve(__dirname, '../card-cutter/src/browser.ts');
-const cardCutterStub = path.resolve(__dirname, 'src/editor/card-cutter-stub.ts');
 
 export default defineConfig(({ command }) => {
-  // The card-cutter engine is experimental and NOT shipped: a
-  // production build always resolves `@cardcutter/browser` to the
-  // in-repo no-op stub, even when the sibling package is checked out.
-  // Only the dev server wires the real engine (when present).
-  const cardCutterTarget =
-    command === 'serve' && existsSync(cardCutterEntry) ? cardCutterEntry : cardCutterStub;
-
   // The installable-PWA layer (web app manifest + offline service worker) is
   // WEB-ONLY. The Electron renderer reuses THIS build with `--base=./` (see
   // apps/desktop `build:renderer`); a service worker there is unwanted and
@@ -83,7 +68,6 @@ export default defineConfig(({ command }) => {
       // (string keys match specifiers, and these are imported
       // relatively — './llm-endpoints.js' — so path keys never hit).
       alias: [
-        { find: '@cardcutter/browser', replacement: cardCutterTarget },
         ...(isLite
           ? [
               {
@@ -171,7 +155,6 @@ export default defineConfig(({ command }) => {
         : []),
     ],
     server: {
-      fs: { allow: [path.resolve(__dirname), path.resolve(__dirname, '../card-cutter')] },
       // Pre-transform the collab chain (and the loro wasm loader
       // behind it) on dev-server start. Without this, the renderer's
       // pairing catch-up poll dynamically imports collab-ui seconds

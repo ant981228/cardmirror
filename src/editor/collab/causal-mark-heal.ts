@@ -57,8 +57,8 @@ import { LoroText, VersionVector } from 'loro-crdt';
 import type { LoroDoc, PeerID } from 'loro-crdt';
 import { guardNormalizerTr } from '../normalizer-guard.js';
 
-/** The read layers: marks that state "these exact words" (the cutter's
- *  own layer model — u / em / hl — plus shading, highlight's docx
+/** The read layers: marks that state "these exact words" (the
+ *  u / em / hl layers, plus shading, highlight's docx
  *  shadow). comment_range is deliberately NOT here: a comment anchors a
  *  REGION, and growing over interior edits is its correct behavior. */
 export const CAUSALLY_GOVERNED_MARKS: ReadonlySet<string> = new Set([

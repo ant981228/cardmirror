@@ -1726,29 +1726,6 @@ export interface Settings {
    *  Untagged cards are always in scope. Stored normalized
    *  (lowercased). Global + persisted. */
   quickCardActiveTags: string[];
-  /** Master switch for the experimental AI card-cutter. Hidden and
-   *  OFF by default; flipped on only via the console command
-   *  `window.__cardcutter('on')`. When on, the card-cutter ribbon
-   *  commands + shortcuts activate and the Card Cutter settings tab
-   *  appears (with a Disable button that flips this back off). The
-   *  cutting logic itself lives in the separately-versioned
-   *  @cardmirror/card-cutter package, loaded dev-only. */
-  cardCutterEnabled: boolean;
-  /** Card-cutter: absolute path to the engine bundle to load (packaged
-   *  builds only). Empty = use CARDCUTTER_ENGINE env or the default
-   *  userData/plugins/cardcutter.global.js location. */
-  cardCutterEnginePath: string;
-  /** Card-cutter: emphasis style. FIXED at 'voice' — the setting has no
-   *  UI anymore (the other variants tested worse, and we only present
-   *  options with multiple valid choices). The key survives because the
-   *  port ships it to the engine and the engine keeps the variants; if
-   *  a better variant ever emerges, re-add the UI, not a new key. */
-  cardCutterEmphasisStyle: 'voice' | 'independent' | 'minimal';
-  /** Card-cutter: which read-length chip the cut panel opens with.
-   *  0 = Efficient (no limit) — today's behaviour; otherwise one of the
-   *  panel's presets (8/12/20/30s at the user's reader WPM). A legacy
-   *  free-number value snaps to the nearest preset at panel open. */
-  cardCutterReadTimeSec: number;
 
   /** Plugins: master switch for the plugin system (the registry, boot
    *  loading of enabled plugins, and the manage-plugins UI). Off by
@@ -2168,10 +2145,6 @@ const DEFAULTS: Settings = {
   openReplacesUntitled: false,
   showHideSlotButton: false,
   quickCardActiveTags: [],
-  cardCutterEnabled: false,
-  cardCutterEnginePath: '',
-  cardCutterEmphasisStyle: 'voice',
-  cardCutterReadTimeSec: 0,
   pluginsEnabled: false,
   pluginCommunityInstalls: false,
   pairingEnabled: false,
@@ -2369,9 +2342,6 @@ export interface SettingMeta {
     | 'translationConfig'
     | 'multiDocLayoutMode'
     | 'mobileLayout'
-    | 'cardCutterReadTime'
-    | 'cardCutterEnginePath'
-    | 'cardCutterDisable'
     | 'pairingOwnCode'
     | 'pairingAccount'
     | 'pairingMirror'
@@ -2406,8 +2376,7 @@ export interface SettingMeta {
    *  layout choice) that would be noise next to real commands. The
    *  settings dialog still shows it. */
   searchHidden?: boolean;
-  /** When set, the row only renders while this boolean setting is on.
-   *  Used to hide the console-gated card-cutter rows until enabled. */
+  /** When set, the row only renders while this boolean setting is on. */
   revealWhen?: keyof Settings;
   /** Floor for `kind: 'number'` editors — the input's `min` and the
    *  clamp applied on change. Defaults to 0 when unset. */
@@ -4403,38 +4372,6 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'comments-ai',
     dependsOn: 'aiFeaturesEnabled',
   },
-  // ─── Card Cutter (experimental; console-gated, hidden until on) ──
-  {
-    key: 'cardCutterReadTimeSec',
-    label: 'Default read length',
-    description:
-      'Which read-length option the cut panel opens with. Efficient cuts as tight as the content allows with no fixed cap; a seconds cap trims the read to fit at your reader words-per-minute. Every cut can still override this in the panel.',
-    kind: 'cardCutterReadTime',
-    category: 'comments-ai',
-    searchHidden: true,
-    revealWhen: 'cardCutterEnabled',
-  },
-  {
-    key: 'cardCutterEnginePath',
-    label: 'Engine file',
-    description:
-      'Path to the card-cutter engine bundle this build loads (packaged installs only — the engine is never shipped with the app). Leave empty to use the CARDCUTTER_ENGINE environment variable, or the default plugins location in the app data folder. Reload after changing.',
-    kind: 'cardCutterEnginePath',
-    category: 'comments-ai',
-    electronOnly: true,
-    searchHidden: true,
-    revealWhen: 'cardCutterEnabled',
-  },
-  {
-    key: 'cardCutterEnabled',
-    label: 'Disable the card cutter',
-    description:
-      'Turns the experimental card cutter back off, hides its ribbon commands and shortcuts, and removes this settings tab. Re-enable with the console command.',
-    kind: 'cardCutterDisable',
-    category: 'comments-ai',
-    searchHidden: true,
-    revealWhen: 'cardCutterEnabled',
-  },
   {
     key: 'pairingEnabled',
     label: 'Enable collaboration',
@@ -5579,16 +5516,6 @@ function sanitize(s: Settings): Settings {
     quickCardActiveTags: Array.isArray(s.quickCardActiveTags)
       ? s.quickCardActiveTags.filter((t): t is string => typeof t === 'string')
       : [],
-    cardCutterEnabled: s.cardCutterEnabled === true,
-    cardCutterEnginePath:
-      typeof s.cardCutterEnginePath === 'string' ? s.cardCutterEnginePath : '',
-    // Fixed at 'voice' regardless of any persisted legacy choice — the
-    // variant UI is gone; see the model comment.
-    cardCutterEmphasisStyle: 'voice',
-    cardCutterReadTimeSec:
-      typeof s.cardCutterReadTimeSec === 'number' && s.cardCutterReadTimeSec > 0
-        ? Math.min(120, Math.max(3, Math.round(s.cardCutterReadTimeSec)))
-        : DEFAULTS.cardCutterReadTimeSec,
 
     pluginsEnabled: !isLiteBuild() && s.pluginsEnabled === true,
     pluginCommunityInstalls: s.pluginCommunityInstalls === true,

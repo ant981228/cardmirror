@@ -5,7 +5,7 @@
  * (`PLUGIN_INSTALL_ALLOWLIST` in apps/desktop/src/plugin-manager.ts):
  * plugins are FULL-TRUST code, so arbitrary-repo installs stay behind a
  * deliberate, undiscoverable step — `window.__plugins('community-on')`
- * from the console, same pattern as the card-cutter switch. The flag
+ * from the console. The flag
  * persists as a setting and is re-armed into MAIN each boot; main holds
  * the enforcement, the renderer only requests the unlock. The dev
  * "Load plugin from file…" path is independent of this gate.

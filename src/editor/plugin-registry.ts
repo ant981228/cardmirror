@@ -3,8 +3,8 @@
  * (loaded by the desktop host) calls `window.__registerCardMirrorPlugin`
  * with a versioned definition; the registry validates it, mints the
  * plugin's capability api object, and indexes its commands so the
- * ribbon/palette/keymap chokepoints can find them. Card-cutter-port
- * precedent: if nothing registers, everything stays inert.
+ * ribbon/palette/keymap chokepoints can find them. If nothing
+ * registers, everything stays inert.
  */
 import { showToast } from './toast.js';
 import type { CardMirrorPluginApi } from './plugin-api.js';

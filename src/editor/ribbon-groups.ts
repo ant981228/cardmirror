@@ -319,10 +319,6 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
     commands: ['toggleVoice', 'calibrateVoice'],
   },
   {
-    title: 'Card cutter',
-    commands: ['openCardCutter', 'addCutterContext', 'openCutterGuidance'],
-  },
-  {
     title: 'Reading',
     commands: ['toggleReadingMarker'],
   },

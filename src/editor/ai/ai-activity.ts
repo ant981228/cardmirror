@@ -57,7 +57,7 @@ export class AiActivity {
     this.tip.setRange(range);
   }
 
-  /** Name the current pipeline stage in the pill (card cutter). */
+  /** Name the current pipeline stage in the pill. */
   setStage(stage: string | null): void {
     this.tip.setStage(stage);
   }

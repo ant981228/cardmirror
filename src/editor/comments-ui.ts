@@ -178,19 +178,10 @@ type CardTypeChipKind =
   | 'qa'
   | 'cloze'
   | 'ai'
-  | 'note'
-  | 'cutter-section'
-  | 'cutter-guidance';
+  | 'note';
 function makeCardTypeChip(kind: CardTypeChipKind): HTMLElement {
   const chip = document.createElement('span');
-  // Cutter-context notes reuse the note tone (green) — they ARE notes,
-  // just ones the cutter reads; the label carries the distinction.
-  const tone =
-    kind === 'qa' || kind === 'cloze'
-      ? 'flashcard'
-      : kind === 'cutter-section' || kind === 'cutter-guidance'
-      ? 'note'
-      : kind;
+  const tone = kind === 'qa' || kind === 'cloze' ? 'flashcard' : kind;
   chip.className = `pmd-card-type-chip is-${tone}`;
   chip.textContent =
     kind === 'qa'
@@ -199,10 +190,6 @@ function makeCardTypeChip(kind: CardTypeChipKind): HTMLElement {
       ? 'Cloze'
       : kind === 'ai'
       ? 'AI'
-      : kind === 'cutter-section'
-      ? 'Context'
-      : kind === 'cutter-guidance'
-      ? 'Guidance'
       : kind === 'note'
       ? 'Note'
       : 'Comment';
@@ -644,18 +631,10 @@ export class CommentsColumn {
     const unanchoredAi = aiThreads.filter((t) => !fcRangeMap.has(t.threadId));
 
     // Private notes (local annotation layer) — same resolution + range
-    // sharing as AI threads, keyed by noteId. The cutter's file-guidance
-    // note is anchorless BY DESIGN (it's about the whole file), so it
-    // renders pinned at the top of the flow, never in the Unanchored
-    // broken-anchor footer.
+    // sharing as AI threads, keyed by noteId.
     const notes = docId ? learnStore.notesForDoc(docId) : [];
-    const guidanceNotes = notes.filter((n) => n.kind === 'cutter-guidance');
-    const anchoredNotes = notes.filter(
-      (n) => fcRangeMap.has(n.noteId) && n.kind !== 'cutter-guidance',
-    );
-    const unanchoredNotes = notes.filter(
-      (n) => !fcRangeMap.has(n.noteId) && n.kind !== 'cutter-guidance',
-    );
+    const anchoredNotes = notes.filter((n) => fcRangeMap.has(n.noteId));
+    const unanchoredNotes = notes.filter((n) => !fcRangeMap.has(n.noteId));
 
     if (
       state.threads.size === 0 &&
@@ -765,10 +744,6 @@ export class CommentsColumn {
         cardId: n.noteId,
         sortKey: r ? r.from : Number.MAX_SAFE_INTEGER,
       });
-    }
-    // File-guidance note(s) pin above everything document-anchored.
-    for (const n of guidanceNotes) {
-      items.push({ id: NOTE_PREFIX + n.noteId, kind: 'note', cardId: n.noteId, sortKey: -1 });
     }
     items.sort((x, y) => x.sortKey - y.sortKey);
 
@@ -1754,13 +1729,8 @@ export class CommentsColumn {
     const note = learnStore.getNote(noteId);
     if (!note) return; // vanished — next render drops it
 
-    const chipKind: CardTypeChipKind = note.kind ?? 'note';
-    const emptyPlaceholder =
-      note.kind === 'cutter-guidance'
-        ? 'How should cards in this file be cut? (strategy, antecedents, what to prioritize)'
-        : note.kind === 'cutter-section'
-        ? 'Why this section matters to cuts (optional — the text itself is the context)'
-        : 'Write a note';
+    const chipKind: CardTypeChipKind = 'note';
+    const emptyPlaceholder = 'Write a note';
 
     if (note.comments.length === 0) {
       card.appendChild(this.buildThreadHeader(makeCardTypeChip(chipKind), note.createdAt, () => this.deleteNote(noteId)));

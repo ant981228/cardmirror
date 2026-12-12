@@ -997,19 +997,6 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildMobileLayoutEditor());
       return row;
-    } else if (meta.kind === 'cardCutterReadTime') {
-      row.appendChild(text);
-      row.appendChild(buildCardCutterReadTimeRadio());
-      return row;
-    } else if (meta.kind === 'cardCutterDisable') {
-      row.appendChild(text);
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'pmd-settings-btn';
-      btn.textContent = 'Disable card cutter';
-      btn.addEventListener('click', () => settings.set('cardCutterEnabled', false));
-      row.appendChild(btn);
-      return row;
     } else if (meta.kind === 'number') {
       // Inline: the numeric input sits on the right of the label, like
       // toggles / text inputs. Falls through to `row.appendChild(label)`
@@ -1499,47 +1486,6 @@ class SettingsModal {
         wrap.appendChild(addRow);
       };
       render();
-      row.appendChild(text);
-      row.appendChild(wrap);
-      return row;
-    } else if (meta.kind === 'cardCutterEnginePath') {
-      // Like `folder`, but picks a FILE (the engine bundle) via the
-      // native file dialog. electronOnly, so the host is always present.
-      const wrap = document.createElement('div');
-      wrap.className = 'pmd-settings-folder';
-      const pathEl = document.createElement('span');
-      pathEl.className = 'pmd-settings-folder-path';
-      const refreshPath = (): void => {
-        const value = settings.get(meta.key) as string;
-        setPathCell(pathEl, value || '(default location)');
-        pathEl.classList.toggle('pmd-settings-folder-empty', !value);
-      };
-      refreshPath();
-      const browseBtn = document.createElement('button');
-      browseBtn.type = 'button';
-      browseBtn.className = 'pmd-settings-btn';
-      browseBtn.textContent = 'Browse…';
-      browseBtn.addEventListener('click', () => {
-        void (async (): Promise<void> => {
-          const electron = getElectronHost();
-          if (!electron?.cardCutterPickFile) return;
-          const picked = await electron.cardCutterPickFile();
-          if (picked == null) return;
-          settings.set(meta.key, picked as never);
-          refreshPath();
-        })();
-      });
-      const clearBtn = document.createElement('button');
-      clearBtn.type = 'button';
-      clearBtn.className = 'pmd-settings-btn';
-      clearBtn.textContent = 'Clear';
-      clearBtn.addEventListener('click', () => {
-        settings.set(meta.key, '' as never);
-        refreshPath();
-      });
-      wrap.appendChild(pathEl);
-      wrap.appendChild(browseBtn);
-      wrap.appendChild(clearBtn);
       row.appendChild(text);
       row.appendChild(wrap);
       return row;
@@ -6568,44 +6514,6 @@ function buildFileSearchTiebreakEditor(): HTMLElement {
     labelText.className = 'pmd-multi-doc-layout-mode-row-label';
     labelText.textContent = o.label;
     row.appendChild(labelText);
-    wrap.appendChild(row);
-  }
-  return wrap;
-}
-
-/** Radio for the default read length — the same five options as the
- *  cut panel's chips (0 = Efficient / no limit), with the word counts
- *  computed at the user's reader WPM so the labels match what the
- *  panel will show. */
-function buildCardCutterReadTimeRadio(): HTMLElement {
-  const wrap = document.createElement('div');
-  wrap.className = 'pmd-heading-mode-editor';
-  const readers = settings.get('readers');
-  const wpm = readers[0]?.wpm && readers[0].wpm > 0 ? readers[0].wpm : 350;
-  const options: [number, string][] = [
-    [0, 'Efficient — no limit (default)'],
-    ...[8, 12, 20, 30].map(
-      (sec): [number, string] => [sec, `\u2264 ${sec}s \u00b7 ~${Math.round((sec * wpm) / 60)} words`],
-    ),
-  ];
-  const groupName = `pmd-cardCutterReadTimeSec-${Math.random().toString(36).slice(2, 8)}`;
-  const current = settings.get('cardCutterReadTimeSec');
-  for (const [value, label] of options) {
-    const row = document.createElement('label');
-    row.className = 'pmd-heading-mode-row';
-    const input = document.createElement('input');
-    input.type = 'radio';
-    input.name = groupName;
-    input.value = String(value);
-    input.checked = current === value;
-    input.addEventListener('change', () => {
-      if (input.checked) settings.set('cardCutterReadTimeSec', value);
-    });
-    row.appendChild(input);
-    const span = document.createElement('span');
-    span.className = 'pmd-heading-mode-row-label';
-    span.textContent = label;
-    row.appendChild(span);
     wrap.appendChild(row);
   }
   return wrap;

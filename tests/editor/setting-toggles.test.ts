@@ -46,8 +46,6 @@ describe('toggleableSettingMetas', () => {
     const keys = metas.map((m) => String(m.key));
     expect(keys).toContain('smartQuotes');
     expect(keys).toContain('editorSpellcheck');
-    // kind:'toggle' but searchHidden — must not become a command.
-    expect(keys).not.toContain('cardCutterMorphologyShaving');
   });
 
   it('honors host gating (electronOnly / windowsOnly / webOnly)', () => {

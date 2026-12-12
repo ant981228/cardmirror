@@ -9,12 +9,9 @@
  *   - Verbatim Flow commands work only on the Windows desktop (the COM
  *     bridge is Windows-only); off Windows they'd toast "Windows-only".
  *   - Voice control is desktop-only.
- *   - The opt-in card-cutter commands (all three: cut, context, guidance)
- *     stay invisible until the experiment is enabled.
  *
  * This gates *visibility* only. The keymap still binds every command — the
- * commands themselves self-guard (Flow toasts, the cutter command falls
- * through when off), so a stale user override never does harm. Conflict
+ * commands themselves self-guard (Flow toasts), so a stale user override never does harm. Conflict
  * detection in the keybindings editor likewise scans the full id set, not
  * this filtered one, so a hidden command's binding still blocks reuse.
  */
@@ -47,16 +44,6 @@ const COLLAB_COMMANDS = new Set<RibbonCommandId>([
   'collabEndSession',
 ]);
 
-/** The card-cutter experiment's commands — every one of them, not just the
- *  launcher: the context / guidance commands were listed (and rebindable)
- *  while the experiment was off, a no-op with a visible name. Keep this in
- *  step with the 'Card cutter' ribbon group (a test pins it). */
-const CUTTER_COMMANDS = new Set<RibbonCommandId>([
-  'openCardCutter',
-  'addCutterContext',
-  'openCutterGuidance',
-]);
-
 /** Commands that exist to talk to an AI provider — absent in Lite.
  *  (repairParagraphIntegrity is LOCAL doc repair and stays.) */
 const AI_COMMANDS = new Set<RibbonCommandId>([
@@ -85,7 +72,6 @@ export function isRibbonCommandAvailable(id: RibbonCommandId): boolean {
       (typeof navigator !== 'undefined' && !!navigator.clipboard?.readText)
     );
   }
-  if (CUTTER_COMMANDS.has(id)) return settings.get('cardCutterEnabled') === true;
   // Browsers can't minimize their own window — desktop only.
   if (id === 'minimizeWindow') return getElectronHost() !== null;
   // Switching between windows is a desktop thing; in the three-pane

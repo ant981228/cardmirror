@@ -236,12 +236,6 @@ interface ElectronAPI {
   flowPull?(): Promise<FlowResult>;
   flowCreate?(templatePath?: string): Promise<FlowResult>;
   flowStartHost?(): Promise<FlowResult>;
-  /** Card-cutter local plugin (experimental; optional so an older
-   *  preload tolerates its absence). */
-  cardCutterPickFile?(): Promise<string | null>;
-  cardCutterLoad?(
-    enginePath?: string | null,
-  ): Promise<{ ok: boolean; path?: string; error?: string }>;
   /** Plugin manager (GitHub install; optional so an older preload
    *  tolerates its absence). Install is two-phase: inspect stages the
    *  release main-side and returns consent-dialog facts; commit writes
@@ -739,22 +733,6 @@ export class ElectronHost implements Host {
   }
   async flowStartHost(): Promise<FlowResult> {
     return (await api().flowStartHost?.()) ?? { ok: false, error: 'unsupported' };
-  }
-
-  /** Card-cutter local plugin: pick the engine file / load it from disk
-   *  into the renderer. No-ops gracefully on an older preload. */
-  async cardCutterPickFile(): Promise<string | null> {
-    return (await api().cardCutterPickFile?.()) ?? null;
-  }
-  async cardCutterLoad(
-    enginePath?: string | null,
-  ): Promise<{ ok: boolean; path?: string; error?: string }> {
-    return (
-      (await api().cardCutterLoad?.(enginePath ?? null)) ?? {
-        ok: false,
-        error: 'card-cutter loading unsupported by this build',
-      }
-    );
   }
 
   /** Plugin manager (GitHub install). No-ops gracefully on an older

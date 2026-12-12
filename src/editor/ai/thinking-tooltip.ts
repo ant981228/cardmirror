@@ -1,7 +1,7 @@
 /**
  * Floating "Thinking…" pill shown while an AI request is in flight.
  * Shared by every AI feature that doesn't have its own side-panel
- * placeholder — cite-creator, repair, the card cutter, generate-alt-
+ * placeholder — cite-creator, repair, generate-alt-
  * text, generate-table-from-image, etc.
  *
  * Positioning: the pill hugs the LEFT edge of the editor, vertically
@@ -120,7 +120,7 @@ export class ThinkingTooltip {
   private view: EditorView | null = null;
   private range: TooltipRange = { from: 0, to: 0 };
   /** When set, the pill names the current stage instead of cycling
-   *  generic activities (used by the card cutter). A gerund phrase like
+   *  generic activities. A gerund phrase like
    *  "pruning for redundancy". */
   private stageText: string | null = null;
   private readonly onScroll = (): void => this.reposition();
@@ -268,7 +268,7 @@ export class ThinkingTooltip {
   }
 
   private currentText(): string {
-    // Stage narration (card cutter, cite reformat) overrides the
+    // Stage narration (cite reformat) overrides the
     // generic activity — composed by the shared persona-aware line so
     // a configured persona name shows here too, not a hardcoded Clod.
     if (this.stageText) {

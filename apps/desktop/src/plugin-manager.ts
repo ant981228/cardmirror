@@ -2,8 +2,8 @@
  * Plugin install/update from GitHub releases (Obsidian model).
  * A plugin repo publishes two release assets: `cardmirror-plugin.json`
  * (manifest) and `plugin.js` (built bundle). Installed plugins live in
- * userData/plugins/<id>/ — one directory per plugin, next to the
- * legacy cardcutter.global.js FILE, which listInstalled skips.
+ * userData/plugins/<id>/ — one directory per plugin; listInstalled
+ * skips loose files there.
  */
 import { app } from 'electron';
 import { promises as fs } from 'node:fs';
@@ -153,7 +153,7 @@ async function downloadAsset(release: GithubRelease, name: string): Promise<stri
  * installer only accepts repos on this list — its current purpose is
  * delivering the ebb integration plugin. Community/arbitrary-repo installs
  * unlock via the console flag (`setCommunityInstallsUnlocked`, wired to a
- * renderer console command like the card-cutter switch); the dev
+ * renderer console command); the dev
  * "Load plugin from file…" path stays as the session-only escape hatch.
  * Enforced HERE in main so the renderer can't bypass it.
  */
@@ -439,7 +439,7 @@ export async function listInstalled(): Promise<InstalledPluginInfo[]> {
   }
   const out: InstalledPluginInfo[] = [];
   for (const e of entries) {
-    if (!e.isDirectory()) continue; // skips cardcutter.global.js
+    if (!e.isDirectory()) continue; // loose files are not plugins
     try {
       const raw = await fs.readFile(path.join(pluginsRootDir(), e.name, MANIFEST_NAME), 'utf8');
       const v = validateManifest(JSON.parse(raw));

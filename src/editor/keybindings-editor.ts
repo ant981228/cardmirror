@@ -585,7 +585,7 @@ export function buildKeybindingsEditor(): HTMLElement {
     list.className = 'pmd-keybindings-list';
     for (const group of RIBBON_GROUPS) {
       // Skip commands not available in this context (Flow off Windows,
-      // voice off desktop, the cutter while disabled) — and the whole
+      // voice off desktop) — and the whole
       // group if nothing in it is available.
       const ids = group.commands.filter(isRibbonCommandAvailable);
       if (ids.length === 0) continue;
