@@ -141,6 +141,31 @@ in each release, see `CHANGELOG.md`.
   roles it defers to `endSessionFlow`. End is `endSessionFlow` unchanged.
 - Tests: `tests/editor/send-pill-actions.test.ts`.
 
+### Changed: saving moves a file to the top of recents
+
+- Recents were written on open, Save As and exports only
+  (`recordRecent`). An in-place save and an autosave never touched the
+  list, so it meant "recently opened".
+- `recordRecentSave(file, { auto })` (recents-store.ts): a manual save
+  always moves the file to the top; an autosave does at most once per
+  `AUTOSAVE_RECENT_INTERVAL_MS` (5 minutes) per file and writes nothing
+  when the file is already first. Called from the manual save and forced
+  overwrite paths (index.ts) and from both `onAutosaved` handlers
+  (single-doc and each three-pane record).
+- The cap stays at 10. `lastOpenedAt` keeps its name and now means the
+  last time the entry moved to the top.
+- **Exports.** The three derived-copy paths (custom Save As copy, the
+  silent send/read export, marked cards) called `recordRecent` "so the
+  file is reachable", spending places on the list of ten. They now call
+  `recordRecentExport`: a second list (`pmd-recent-exports`, cap
+  `MAX_RECENT_EXPORTS` = 5) with its own subscribers and storage-event
+  sync. The home screen shows it as **Recent exports** below Sessions
+  (hidden while empty, its own Clear), with the same rows and reopen
+  callback as Recent. `removeRecent` prunes a missing file from both.
+  Not added to the native Open Recent menu.
+- Tests: `tests/editor/recents-store.test.ts`,
+  `tests/editor/home-screen-exports.test.ts`.
+
 ### Fixed: undo of a multi-move reorder in a session (PR #124, @Jaydewg)
 
 - **Cause.** Loro's UndoManager cannot undo a step holding two or more

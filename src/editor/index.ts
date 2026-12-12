@@ -146,7 +146,7 @@ import { openBulkCompress, runCompressSingleFileWeb } from './bulk-compress-ui.j
 import { bulkCompressEnabled } from './bulk-compress-gate.js';
 import { openClean, runCleanSingleFileWeb } from './clean-ui.js';
 import { homeScreen, type HomeScreenCallbacks } from './home-screen.js';
-import { recordRecent, removeRecent, listRecents, clearRecents, subscribeRecents, type RecentFile } from './recents-store.js';
+import { recordRecent, recordRecentExport, recordRecentSave, removeRecent, listRecents, clearRecents, subscribeRecents, type RecentFile } from './recents-store.js';
 import { buildMenuRecents } from './menu-recents.js';
 import {
   reportWindowWorkspace,
@@ -6689,6 +6689,8 @@ const singleDocHost: DocumentHost = new DocumentHost(
       announceSavedToSiblingWindows();
       flashSaveSuccess();
       reportAutosaveSuccess();
+      // A saved file is a recent file (throttled: see recents-store).
+      recordRecentSave(singleDocHost, { auto: true });
     },
     onAutosaveFailure: (err) => reportAutosaveFailure(singleDocHost.displayName, err),
     // An attempt handles its own write errors, but a throw from its
@@ -8949,12 +8951,10 @@ async function runSaveAsFlowInner(): Promise<boolean> {
         ...(typeof file.handle === 'string' && file.handle ? { nearPath: file.handle } : {}),
       });
       if (!result) return false;
-      // Still surface the new file in recents so it's reachable.
-      recordRecent({
-        handle: typeof result.handle === 'string' ? result.handle : null,
-        filename: result.name,
-        format: choice.format,
-      });
+      // A copy, not the working document: it goes on the home screen's
+      // Recent exports list so it is reachable without taking a place
+      // among the files being worked on.
+      recordRecentExport({ handle: result.handle, filename: result.name, format: choice.format });
       flashSaveSuccess();
       markNonPristineStarter();
       return true;
@@ -9094,13 +9094,10 @@ async function runSilentExportFlow(spec: SilentExportSpec): Promise<boolean> {
       });
     }
     if (!result) return false;
-    // Surface the export in recents so it's reachable, but never touch
-    // the working doc's identity / dirty state (it's a derived copy).
-    recordRecent({
-      handle: typeof result.handle === 'string' ? result.handle : null,
-      filename: result.name,
-      format,
-    });
+    // Surface the export (Recent exports on the home screen) so it's
+    // reachable, but never touch the working doc's identity / dirty
+    // state (it's a derived copy).
+    recordRecentExport({ handle: result.handle, filename: result.name, format });
     flashSaveSuccess();
     markNonPristineStarter();
     return true;
@@ -9228,11 +9225,8 @@ export async function runSaveMarkedCardsFlow(): Promise<boolean> {
       });
     }
     if (!result) return false;
-    recordRecent({
-      handle: typeof result.handle === 'string' ? result.handle : null,
-      filename: result.name,
-      format,
-    });
+    // An export of the working document: Recent exports, not Recent.
+    recordRecentExport({ handle: result.handle, filename: result.name, format });
     flashSaveSuccess();
     markNonPristineStarter();
     return true;
@@ -9374,6 +9368,7 @@ async function saveActiveForcingDisk(): Promise<void> {
   if (outcome.kind !== 'saved') return;
   flashSaveSuccess();
   reportAutosaveSuccess();
+  recordRecentSave(activeFile(), { auto: false });
 }
 
 /** Pill action "Keep their changes": replace the in-memory document
@@ -9553,6 +9548,10 @@ async function runSaveFlowInner(): Promise<boolean> {
     flashSaveSuccess();
     markNonPristineStarter();
     reportAutosaveSuccess();
+    // Saving puts the file at the top of recents. (A save that landed on
+    // a conflicted copy already recorded the copy through adoptFile; this
+    // names the same file again, which is a no-op move.)
+    recordRecentSave(activeFile(), { auto: false });
     return true;
   }
   {

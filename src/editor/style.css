@@ -4634,6 +4634,13 @@ html.pmd-home-active #speech-doc-banner {
 .pmd-home-sessions-section {
   margin-top: 1.1rem;
 }
+/* Recent exports — below Sessions; spaced like it. Rows are Recent's. */
+.pmd-home-exports-section {
+  margin-top: 1.1rem;
+}
+.pmd-home-exports-section[hidden] {
+  display: none;
+}
 .pmd-home-sessions {
   display: flex;
   flex-direction: column;

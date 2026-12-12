@@ -56,6 +56,17 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
+- **Recent files follow what you save, not only what you open.** Saving
+  a file now moves it to the top of the Recent list on the home screen
+  (and File → Open Recent on a Mac). Autosave does the same, at most
+  once every five minutes per file. Before, only opening a file or using
+  Save As moved it, so a file you had been editing all day could slide
+  down or off the list.
+- **Exports get their own list.** Send, read, marked and custom copies
+  used to be added to Recent, where each one pushed a working file off
+  the list. They now appear under **Recent exports** on the home screen,
+  below Sessions, showing the five newest. Opening one from there works
+  as before.
 - **Co-editing: a very large reorder asks first.** In a session, a
   reorder that moves more than 300 items at once (alphabetizing or
   dragging several hundred headings) can't be undone, so CardMirror now

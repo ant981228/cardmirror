@@ -95,7 +95,7 @@ import {
   captureFocusForDialog,
 } from './text-prompt.js';
 import { showToast } from './toast.js';
-import { recordRecent } from './recents-store.js';
+import { recordRecent, recordRecentSave } from './recents-store.js';
 import { reportWindowWorkspace, type WorkspaceDoc } from './workspace-store.js';
 import { slotPlanForSpeech } from './arrange-plan.js';
 import { maybeDecryptForOpen, OpenCancelledError } from './open-encrypted.js';
@@ -4308,6 +4308,8 @@ function buildDocRecord(
             const views = anchor.record.group?.records ?? [anchor.record];
             if (views.some((r) => r.owner.isActive(r))) flashSaveSuccess();
             reportAutosaveSuccess();
+            // A saved file is a recent file (throttled: see recents-store).
+            recordRecentSave(anchor.record.host, { auto: true });
           },
           onAutosaveFailure: (err) => reportAutosaveFailure(anchor.record.host.displayName, err),
           // One guard-line throw must not kill this record's autosave for
