@@ -32,6 +32,7 @@ import {
 } from '../../src/editor/collab/undo-guard.js';
 import { SESSION_MAX_REORDER_MOVES, SESSION_UNDO_STEPS } from '../../src/editor/collab/collab-ui.js';
 import { plannedReorderMoves } from '../../src/editor/collab/reorder-moves.js';
+import { buildMoveTransaction } from '../../src/editor/drag-controller.js';
 import { createLoroPeers, settle, docOf, cardNode, findText, type LoroPeer } from './_loro-helpers.js';
 
 declare global {
@@ -511,5 +512,47 @@ describe('undo of a multi-move reorder (one move per undo step)', () => {
     expect(r.asked).toEqual([]);
     expect(outline(A.doc())).toEqual(sortedNames(8));
     A.destroy();
+  });
+
+  it('a drag is held and confirmed like Alphabetize: the real move transaction, one dispatch', async () => {
+    // The drag controller dispatches ONE transaction (buildMoveTransaction)
+    // and nothing after it depends on that edit having landed, so holding
+    // it for the dialog is safe. Five cards dragged past fifteen is five
+    // moves: the shorter side of the swap is what moves.
+    const names = sortedNames(20);
+    const r = await limitedRig(docOf(...names.map((t) => cardNode(t, [`${t} body`]))), 2, { maxMoves: 3, ask: true });
+    const [A, B] = r.peers as [LoroPeer, LoroPeer];
+    const kids: Array<{ from: number; to: number }> = [];
+    A.doc().forEach((n, pos) => kids.push({ from: pos, to: pos + n.nodeSize }));
+    const dragged = kids.slice(0, 5).map((k) => ({ from: k.from, to: k.to }));
+    const tr = buildMoveTransaction(A.view.state, dragged as never, A.doc().content.size)!;
+    expect(plannedReorderMoves(A.doc(), tr.doc)).toBe(5);
+    A.view.dispatch(tr);
+    await settle();
+    expect(outline(A.doc()), 'held').toEqual(names);
+    expect(r.asked.map((a) => [a.moves, a.max])).toEqual([[5, 3]]);
+    expect(r.asked[0]!.proceed()).toBe(true);
+    await settle();
+    await tick();
+    const want = [...names.slice(5), ...names.slice(0, 5)];
+    expect(outline(A.doc())).toEqual(want);
+    // The caret lands where the drag put it: the top of the dropped run.
+    expect(A.view.state.selection.$from.node(1).firstChild!.textContent).toBe(names[0]);
+    expect(r.said).toEqual([]);
+    await sync(r.peers);
+    expect(outline(B.doc())).toEqual(want);
+    expect(A.doc().eq(B.doc())).toBe(true);
+
+    // A short drag in the same session is not asked about and undoes.
+    const kids2: Array<{ from: number; to: number }> = [];
+    A.doc().forEach((n, pos) => kids2.push({ from: pos, to: pos + n.nodeSize }));
+    const short = buildMoveTransaction(A.view.state, [kids2[19]!] as never, 0)!;
+    A.view.dispatch(short);
+    await settle();
+    expect(r.asked).toHaveLength(1);
+    expect(outline(A.doc())[0]).toBe(want[19]);
+    expect(await press(r, 0, 'undo')).toBe(true);
+    expect(outline(A.doc())).toEqual(want);
+    for (const p of r.peers) p.destroy();
   });
 });
