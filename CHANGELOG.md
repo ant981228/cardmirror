@@ -5,7 +5,7 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
-## Unreleased
+## 1.20.1 — 2026-12-13
 
 Thanks to Ethan Wu (@EthanWu1) for the search, outline, co-editing,
 Reading view and tag fixes in this release.
