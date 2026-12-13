@@ -69,6 +69,23 @@ function clickPromptButton(label: string): void {
   btn.click();
 }
 
+/** Click a prompt button that appears after something asynchronous (a
+ *  refused stream, say): wait for it instead of guessing how long that
+ *  takes. A fixed pause was too short on a slow CI runner once, and the
+ *  test failed with the prompt a moment from showing. */
+async function clickPromptButtonWhenShown(label: string, timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      clickPromptButton(label);
+      return;
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+      await sleep(25);
+    }
+  }
+}
+
 /** Start a session, clicking through the confirm-on-start dialog (names the
  *  doc; "Start Session" / Cancel). Mirrors how the end flow is driven below. */
 async function startSession(deps: Parameters<typeof collabUi.startSessionFlow>[0]): Promise<void> {
@@ -994,9 +1011,9 @@ describe('spectators through the UI flows (view-only sessions, 2026-10-24)', () 
     try {
       const joined = await collabUi.joinSessionWithCode(depsF, shareCode);
       expect(joined).toBe(true); // REST half; the stream 409s with a view pass
-      await sleep(300);
-      // The editor session is torn down and the offer is up.
-      clickPromptButton('Watch');
+      // The editor session is torn down and the offer comes up once the
+      // stream has been refused.
+      await clickPromptButtonWhenShown('Watch');
       await sleep(400);
       expect(collabCopresenceFor('doc-F')?.role).toBe('spectator');
       expect(mock.viewerCount(decoded.roomId)).toBe(1);
