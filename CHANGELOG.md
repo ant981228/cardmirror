@@ -63,6 +63,12 @@ see `DETAILED_CHANGELOG.md`.
   any combination of modifier keys, optionally with one more key such as
   a letter.
 
+### Changed
+
+- **The home screen says hello.** The line under the app's name is now
+  one of a handful of short greetings, a different one each time the
+  home screen appears.
+
 ### Fixed
 
 - **"Highlight underlined text only" left punctuation out.** With the

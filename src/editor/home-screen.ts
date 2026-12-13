@@ -57,6 +57,7 @@ import { endRoomOnRelay } from './collab/collab-relay.js';
 import { promptForRouteChoice } from './text-prompt.js';
 import { showToast } from './toast.js';
 import { buildHomeTips, type HomeTipsHandle } from './home-tips.js';
+import { pickHomeGreeting } from './home-greetings.js';
 
 export interface HomeScreenCallbacks {
   newDoc: () => void;
@@ -114,6 +115,8 @@ class HomeScreen {
   private exportsEl!: HTMLDivElement;
   private learnEl!: HTMLDivElement;
   private backBtn!: HTMLButtonElement;
+  private tagline!: HTMLParagraphElement;
+  private greeting: string | null = null;
   private callbacks: HomeScreenCallbacks | null = null;
   private tips: HomeTipsHandle | null = null;
   private unsubscribe: (() => void) | null = null;
@@ -182,10 +185,10 @@ class HomeScreen {
     version.title = `CardMirror version ${appVersion}`;
     title.appendChild(version);
     header.appendChild(title);
-    const tagline = document.createElement('p');
-    tagline.className = 'pmd-home-tagline';
-    tagline.textContent = 'Open a document to start, or pick up where you left off.';
-    header.appendChild(tagline);
+    this.tagline = document.createElement('p');
+    this.tagline.className = 'pmd-home-tagline';
+    this.greet();
+    header.appendChild(this.tagline);
     // Update button — the status-bar chip is under the overlay, so an
     // update would otherwise need a document open to install. Hidden
     // until the host reports one.
@@ -464,6 +467,7 @@ class HomeScreen {
     this.backBtn.hidden = !this.canReturnToDoc;
     if (this.visible) return;
     this.visible = true;
+    this.greet();
     this.root.hidden = false;
     document.documentElement.classList.add('pmd-home-active');
     document.addEventListener('keydown', this.onKeyDown);
@@ -476,6 +480,12 @@ class HomeScreen {
     void this.renderSessions();
     this.renderLearn();
     this.notifyVisibility(true);
+  }
+
+  /** Put a fresh greeting under the app's name. */
+  private greet(): void {
+    this.greeting = pickHomeGreeting(this.greeting);
+    this.tagline.textContent = this.greeting;
   }
 
   hide(): void {

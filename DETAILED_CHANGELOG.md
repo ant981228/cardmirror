@@ -7,6 +7,14 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Changed: home-screen greeting
+
+- The tagline under the app's name is picked from `HOME_GREETINGS`
+  (`src/editor/home-greetings.ts`, sixteen lines, the old instruction
+  among them) by `pickHomeGreeting`, once when the home screen is built
+  and again on every `show()`. It never repeats the one it replaces. No
+  setting, and nothing depends on the time or date.
+
 ### Added: Downfile (experimental)
 
 - Released as experimental. It depends on the copy keeping roughly the
