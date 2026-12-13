@@ -6313,7 +6313,7 @@ function mountView(doc: PMNode, threads: Thread[] = [], prebuilt?: EditorState):
       // outline mid-double-click.
       if (tx.docChanged && !isBenchmarkActive()) {
         needsCommentsGC = true;
-        scheduleHeavyUpdate();
+        scheduleHeavyUpdate(isSyncOrigin(tx));
         // Keep the nav pane's cached heading positions in lockstep with the doc
         // so the caret-tracking below compares against current positions, not
         // the pre-edit ones the debounced rebuild hasn't refreshed yet —
@@ -6355,7 +6355,7 @@ function mountView(doc: PMNode, threads: Thread[] = [], prebuilt?: EditorState):
       // debounced via the column's own scheduleRender (matches the
       // 200ms heavy-update cadence).
       if (commentsColumn && (tx.docChanged || commentsKey.getState(next) !== prevCommentsState)) {
-        commentsColumn.scheduleRender();
+        commentsColumn.scheduleRender(isSyncOrigin(tx));
       }
       // Cursor → active-thread tracking. `threadIdAtCursor` reads
       // the cursor's marks (O(1)); `setActiveThread` with the default
@@ -6524,17 +6524,28 @@ const HEAVY_UPDATE_DELAY_MS = 200;
  *  the doc actually moved, never per keystroke. */
 let needsCommentsGC = false;
 
-function scheduleHeavyUpdate(): void {
+/** Whether the burst of edits now waiting on the heavy update includes
+ *  one from a co-editing partner. Only such a burst gets a maximum
+ *  wait (see scheduleHeavyUpdate). */
+let heavyBurstHasPartnerEdit = false;
+
+function scheduleHeavyUpdate(fromPartner = false): void {
+  if (fromPartner) heavyBurstHasPartnerEdit = true;
   if (pendingHeavyUpdate !== null) cancelIdle(pendingHeavyUpdate);
   // Schedule via requestIdleCallback (setTimeout fallback) so the
   // nav / word-count / GC burst runs only when the browser has frame
   // budget to spare — a fixed timer would fire regardless of whether
-  // the browser is busy and collide with paint frames. Passing the
-  // replaced handle keeps the burst's max wait: a partner's batches
-  // (about every 120ms) never leave a 200ms gap, and the outline must
-  // not stay stale for as long as they keep typing.
+  // the browser is busy and collide with paint frames.
+  //
+  // Your own typing waits for a real pause, however long the burst:
+  // this work is the dominant cost on a big document and must stay off
+  // the typing path. A partner's batches (about every 120ms) are
+  // different. They never leave a 200ms gap, and the outline must not
+  // stay stale for as long as the partner keeps typing, so a burst that
+  // includes one keeps its deadline by passing the replaced handle.
   pendingHeavyUpdate = scheduleIdle(() => {
     pendingHeavyUpdate = null;
+    heavyBurstHasPartnerEdit = false;
     if (!view) return;
     navPanel.update(view.state.doc);
     // Re-apply the caret highlight now that `update()` has rebuilt
@@ -6554,7 +6565,7 @@ function scheduleHeavyUpdate(): void {
       needsCommentsGC = false;
       gcOrphanThreads(view);
     }
-  }, HEAVY_UPDATE_DELAY_MS, pendingHeavyUpdate);
+  }, HEAVY_UPDATE_DELAY_MS, heavyBurstHasPartnerEdit ? pendingHeavyUpdate : null);
 }
 
 /** Journal-carried on-disk baselines for docs about to mount from a

@@ -4044,6 +4044,9 @@ function buildDocRecord(
   applyZoomToTarget(editorEl, settings.get('defaultZoomPct'));
   const navEl = document.createElement('div');
   navEl.className = 'pmd-pane-nav-host';
+  /** Whether the burst of edits waiting on this pane's heavy update
+   *  includes one from a co-editing partner (see the dispatch below). */
+  let heavyBurstHasPartnerEdit = false;
 
   // Resolve this record's uid up front so the editor state can be built for it.
   // A session's collab binding attaches ONLY to its owning uid, so a pane opened
@@ -4147,11 +4150,15 @@ function buildDocRecord(
         // parity with single-doc, and it must run before the debounced
         // rebuild refreshes lastSeenIds. Fold only; that rebuild paints.
         if (isSyncOrigin(tx)) record.navPanel.foldSyncedHeadings(tx);
+        // Only a burst that includes a partner's edit gets a maximum
+        // wait; your own typing waits for a pause (see index.ts).
+        if (isSyncOrigin(tx)) heavyBurstHasPartnerEdit = true;
         if (record.heavyUpdateTimer !== null) {
           cancelIdle(record.heavyUpdateTimer);
         }
         record.heavyUpdateTimer = scheduleIdle(() => {
           record.heavyUpdateTimer = null;
+          heavyBurstHasPartnerEdit = false;
           try {
             record.navPanel.update(view.state.doc);
             // Re-apply against the rebuilt entries (fresh positions) so a
@@ -4169,7 +4176,7 @@ function buildDocRecord(
           // have moved panes (`sendDocToSlotN`); refreshing the old
           // slot would leave this pane's count stale.
           record.owner.refreshWordCount();
-        }, 200, record.heavyUpdateTimer); // keeps the burst's max wait (see index.ts)
+        }, 200, heavyBurstHasPartnerEdit ? record.heavyUpdateTimer : null);
       }
       // Selection-only changes refresh just this pane's word-count
       // readout so the read time reflects the selection immediately,

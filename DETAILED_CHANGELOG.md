@@ -7,6 +7,45 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Contributed fixes (Ethan Wu, @EthanWu1)
+
+Seven small changes taken from `EthanWu1/cardmirror`, each with its own
+test; his commits are kept as written.
+
+- **Search phrase tiers** (`file-search.ts` `matchTier`): two tiers
+  between prefix and word-start for the query's words together and in
+  order (at a word start, then anywhere). Multi-word queries only.
+- **Search palette placement** (`paletteHorizontalPlacement`): same
+  centring and width, then clamped 8px inside the window.
+- **Stale outline rows** (`NavigationPanel.liveEntry`): a row's `pos` is
+  trusted only while the heading there still carries the row's id;
+  otherwise the id is looked up in the live doc, and the action is a
+  no-op when it is gone. Covers Delete, Cut, Copy, Select, live view and
+  linked copy creation, and nav drags.
+- **Synced headings fold without painting**
+  (`NavigationPanel.foldSyncedHeadings`): a sync-origin transaction that
+  cannot have added a heading skips the heading walk; one that can folds
+  only the headings it carried and leaves the paint to the debounced
+  update already queued.
+- **`body.pmd-comments-open`** replaces three
+  `body:has(#comments-column:not([hidden]))` rules, which made Chromium
+  re-style the body subtree on every `hidden` change anywhere
+  (`visibility-classes.ts` mirrors the attribute with a
+  MutationObserver).
+- **Cite and emphasis marks are stripped from structural textblocks**
+  (tag, analytic, pocket, hat, block, undertag) by the named-style
+  normalizer, live and in the static helper the importer and HTML paste
+  use.
+- **Maximum wait on the heavy update** (`scheduleIdle(cb, delay, prev,
+  maxWait)`): a caller that passes the handle it replaces keeps that
+  burst's deadline (1s). Changed from the contributed version: the
+  single-pane and three-pane heavy updates and
+  `CommentsColumn.scheduleRender` pass `prev` ONLY for a burst that
+  includes a sync-origin (partner) transaction. A burst of local typing
+  passes none and waits for a real pause, as before: this work is the
+  dominant per-edit cost on a large document and was moved off the
+  typing path on purpose.
+
 ### Fixed: a launch that lands on the wrong edition is passed to the running one
 
 - Editions that share a data folder exclude each other through the

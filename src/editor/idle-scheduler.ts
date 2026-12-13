@@ -17,7 +17,7 @@
  * is a monolithic main-thread block (the palette's file parses) use
  * it so the work can never be forced into an active typing burst.
  *
- * The quiet period is bounded. A caller that passes the handle it is
+ * The quiet period can be bounded. A caller that passes the handle it is
  * replacing (`prev`) keeps that burst's deadline: an edit stream with
  * no `delay` gap still runs the work `maxWait` ms after its first edit,
  * plus at most `delay` for the idle frame. A partner's co-edit batches
@@ -25,6 +25,11 @@
  * outline, word count and comments could stay stale for as long as
  * the partner kept typing. Callers null their handle when the work
  * runs, so the next burst starts a fresh deadline.
+ *
+ * The heavy-update callers pass `prev` only for a burst that includes
+ * a partner's edit. A burst of the user's own typing passes none, so
+ * it waits for a real pause however long it runs: the work is the
+ * dominant cost on a large document and stays off the typing path.
  */
 
 export interface IdleHandle {

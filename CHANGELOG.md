@@ -7,8 +7,35 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
+Thanks to Ethan Wu (@EthanWu1) for the search, outline, co-editing
+and tag fixes in this release.
+
+### Changed
+
+- **Search ranks an exact phrase first.** Searching for "nuclear war"
+  now puts "Escalation to nuclear war" above "War with Russia goes
+  nuclear", which only has both words somewhere. One-word searches rank
+  as before.
+
 ### Fixed
 
+- **Deleting from the outline could remove the wrong section while
+  co-editing.** If a partner deleted or moved a heading and you used its
+  old row in the outline before the outline refreshed (Delete, Cut, Copy,
+  a drag), the action landed on the section that had taken its place.
+  The row now finds its own heading, and does nothing if it is gone.
+- **Typing lagged while a co-editing partner typed** in a large shared
+  document. Each batch of the partner's edits rebuilt the whole outline.
+- **The outline, word count and comments stayed stale for as long as a
+  partner kept typing.** They now catch up about once a second during a
+  partner's edits. Your own typing still waits for a pause, as before.
+- **Showing or hiding any menu or panel was slow with a large document
+  open.** The browser was restyling the whole document each time.
+- **Tags and headings pasted or imported from Word could look like
+  cites or emphasis.** Some Word files put Cite or Emphasis styling on a
+  whole tag; that styling no longer comes along.
+- **The search bar could hang off the edge of the window** when opened
+  from a narrow pane, such as the right pane in three-pane.
 - **Double-clicking a file did nothing when a different edition of
   CardMirror was already open** (desktop). Two editions installed on one
   computer, such as CardMirror and CardMirror Lite, share their settings

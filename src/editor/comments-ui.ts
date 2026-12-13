@@ -570,6 +570,7 @@ export class CommentsColumn {
 
   /** Idle-callback handle for `scheduleRender`. */
   private renderTimer: IdleHandle | null = null;
+  private renderBurstHasPartnerEdit = false;
 
   /** Debounced variant of `render()` — used by callers driven by
    *  `dispatchTransaction` (cursor moves, doc edits) so the O(doc)
@@ -580,13 +581,17 @@ export class CommentsColumn {
    *  when the user briefly stops typing. Direct user actions
    *  (toggle, add comment, click a card) call `render` immediately
    *  for snappy feedback. */
-  scheduleRender(): void {
+  scheduleRender(fromPartner = false): void {
+    if (fromPartner) this.renderBurstHasPartnerEdit = true;
     if (this.renderTimer !== null) cancelIdle(this.renderTimer);
-    // Passing the replaced handle keeps the burst's max wait.
+    // A burst that includes a co-editing partner's edit keeps its
+    // deadline (the replaced handle), so a partner typing nonstop can't
+    // hold the column stale. Your own typing still waits for a pause.
     this.renderTimer = scheduleIdle(() => {
       this.renderTimer = null;
+      this.renderBurstHasPartnerEdit = false;
       this.render();
-    }, 200, this.renderTimer);
+    }, 200, this.renderBurstHasPartnerEdit ? this.renderTimer : null);
   }
 
   render(): void {
