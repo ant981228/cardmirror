@@ -9,7 +9,7 @@ in each release, see `CHANGELOG.md`.
 
 ### Contributed fixes (Ethan Wu, @EthanWu1)
 
-Seven small changes taken from `EthanWu1/cardmirror`, each with its own
+Nine small changes taken from `EthanWu1/cardmirror`, each with its own
 test; his commits are kept as written.
 
 - **Search phrase tiers** (`file-search.ts` `matchTier`): two tiers
@@ -45,6 +45,19 @@ test; his commits are kept as written.
   passes none and waits for a real pause, as before: this work is the
   dominant per-edit cost on a large document and was moved off the
   typing path on purpose.
+- **Reading-view overlays** live on the slot body, not in the view.
+  `disposeReaderView(view)` (no dispatch) now runs before `view.destroy()`
+  on both three-pane close paths and in single-doc `mountView`, which
+  also clears `readerViewOn` so the button matches the new document;
+  `ReaderController.reattach()` re-homes the overlays when a document
+  moves slots; `relayout()` hides them once the strip is gone.
+- **Reference relay (`relay/server.py`)**: a stream opened with a `sid`
+  the room already holds evicts that older stream before the cap check
+  (`_room_stream_owners`), and any one room stream closes after
+  `MAX_STREAM_LIFETIME_SECONDS` (default 1800, 0 disables).
+  `relay/test_server.py` runs the endpoint in a real uvicorn against
+  SQLite. The production relay is separate code and already replaced a
+  same-`sid` stream; it has no lifetime cap and none was added.
 
 ### Fixed: a launch that lands on the wrong edition is passed to the running one
 

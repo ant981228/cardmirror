@@ -7,8 +7,8 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
-Thanks to Ethan Wu (@EthanWu1) for the search, outline, co-editing
-and tag fixes in this release.
+Thanks to Ethan Wu (@EthanWu1) for the search, outline, co-editing,
+Reading view and tag fixes in this release.
 
 ### Changed
 
@@ -36,6 +36,17 @@ and tag fixes in this release.
   whole tag; that styling no longer comes along.
 - **The search bar could hang off the edge of the window** when opened
   from a narrow pane, such as the right pane in three-pane.
+- **Reading view left its page arrows, margins and page counter
+  behind** when you closed the document, opened another file over it, or
+  moved it to another pane. The Reading view button also stayed lit over
+  a document that was not in Reading view.
+- **Self-hosted relay: a full co-editing session could turn its own
+  people away.** If someone's connection dropped without the server
+  noticing, their old place stayed taken and their reconnect was refused
+  as "room is full". A reconnect now takes back its own place. The
+  self-hosted relay also closes any one session stream after 30 minutes
+  (the app reconnects by itself); set `MAX_STREAM_LIFETIME_SECONDS=0` to
+  turn that off. The official relay already handled reconnects this way.
 - **Double-clicking a file did nothing when a different edition of
   CardMirror was already open** (desktop). Two editions installed on one
   computer, such as CardMirror and CardMirror Lite, share their settings
