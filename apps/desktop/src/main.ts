@@ -4167,7 +4167,9 @@ if (passingOn) {
   app.quit();
 } else {
   writeRunningInstance(app.getPath('userData'), describeSelf(process.execPath, app.isPackaged));
-  sweepPassFolders(os.tmpdir());
+  // Scratch folders are only ever made on macOS; look for leftovers
+  // there, and not while the app is still starting.
+  if (process.platform === 'darwin') setTimeout(() => sweepPassFolders(os.tmpdir()), 30_000).unref();
   // Another instance was launched (typically by the OS handing
   // us a file via "Open with"). Argv contains the new instance's
   // command line; mine the file path out of it and open it in a
