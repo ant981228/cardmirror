@@ -5,6 +5,36 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed: a launch that lands on the wrong edition is passed to the running one
+
+- Editions that share a data folder exclude each other through the
+  single-instance lock, but Electron only forwards a launch between
+  two runs of the SAME program. A file associated with the edition that
+  was not running was dropped: on Windows the two do not see each other
+  as the same application, and on macOS the path arrives as an
+  `open-file` event that a refused process never receives (a process
+  whose `requestSingleInstanceLock()` fails never becomes ready; checked
+  with a minimal app).
+- `apps/desktop/src/instance-handoff.ts`. The lock holder writes
+  `running-instance.json` (its program path, and whether it is
+  packaged) into the data folder. A process that finds a different,
+  packaged program recorded starts that program with the file, then
+  quits; that start is same-program, so the usual `second-instance` /
+  `open-file` path delivers it.
+  - Windows, Linux: after the lock is refused, with the file from argv.
+  - macOS: decided BEFORE asking for the lock (`holderAlive` reads the
+    pid from the `SingletonLock` link). The process moves `userData`
+    and `sessionData` to a scratch folder in the temp directory so it
+    can finish launching without touching the shared profile, takes
+    `open-file`, runs `open -a <bundle> <file>`, and quits. Scratch
+    folders are removed on exit and swept on the next normal start.
+  - A development run is never a target (it cannot be started by path).
+- Tried for real on macOS with two packaged copies on a throwaway data
+  folder: with a file, and with none (the running copy comes forward).
+  Not run on Windows or Linux.
+
 ## 1.20.0 — 2026-12-13
 
 ### Changed: home-screen greeting

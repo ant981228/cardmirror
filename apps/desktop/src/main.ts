@@ -44,7 +44,7 @@ import {
   nativeImage,
 } from 'electron';
 import { decideNavigation, decideWindowOpen } from './navigation-guard.js';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { autoUpdater } from 'electron-updater';
 import { bundlePathFromExe, launchSwapHelper, macBundleSelfUpdatable } from './mac-swap-update.js';
 import { registerVoiceIpc } from './voice/ipc';
@@ -118,6 +118,16 @@ import {
 } from './session-history-file.js';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
+import {
+  describeSelf,
+  handoffCommand,
+  holderAlive,
+  PASS_FOLDER_PREFIX,
+  readRunningInstance,
+  runHandoff,
+  sweepPassFolders,
+  writeRunningInstance,
+} from './instance-handoff.js';
 import { gzip as zlibGzip, gunzip as zlibGunzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import {
@@ -2102,6 +2112,9 @@ async function pruneHistoryFiles(): Promise<void> {
 }
 
 void app.whenReady().then(() => {
+  // A process that lost the single-instance lock is only passing
+  // through (it may linger a moment to hand a file on).
+  if (!gotLock) return;
   // Lite enforcement, desktop edition: the CSP equivalent. Every
   // http(s)/ws request from ANY renderer session is cancelled at the
   // network layer — "does not talk to the internet" as a property of
@@ -4090,10 +4103,71 @@ function startAutoUpdate(): void {
 // lock, a previous CardMirror process is already running and
 // will receive the file path via the `second-instance` event
 // below — bail out of this process cleanly.
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
+/** Set in a process that is only passing a launch on (see
+ *  instance-handoff.ts) while it waits to learn which file it was
+ *  started for. */
+let offerLaunchFile: ((filePath: string) => void) | null = null;
+
+/** macOS: a different program already holds the data folder. We do
+ *  not ask for the lock at all (a refused process never finishes
+ *  launching, so it would never be told its file). We finish launching
+ *  on a scratch data folder, so nothing of the running copy's is
+ *  touched, take the `open-file` event, start the running program with
+ *  that file, and leave. Returns whether this process is doing that. */
+function passLaunchOnMac(): boolean {
+  if (process.platform !== 'darwin') return false;
+  const dataDir = app.getPath('userData');
+  if (!holderAlive(dataDir)) return false;
+  const self = describeSelf(process.execPath, app.isPackaged);
+  const other = readRunningInstance(dataDir);
+  if (!handoffCommand(other, self, null)) return false;
+  const scratch = mkdtempSync(path.join(os.tmpdir(), PASS_FOLDER_PREFIX));
+  app.setPath('userData', scratch);
+  app.setPath('sessionData', scratch);
+  let done = false;
+  const finish = (file: string | null): void => {
+    if (done) return;
+    done = true;
+    offerLaunchFile = null;
+    const cmd = handoffCommand(other, self, file);
+    if (cmd) runHandoff(cmd);
+    // Chromium is still writing as the app quits; clear the scratch
+    // folder at the very end, and let the next normal start sweep any
+    // that survived.
+    process.once('exit', () => {
+      try {
+        rmSync(scratch, { recursive: true, force: true });
+      } catch {
+        /* swept later */
+      }
+    });
+    app.quit();
+  };
+  offerLaunchFile = finish;
+  // The file arrives as an `open-file` event just before the app is
+  // ready; with none, just bring the running copy forward.
+  void app.whenReady().then(() => setTimeout(() => finish(pendingLaunchFile), 300));
+  setTimeout(() => finish(pendingLaunchFile), 5000);
+  return true;
+}
+
+const passingOn = passLaunchOnMac();
+const gotLock = !passingOn && app.requestSingleInstanceLock();
+if (passingOn) {
+  // Waiting for the file; see passLaunchOnMac.
+} else if (!gotLock) {
+  // Windows and Linux name the file on the command line, so a refused
+  // process can pass it on at once. When the running copy is this same
+  // program, Electron has already delivered the launch to it.
+  const self = describeSelf(process.execPath, app.isPackaged);
+  const other = readRunningInstance(app.getPath('userData'));
+  const cmd =
+    process.platform === 'darwin' ? null : handoffCommand(other, self, pickFileFromArgv(process.argv));
+  if (cmd) runHandoff(cmd);
   app.quit();
 } else {
+  writeRunningInstance(app.getPath('userData'), describeSelf(process.execPath, app.isPackaged));
+  sweepPassFolders(os.tmpdir());
   // Another instance was launched (typically by the OS handing
   // us a file via "Open with"). Argv contains the new instance's
   // command line; mine the file path out of it and open it in a
@@ -4116,6 +4190,11 @@ if (!gotLock) {
 // path and consume it inside whenReady if we're not ready yet.
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
+  if (offerLaunchFile) {
+    offerLaunchFile(filePath);
+    return;
+  }
+  if (!gotLock) return;
   if (app.isReady()) {
     void openExternalFile(filePath);
   } else {
@@ -4124,6 +4203,7 @@ app.on('open-file', (event, filePath) => {
 });
 
 void app.whenReady().then(() => {
+  if (!gotLock) return;
   // One-time cleanup: the retired cross-window debug probe appended to
   // this log without bound in every user profile; remove it on sight.
   void fs

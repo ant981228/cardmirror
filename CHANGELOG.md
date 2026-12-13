@@ -5,6 +5,18 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed
+
+- **Double-clicking a file did nothing when a different edition of
+  CardMirror was already open** (desktop). Two editions installed on one
+  computer, such as CardMirror and CardMirror Lite, share their settings
+  and only one can be open at a time. If the file was set to open with
+  the one that wasn't running, nothing happened. Now the file opens in
+  the one that is running, and starting the second edition by itself
+  brings the running one to the front.
+
 ## 1.20.0 — 2026-12-13
 
 ### Added
