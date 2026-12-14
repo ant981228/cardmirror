@@ -53,12 +53,12 @@ export const BASE_MODEL: PinnedFile = {
 
 /** Bumped whenever a retrained adapter ships; the folder is named for
  *  it, so an update downloads fresh and the old one is swept. */
-export const ADAPTER_VERSION = '1';
+export const ADAPTER_VERSION = '3';
 export const ADAPTER: PinnedFile = {
-  file: 'adapter-1.lora.gguf',
-  url: `${MODEL_RELEASE}/adapter-1.lora.gguf`,
-  sha256: 'f8cbca7599e2363294077394aa280e2866844a8d1667ce92c86fbeea43ab5555',
-  bytes: 12_799_040,
+  file: 'adapter-3.lora.gguf',
+  url: `${MODEL_RELEASE}/adapter-3.lora.gguf`,
+  sha256: 'b05d05a0ae56b0553e42cb5e7f1a7fe373f088931f53167b16b9adc8d0441219',
+  bytes: 38_396_512,
 };
 
 /** Pinned llama.cpp build. The adapter was validated on exactly this

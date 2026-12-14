@@ -16,6 +16,7 @@ import {
   LlmError,
 } from '../../src/editor/ai/llm.js';
 import { settings, SETTING_METADATA } from '../../src/editor/settings.js';
+import { requestCite } from '../../src/editor/ai/cite-creator.js';
 import * as hostIndex from '../../src/editor/host/index.js';
 
 const MESSAGES = [{ role: 'user' as const, content: 'Smith 2024' }];
@@ -219,5 +220,21 @@ describe('local model for cites — replies and failures', () => {
     stubHost({ ok: true, status: 200, body: '<html>', retryAfter: null });
     const err = await call();
     expect(err.kind).toBe('parse');
+  });
+
+  it('requestCite cleans PDF soft hyphens, uses compact LOCAL_CITE_PROMPT, and restores verbatim URLs', async () => {
+    localOn();
+    const url = 'https://www.brookings.edu/articles/test-slug/';
+    const replyBlock =
+      `[[CITE]]\nGraham Allison 24, Harvard, "Title," Brookings, 02/06/2024, ${url.replace('test-slug', 'test-slgu')}\n` +
+      `[[TOKENS]]\nAllison 24\n[[END]]`;
+    const ipc = stubHost(ok({ choices: [{ message: { content: `<think>\n\n</think>\n\n${replyBlock}` }, finish_reason: 'stop' }] }));
+    const res = await requestCite('', `Gra\u00ADham Allison\n02/06/2024\n${url}`, 'custom cloud prompt ignored');
+    const sent = JSON.parse((ipc.mock.calls[0] as unknown as [{ body: string }])[0].body);
+    expect(sent.messages[0].content).toContain('[[CITE]]');
+    expect(sent.messages[0].content).not.toBe('custom cloud prompt ignored');
+    expect(sent.messages[1].content).toBe(`Graham Allison\n02/06/2024\n${url}`);
+    expect(res.cite).toContain(url);
+    expect(res.tokens).toEqual(['Allison 24']);
   });
 });

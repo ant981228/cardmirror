@@ -9,6 +9,13 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
+- **The local cite model is more accurate.** A retrained model handles
+  two authors, "et al." for three or more, organization authors,
+  undated cites, all-caps titles and titles in other languages much
+  better, and keeps access dates and page numbers. It is a 38 MB
+  download and takes about a third of a second longer per cite. If you
+  already use the local cite model, the status bar will offer the
+  update. Thanks to Tyler Vergho (@tvergho) for training it.
 - **Updates to the local cite model no longer interrupt it.** When a
   new version of CardMirror comes with a newer cite model, the one you
   already downloaded keeps working. A "Cite model update available"

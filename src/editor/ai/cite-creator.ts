@@ -36,7 +36,7 @@ import {
   activeApiKey,
   usesLocalModel,
 } from './llm.js';
-import { LOCAL_CITE_PROMPT, finishLocalCite } from './local-cite.js';
+import { cleanLocalCiteInput, finishLocalCiteBlock, resolveLocalCitePrompt } from './local-cite.js';
 import { AiActivity } from './ai-activity.js';
 import { claimRegion } from './edit-coordinator.js';
 import { showToast } from '../toast.js';
@@ -131,9 +131,11 @@ export function resolveCitePrompt(template: string, now: Date = new Date()): str
 
 /** One cite request, either way it can be answered. On the cloud
  *  provider the model formats the cite under `systemPrompt`. The local
- *  model was trained to write the built-in style under its own fixed
- *  instruction (see local-cite.ts), so `systemPrompt` — and with it any
- *  custom cite prompt — is not used there. */
+ *  model (`adapter-3.lora.gguf`) was trained directly on the compact
+ *  `LOCAL_CITE_PROMPT` and emits the same `[[CITE]]`/`[[TOKENS]]`
+ *  delimited block, so custom user cite prompts stay cloud-only while
+ *  local requests share `parseCiteResponse` plus deterministic URL,
+ *  date, typo, and hallucination checks (see `local-cite.ts`). */
 export async function requestCite(
   apiKey: string,
   raw: string,
@@ -143,17 +145,12 @@ export async function requestCite(
     const reply = await callLlm({
       apiKey,
       route: 'cite',
-      system: LOCAL_CITE_PROMPT,
+      system: resolveLocalCitePrompt(),
       temperature: 0,
       maxTokens: 600,
-      messages: [{ role: 'user', content: raw }],
+      messages: [{ role: 'user', content: cleanLocalCiteInput(raw) }],
     });
-    const built = finishLocalCite(raw, reply.text);
-    // Same invisible-character scrub the cloud path applies, so the
-    // cite's length matches what the editor will actually render.
-    const cite = sanitizeCiteText(built.cite).trim();
-    const tokens = built.tokens.map((t) => sanitizeCiteText(t).replace(/^ +/, ''));
-    return { cite, tokens };
+    return finishLocalCiteBlock(raw, parseCiteResponse(reply.text));
   }
   const reply = await callLlm({
     apiKey,
