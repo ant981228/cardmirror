@@ -13,28 +13,37 @@
  *   text-models/            the base model — shared, see runtime.ts
  *   cite-adapter/<version>/ the cite fine-tune
  *   cite-engine/<build>/    llama.cpp, unpacked
- * Older adapter versions and engine builds are swept once the current
- * one is complete.
+ *
+ * A build can pin a newer adapter, engine or base than the one on
+ * disk. The installed set then keeps answering, a status-bar pill and
+ * the settings row offer the update, and the older files are removed
+ * only once the pinned set is complete and no request is using them.
  */
-import { app, ipcMain } from 'electron';
+import { app, dialog, ipcMain } from 'electron';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import { localLlmChat, type LocalLlmChatResult } from '../local-llm.js';
+import { onModelUpdateChipAction, setModelUpdateChip } from '../model-update-chip.js';
 import {
   ADAPTER,
   ADAPTER_VERSION,
   BASE_MODEL,
   ENGINE_BUILD,
   downloadPinned,
+  earlierSet,
   engineAsset,
   findServerBinary,
   pinnedPresent,
+  pinnedSet,
   serverArgs,
   startFailure,
   sha256File,
+  writeAdapterBaseNote,
+  type InstalledSet,
   type PinnedFile,
+  type SetLocations,
 } from './runtime.js';
 
 /** Stop the server after this long without a request. */
@@ -71,13 +80,28 @@ function enginePresent(): boolean {
 function ready(): boolean {
   return enginePresent() && pinnedPresent(adapterDir(), ADAPTER) && pinnedPresent(textModelsDir(), BASE_MODEL);
 }
-function pendingDownloadMB(): number {
+function locations(): SetLocations {
+  return { engineRoot: engineRoot(), adapterRoot: adapterRoot(), textModelsDir: textModelsDir() };
+}
+/** What the server runs on: the pinned set once it is complete, until
+ *  then whatever an earlier build left. */
+function activeSet(): InstalledSet | null {
+  return pinnedSet(locations()) ?? earlierSet(locations());
+}
+/** An earlier set is in use and this build pins something newer. */
+function updatePending(): boolean {
+  return !ready() && hostEngine() !== null && earlierSet(locations()) !== null;
+}
+function pendingDownloadBytes(): number {
   const engine = hostEngine();
-  const bytes =
+  return (
     (enginePresent() || !engine ? 0 : engine.bytes) +
     (pinnedPresent(adapterDir(), ADAPTER) ? 0 : ADAPTER.bytes) +
-    (pinnedPresent(textModelsDir(), BASE_MODEL) ? 0 : BASE_MODEL.bytes);
-  return Math.round(bytes / 1e6);
+    (pinnedPresent(textModelsDir(), BASE_MODEL) ? 0 : BASE_MODEL.bytes)
+  );
+}
+function pendingDownloadMB(): number {
+  return Math.round(pendingDownloadBytes() / 1e6);
 }
 
 // ─── Download ─────────────────────────────────────────────────────
@@ -85,9 +109,25 @@ function pendingDownloadMB(): number {
 type Part = 'engine' | 'adapter' | 'model';
 let downloadInFlight = false;
 
-function progressTo(sender: Electron.WebContents, part: Part) {
+const CHIP_ID = 'cite';
+const CHIP_LABEL = 'cite model';
+/** Set while an update (not a first download) is being fetched: the
+ *  bytes it started with, and those of the parts already finished. */
+let updateRun: { total: number; done: number } | null = null;
+
+function refreshChip(): void {
+  if (updateRun) return;
+  setModelUpdateChip(CHIP_ID, CHIP_LABEL, updatePending() ? { state: 'available', sizeMB: pendingDownloadMB() } : null);
+}
+
+function progressTo(sender: Electron.WebContents | null, part: Part) {
   return (p: { receivedBytes: number; totalBytes: number; verifying?: boolean }): void => {
-    if (sender.isDestroyed()) return;
+    if (updateRun) {
+      const got = updateRun.done + Math.min(p.receivedBytes, p.totalBytes);
+      const percent = Math.max(0, Math.min(100, Math.floor((got / Math.max(1, updateRun.total)) * 100)));
+      setModelUpdateChip(CHIP_ID, CHIP_LABEL, { state: 'downloading', percent });
+    }
+    if (!sender || sender.isDestroyed()) return;
     sender.send('cite-model:download-progress', {
       part,
       pct: Math.min(100, Math.floor((p.receivedBytes / p.totalBytes) * 100)),
@@ -117,7 +157,7 @@ function sweepExcept(root: string, keep: string): void {
 
 /** Archive to a staging folder, verified, unpacked, and moved into
  *  place only when the server binary is really there. */
-async function downloadEngine(sender: Electron.WebContents, asset: PinnedFile): Promise<void> {
+async function downloadEngine(sender: Electron.WebContents | null, asset: PinnedFile): Promise<void> {
   const root = engineRoot();
   const stage = path.join(root, `${ENGINE_BUILD}.extract`);
   fs.mkdirSync(root, { recursive: true });
@@ -133,10 +173,9 @@ async function downloadEngine(sender: Electron.WebContents, asset: PinnedFile): 
     fs.rmSync(path.join(root, asset.file), { force: true });
     fs.rmSync(stage, { recursive: true, force: true });
   }
-  sweepExcept(root, ENGINE_BUILD);
 }
 
-async function installAdapter(sender: Electron.WebContents): Promise<void> {
+async function installAdapter(sender: Electron.WebContents | null): Promise<void> {
   const local = process.env.CARDMIRROR_CITE_ADAPTER_FILE;
   if (local) {
     if ((await sha256File(local)) !== ADAPTER.sha256) {
@@ -147,27 +186,80 @@ async function installAdapter(sender: Electron.WebContents): Promise<void> {
   } else {
     await downloadPinned(adapterDir(), ADAPTER, progressTo(sender, 'adapter'));
   }
+  writeAdapterBaseNote(adapterDir(), BASE_MODEL.file);
+}
+
+/** Requests being answered right now. */
+let inFlight = 0;
+/** The pinned set is complete but an earlier one was still answering. */
+let retirePending = false;
+
+/** Remove what earlier builds left, once the pinned set is complete.
+ *  A server still on the earlier files is stopped first — the next
+ *  request starts one on the new set — and a request in progress is
+ *  left to finish: this runs again when it has. */
+function retireEarlier(): void {
+  if (!ready()) return;
+  if (inFlight > 0) {
+    retirePending = true;
+    return;
+  }
+  retirePending = false;
+  if (!serverOnPinned) stopCiteModelServer();
+  const old = earlierSet(locations());
+  sweepExcept(engineRoot(), ENGINE_BUILD);
   sweepExcept(adapterRoot(), ADAPTER_VERSION);
+  const pinnedModel = path.join(textModelsDir(), BASE_MODEL.file);
+  if (old && old.model !== pinnedModel) fs.rmSync(old.model, { force: true });
 }
 
 /** Smallest first, so a wrong platform or an unreachable host fails in
  *  seconds and not after 2 GB. */
-async function download(sender: Electron.WebContents): Promise<{ ok: boolean; error?: string }> {
+async function download(sender: Electron.WebContents | null): Promise<{ ok: boolean; error?: string }> {
   if (ready()) return { ok: true };
   if (downloadInFlight) return { ok: false, error: 'A download is already in progress.' };
   const engine = hostEngine();
   if (!engine) return { ok: false, error: 'The local cite model is not available for this kind of computer.' };
   downloadInFlight = true;
+  if (updatePending()) {
+    updateRun = { total: pendingDownloadBytes(), done: 0 };
+    setModelUpdateChip(CHIP_ID, CHIP_LABEL, { state: 'downloading', percent: 0 });
+  }
+  const finished = (bytes: number): void => {
+    if (updateRun) updateRun.done += bytes;
+  };
   try {
-    if (!pinnedPresent(adapterDir(), ADAPTER)) await installAdapter(sender);
-    if (!enginePresent()) await downloadEngine(sender, engine);
+    if (!pinnedPresent(adapterDir(), ADAPTER)) {
+      await installAdapter(sender);
+      finished(ADAPTER.bytes);
+    }
+    if (!enginePresent()) {
+      await downloadEngine(sender, engine);
+      finished(engine.bytes);
+    }
     await downloadPinned(textModelsDir(), BASE_MODEL, progressTo(sender, 'model'));
-    return ready() ? { ok: true } : { ok: false, error: 'The download finished but the files are incomplete.' };
+    if (!ready()) return { ok: false, error: 'The download finished but the files are incomplete.' };
+    retireEarlier();
+    return { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
     downloadInFlight = false;
+    updateRun = null;
+    refreshChip();
   }
+}
+
+/** A click on the status-bar pill. A failure has no settings row to
+ *  show in, so it gets a dialog; the pill returns for another try. */
+async function downloadFromChip(): Promise<void> {
+  const res = await download(null);
+  if (res.ok) return;
+  void dialog.showMessageBox({
+    type: 'warning',
+    message: 'The cite model update could not be downloaded.',
+    detail: `${res.error ?? 'Unknown error.'}\n\nThe cite model you already have keeps working. Click the update again to retry.`,
+  });
 }
 
 // ─── Server ───────────────────────────────────────────────────────
@@ -178,6 +270,8 @@ interface Running {
 }
 let running: Running | null = null;
 let starting: Promise<Running> | null = null;
+/** Whether the server running or loading is on the pinned set. */
+let serverOnPinned = true;
 let idleTimer: NodeJS.Timeout | null = null;
 
 function freePort(): Promise<number> {
@@ -247,15 +341,12 @@ async function start(): Promise<Running> {
 }
 
 async function startWith(gpu: boolean): Promise<Running> {
-  const bin = findServerBinary(engineDir());
-  if (!bin) throw new Error('The model engine is missing.');
+  const set = activeSet();
+  if (!set) throw new Error('The model engine is missing.');
+  serverOnPinned = ready();
+  const bin = set.server;
   const port = await freePort();
-  const args = serverArgs({
-    model: path.join(textModelsDir(), BASE_MODEL.file),
-    adapter: path.join(adapterDir(), ADAPTER.file),
-    port,
-    gpu,
-  });
+  const args = serverArgs({ model: set.model, adapter: set.adapter, port, gpu });
   const t0 = Date.now();
   // cwd beside the binary: on Windows its DLLs resolve from there.
   const child = spawn(bin, args, { cwd: path.dirname(bin), stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -331,30 +422,53 @@ export type CiteModelChatResult =
 async function chat(payload: unknown): Promise<CiteModelChatResult> {
   const p = (payload ?? {}) as { body?: unknown; timeoutMs?: unknown };
   if (typeof p.body !== 'string') return { ok: false, error: 'bad-request', message: 'Malformed request.' };
-  if (!ready()) return { ok: false, error: 'not-installed', message: '' };
-  let server: Running;
+  if (!activeSet()) return { ok: false, error: 'not-installed', message: '' };
+  inFlight++;
   try {
-    server = await ensureServer();
-  } catch (err) {
-    return { ok: false, error: 'start-failed', message: err instanceof Error ? err.message : String(err) };
+    let server: Running;
+    try {
+      server = await ensureServer();
+    } catch (err) {
+      return { ok: false, error: 'start-failed', message: err instanceof Error ? err.message : String(err) };
+    }
+    touchIdle();
+    const result = await localLlmChat({
+      url: `http://127.0.0.1:${server.port}/v1/chat/completions`,
+      body: p.body,
+      timeoutMs: p.timeoutMs,
+    });
+    touchIdle();
+    return result;
+  } finally {
+    inFlight--;
+    if (inFlight === 0 && retirePending) retireEarlier();
   }
-  touchIdle();
-  const result = await localLlmChat({
-    url: `http://127.0.0.1:${server.port}/v1/chat/completions`,
-    body: p.body,
-    timeoutMs: p.timeoutMs,
-  });
-  touchIdle();
-  return result;
+}
+
+function citeModelInfo(): {
+  supported: boolean;
+  present: boolean;
+  updateAvailable: boolean;
+  downloading: boolean;
+  sizeMB: number;
+} {
+  return {
+    supported: hostEngine() !== null,
+    present: activeSet() !== null,
+    updateAvailable: updatePending(),
+    downloading: downloadInFlight,
+    sizeMB: pendingDownloadMB(),
+  };
 }
 
 export function registerCiteModelIpc(): void {
-  ipcMain.handle('host:cite-model-info', async () => ({
-    supported: hostEngine() !== null,
-    present: ready(),
-    downloading: downloadInFlight,
-    sizeMB: pendingDownloadMB(),
-  }));
+  ipcMain.handle('host:cite-model-info', async () => {
+    // The files can change under a running app (another copy of the
+    // app, a hand-cleaned folder); settings asking is a cheap moment
+    // to bring the pill back in line with them.
+    refreshChip();
+    return citeModelInfo();
+  });
 
   ipcMain.handle('host:cite-model-download', async (event) => download(event.sender));
 
@@ -362,10 +476,13 @@ export function registerCiteModelIpc(): void {
     if (downloadInFlight) return { ok: false, error: 'A download is in progress.' };
     try {
       stopCiteModelServer();
+      const old = earlierSet(locations());
+      if (old) fs.rmSync(old.model, { force: true });
       fs.rmSync(adapterRoot(), { recursive: true, force: true });
       fs.rmSync(engineRoot(), { recursive: true, force: true });
       fs.rmSync(path.join(textModelsDir(), BASE_MODEL.file), { force: true });
       fs.rmSync(path.join(textModelsDir(), `${BASE_MODEL.file}.part`), { force: true });
+      refreshChip();
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -379,6 +496,11 @@ export function registerCiteModelIpc(): void {
   });
 
   ipcMain.handle('host:cite-model-chat', async (_event, payload: unknown) => chat(payload));
+
+  onModelUpdateChipAction(CHIP_ID, () => void downloadFromChip());
+  // Leftovers of an update whose cleanup was cut short by a quit.
+  retireEarlier();
+  refreshChip();
 
   // A child process outlives a parent that exits without killing it.
   app.on('will-quit', stopCiteModelServer);

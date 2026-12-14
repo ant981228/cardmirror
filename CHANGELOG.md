@@ -5,6 +5,18 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Changed
+
+- **Updates to the local cite model no longer interrupt it.** When a
+  new version of CardMirror comes with a newer cite model, the one you
+  already downloaded keeps working. A "Cite model update available"
+  button appears next to the app-update button in the status bar and on
+  the home screen; click it to download the update in the background.
+  Settings shows the same update. Before, the cite tools would have
+  stopped until you downloaded the new model from Settings.
+
 ## 1.20.1 — 2026-12-13
 
 Thanks to Ethan Wu (@EthanWu1) for the search, outline, co-editing,

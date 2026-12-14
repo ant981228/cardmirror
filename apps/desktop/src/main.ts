@@ -51,6 +51,7 @@ import { registerVoiceIpc } from './voice/ipc';
 import { registerFlowIpc } from './flow-bridge.js';
 import { registerPairingIpc, relayUrl } from './pairing-ipc.js';
 import { registerCiteModelIpc } from './cite-model/ipc.js';
+import { registerModelUpdateChipIpc } from './model-update-chip.js';
 import { LITE_BUILD } from './lite-build.js';
 import {
   readAccessibilityTreeEnabled,
@@ -2938,6 +2939,7 @@ if (!LITE_BUILD) registerPairingIpc();
 // The downloadable local model for the cite tools. Lite registers
 // nothing: it makes no network requests, loopback included, and the
 // renderer's AI gate is already off there.
+registerModelUpdateChipIpc();
 if (!LITE_BUILD) registerCiteModelIpc();
 // The plugin installer's allowlist fetch rides the same relay (and the
 // same self-hosted override) as pairing — a getter, so a settings change

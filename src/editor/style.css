@@ -2285,6 +2285,7 @@ body:not(.pmd-multi-doc) #app {
 /* Update chip (install-on-confirm): accent-outlined, clickable. Hidden
    ([hidden]) until the desktop main process reports an update. */
 #update-chip,
+.pmd-model-chip,
 .pmd-home-update {
   cursor: pointer;
   font-family: inherit;
@@ -2297,11 +2298,13 @@ body:not(.pmd-multi-doc) #app {
   line-height: 1.4;
 }
 #update-chip:hover,
+.pmd-model-chip:hover,
 .pmd-home-update:hover {
   color: #fff;
   background: var(--pmd-c-accent);
 }
 #update-chip[hidden],
+.pmd-model-chip[hidden],
 .pmd-home-update[hidden] {
   display: none;
 }
@@ -4428,6 +4431,10 @@ html.pmd-home-active #speech-doc-banner {
   margin-top: 0.75rem;
   font-size: 0.85rem;
   padding: 0.2rem 0.75rem;
+}
+.pmd-home-update:not([hidden]) + .pmd-model-chip,
+.pmd-model-chip + .pmd-model-chip {
+  margin-left: 0.5rem;
 }
 .pmd-home-actions {
   display: grid;

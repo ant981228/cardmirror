@@ -37,6 +37,7 @@ import type { Thread, Comment } from './comments-plugin.js';
 import type { LocalComment } from './learn-store.js';
 import { NavigationPanel } from './nav-panel.js';
 import { initUpdateChip } from './update-chip.js';
+import { mountModelUpdateChipsAfter } from './model-update-chip.js';
 import { mountTimerUI } from './timer-ui.js';
 import { initTimerAudio } from './timer-audio.js';
 import {
@@ -1089,6 +1090,7 @@ function updatePlainPasteIndicator(armed: boolean): void {
   const updateChipEl = document.getElementById('update-chip') as HTMLButtonElement | null;
   const chipHost = getElectronHost();
   if (updateChipEl && chipHost) initUpdateChip(updateChipEl, chipHost);
+  if (updateChipEl && chipHost) mountModelUpdateChipsAfter(updateChipEl);
 }
 
 // Timer pop-out reconciliation — the timer always LAUNCHES popped
@@ -7783,6 +7785,7 @@ const homeCallbacks: HomeScreenCallbacks = {
   mountUpdateChip: (el) => {
     const chipHost = getElectronHost();
     if (chipHost) initUpdateChip(el, chipHost);
+    if (chipHost) mountModelUpdateChipsAfter(el);
   },
   // Clean: Electron gets the folder-recursive modal; web cleans one file at a time.
   clean:

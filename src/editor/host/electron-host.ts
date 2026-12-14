@@ -646,7 +646,10 @@ interface ElectronAPI {
 export interface CiteModelInfo {
   /** False where no model engine is published for this OS/CPU. */
   supported: boolean;
+  /** A model is on disk and answers, current or not. */
   present: boolean;
+  /** The one on disk works and this build pins a newer one. */
+  updateAvailable?: boolean;
   downloading: boolean;
   /** What a download would still fetch. */
   sizeMB: number;

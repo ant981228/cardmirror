@@ -4719,7 +4719,13 @@ function buildCiteModelEditor(): HTMLElement {
   wrap.className = 'pmd-multi-doc-layout-mode-editor';
   const api = (window as unknown as {
     electronAPI?: {
-      citeModelInfo?(): Promise<{ supported: boolean; present: boolean; downloading: boolean; sizeMB: number }>;
+      citeModelInfo?(): Promise<{
+        supported: boolean;
+        present: boolean;
+        updateAvailable?: boolean;
+        downloading: boolean;
+        sizeMB: number;
+      }>;
       citeModelDownload(): Promise<{ ok: boolean; error?: string }>;
       citeModelDelete(): Promise<{ ok: boolean; error?: string }>;
       onCiteModelDownloadProgress(
@@ -4738,6 +4744,7 @@ function buildCiteModelEditor(): HTMLElement {
   deleteButton.textContent = 'Delete model';
   deleteButton.style.display = 'none';
   wrap.append(status, button, deleteButton);
+  const sizeLabel = (mb: number): string => (mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${mb} MB`);
   const refresh = async (): Promise<void> => {
     if (!api?.citeModelInfo) {
       status.textContent = 'Desktop only.';
@@ -4749,6 +4756,13 @@ function buildCiteModelEditor(): HTMLElement {
     if (!info.supported) {
       status.textContent = 'Not available for this kind of computer.';
       button.style.display = 'none';
+    } else if (info.present && info.updateAvailable) {
+      status.textContent = info.downloading
+        ? 'Downloading the update… The model you have keeps working meanwhile.'
+        : 'A newer local cite model is available. The one you have keeps working until you download it.';
+      button.style.display = info.downloading ? 'none' : '';
+      button.textContent = `Download update (~${sizeLabel(info.sizeMB)})`;
+      deleteButton.style.display = info.downloading ? 'none' : '';
     } else if (info.present) {
       status.textContent = 'Local cite model downloaded ✓';
       button.style.display = 'none';
@@ -4756,8 +4770,7 @@ function buildCiteModelEditor(): HTMLElement {
     } else {
       status.textContent = info.downloading ? 'Downloading…' : 'Local cite model not downloaded.';
       button.style.display = info.downloading ? 'none' : '';
-      const size = info.sizeMB >= 1000 ? `${(info.sizeMB / 1000).toFixed(1)} GB` : `${info.sizeMB} MB`;
-      button.textContent = `Download local cite model (~${size})`;
+      button.textContent = `Download local cite model (~${sizeLabel(info.sizeMB)})`;
     }
   };
   void refresh();

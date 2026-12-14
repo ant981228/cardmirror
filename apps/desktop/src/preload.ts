@@ -834,6 +834,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('pairing:mirror-changed', listener);
     return () => ipcRenderer.removeListener('pairing:mirror-changed', listener);
   },
+  /** Status-bar pills for updates to downloaded models
+   *  (model-update-chip.ts). */
+  modelUpdateChips: () => ipcRenderer.invoke('host:model-update-chips') as Promise<unknown[]>,
+  modelUpdateChipAction: (id: string) => ipcRenderer.invoke('host:model-update-chip-action', id) as Promise<void>,
+  onModelUpdateChips(handler: (chips: unknown[]) => void): () => void {
+    const listener = (_evt: unknown, chips: unknown[]): void => handler(chips);
+    ipcRenderer.on('model-update:chips', listener);
+    return () => ipcRenderer.removeListener('model-update:chips', listener);
+  },
   /** The local cite model (see cite-model/ipc.ts): a one-time download
    *  into userData, then chat completions answered by a model server
    *  main starts and stops on its own. */
@@ -841,6 +850,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.invoke('host:cite-model-info') as Promise<{
       supported: boolean;
       present: boolean;
+      updateAvailable: boolean;
       downloading: boolean;
       sizeMB: number;
     }>,
