@@ -5,6 +5,70 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## 1.20.2 — 2026-12-13
+
+### Local cite model: retrained adapter (version 3)
+
+Contributed by Tyler Vergho (@tvergho): a retrained adapter for the same
+base model and engine build, a compact instruction it was trained under
+(`LOCAL_CITE_PROMPT`, now carrying today's date), and rewritten pre- and
+post-processing in `src/editor/ai/local-cite.ts`.
+
+- **Same reply format as the cloud path.** The model now writes the
+  `[[CITE]]` / `[[TOKENS]]` / `[[END]]` block, parsed by
+  `parseCiteResponse`; the cite marks come from the model and are
+  checked against the cite, not derived from the lead.
+- **`cleanLocalCiteInput`** runs on the selection before the model sees
+  it: HTML entities decoded, smart quotes straightened, PDF soft hyphens
+  rejoined, invisible characters and non-breaking spaces removed.
+- **`finishLocalCiteBlock`** runs on the reply: honorifics stripped from
+  the lead, full dates normalized to MM/DD/YYYY outside quoted titles
+  and links, all-caps titles re-cased with known acronyms kept, the
+  input's own URL/DOI restored, bare trailing initials after the link trimmed,
+  one-edit copy typos repaired from the input, and the short date in the
+  lead and marks corrected against the body date (m/d within a month,
+  one digit for 2001–2009, four before 1950).
+- **Refusals** (the user's cite is left unchanged): a reply that is not
+  "Name Date, …"; an author word that is not in the input's text (a name
+  that only appears inside the link does not count); a lead year or a
+  four-digit year in the body that the input does not show; a reply
+  with no mark that is found in the cite. Marks not found in the cite
+  are dropped.
+- **Guards added during review:** an issue or page number before a
+  month is not read as a day ("No. 3 March 2019"); an "accessed" date is
+  removed unless the input mentions one (the model sometimes writes
+  today's date, which is in its instruction); a doubled apostrophe the
+  input does not have is undone.
+- **Cost:** the adapter is 38 MB (was 13 MB) and a cite takes about
+  0.3 s longer, mostly the extra marks block.
+- A custom cite prompt still does not apply to the local model.
+
+### Model updates without an interruption
+
+A build pins exact versions of the cite adapter, the engine build and
+the base model. A build that pinned something newer used to treat the
+model as not installed until the new files were downloaded.
+
+- **`earlierSet` / `pinnedSet`** (`apps/desktop/src/cite-model/runtime.ts`):
+  the server runs on the pinned set once it is complete, and until then
+  on what an earlier build left — each piece the earlier one where there
+  is one, the pinned one where it did not change. A first download cut
+  short is still "not installed".
+- **`base.json`** beside each installed adapter records the base model
+  file it loads on, so an adapter kept in use across a base change still
+  finds its base. Adapters installed before the note use the first base.
+- **Cleanup** (`retireEarlier`) runs when the pinned set is complete and
+  no request is in flight: a server still on the earlier files is
+  stopped, then older adapter and engine folders (and a superseded base
+  file) are removed. The next request starts a server on the new set.
+- **Model update pills** (`apps/desktop/src/model-update-chip.ts`,
+  `src/editor/model-update-chip.ts`): main holds one pill per model, by
+  id, and broadcasts the list; the editor renders them after the
+  app-update chip in the status bar and after the home screen's copy.
+  States are `available` (click downloads) and `downloading` (percent).
+  A failed download from the pill shows a dialog and the pill returns.
+- The Settings row shows the same state with a "Download update" button.
+
 ## 1.20.1 — 2026-12-13
 
 ### Contributed fixes (Ethan Wu, @EthanWu1)

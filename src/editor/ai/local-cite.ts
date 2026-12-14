@@ -16,7 +16,7 @@
  *     normalizes unambiguous full dates in the body to `MM/DD/YYYY`
  *     (never touching quoted titles or URLs and never inventing days),
  *     fixes ALL-CAPS quoted titles while preserving acronyms, restores
- *     the input's verbatim URL/DOI and trims bare trailing cutter
+ *     the input's verbatim URL/DOI and trims bare trailing
  *     initials, repairs 1-edit copy typos / dropped double initials
  *     directly from the input, enforces the `<1 month` / `y` / `yy` /
  *     `yyyy` short-date cutoff in lead + tokens, verifies every token
@@ -346,7 +346,7 @@ function enforceDateCutoff(cite: string, tokens: string[], now: Date): LocalCite
   return { cite, tokens };
 }
 
-// ─── URLs, DOIs, and trailing cutter initials ─────────────────────
+// ─── URLs, DOIs, and trailing initials ─────────────────────
 
 const URL_IN_TEXT =
   /\bhttps?:\/\/[^\s<>"'”’\]}]+|\bdoi:\s*10\.\d{4,9}\/[^\s<>"'”’\]\},;]+|\b10\.\d{4,9}\/[^\s<>"'”’\]\},;]+/gi;
@@ -396,7 +396,7 @@ function restoreUrlAndTrimInitials(cite: string, raw: string): string {
     cite = cite.slice(0, last.index!) + srcLink + cite.slice(endIdx);
     endIdx = last.index! + srcLink.length;
   }
-  // Strip bare trailing cutter initials after URL (preserve accessed/editorial notes)
+  // Strip bare trailing initials after URL (preserve accessed/editorial notes)
   const tail = cite.slice(endIdx);
   if (
     tail &&

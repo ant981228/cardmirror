@@ -2574,6 +2574,11 @@ model** in the row below it. Things to know:
 - It is a one-time download of about 2.1 GB, kept on your computer.
   An interrupted download resumes where it stopped. **Delete model**
   in the same row reclaims the space.
+- A new version of CardMirror sometimes comes with a newer cite model.
+  The one you have keeps working; a **Cite model update available**
+  button appears in the status bar and on the home screen (and in this
+  settings row). Click it to download the update in the background,
+  usually a few dozen megabytes. No restart is needed.
 - Only the cite tools use it. Every other AI feature keeps using the
   provider you picked above, and still needs that provider's key.
 - CardMirror starts the model when a cite tool needs it, so the first

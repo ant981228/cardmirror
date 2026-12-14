@@ -3,7 +3,7 @@
  * HTML entity decoding, PDF soft-hyphen & invisible-char scrubbing, honorific
  * stripping, prose/ISO/hyphen date normalization to MM/DD/YYYY (never touching
  * quoted titles or inventing days), ALL-CAPS title normalization preserving
- * acronyms, verbatim URL/DOI restoration & cutter-initial trimming, 1-edit typo
+ * acronyms, verbatim URL/DOI restoration & trailing-initial trimming, 1-edit typo
  * and double-initial repair, exact `<1 month` / `y` / `yy` / `yyyy` short-date
  * enforcement, and hallucination refusals. Pure — no network or model process.
  */
@@ -129,7 +129,7 @@ describe('finishLocalCiteBlock — deterministic repairs', () => {
     expect(r.cite).not.toContain('Published');
   });
 
-  it('restores verbatim URLs, strips hallucinated URLs, and trims bare trailing cutter initials', () => {
+  it('restores verbatim URLs, strips hallucinated URLs, and trims bare trailing initials', () => {
     const rawWithInit = `${RAW} JM`;
     const typo = `${CITE.replace('most-consequential', 'most-consequentail')}, JM`;
     const r = finishLocalCiteBlock(rawWithInit, { cite: typo, tokens: ['Allison 24'] }, NOW);
