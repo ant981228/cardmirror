@@ -183,6 +183,15 @@ import {
   CHROME_SCALE_MIN_PCT,
   CHROME_SCALE_MAX_PCT,
   migrateAutoUpdateOptOut, migrateDistinguishShadingDefault, effectiveDocTypeFormat } from './settings.js';
+import {
+  APP_THEME_DOC_TOKEN_NAMES,
+  generateAppTheme,
+  resolveColorTokens,
+  userMirrorVar,
+  type AppTheme,
+  type AppThemeMode,
+  type GeneratedAppTheme,
+} from './app-theme.js';
 import { openSaveAs } from './save-as-ui.js';
 import { highlightColorLabel, shadingColorLabel } from './color-palette.js';
 import { viewportSpellcheckPlugin } from './viewport-spellcheck.js';
@@ -3913,6 +3922,12 @@ const systemDarkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 systemDarkMedia.addEventListener('change', () => {
   if (settings.get('theme') === 'system') {
     applyTheme('system', settings.get('themeAppliesToDocument'));
+    applyColorTokens(
+      settings.get('appTheme'),
+      settings.get('themeAppliesToDocument'),
+      settings.get('customColorOverrides'),
+      CUSTOM_OVERRIDE_TOKEN_NAMES,
+    );
   }
 });
 
@@ -4027,23 +4042,69 @@ function applyDisplayColors(c: DisplayColors): void {
   }
 }
 
-/** Apply the user's per-token color overrides as inline styles
- *  on documentElement. Inline style has the highest specificity,
- *  so an entry in `customColorOverrides` wins over the :root
- *  defaults AND over any future preset that sets the same
- *  variable via a body class. Tokens missing from the overrides
- *  blob get `removeProperty` so the cascade fallback kicks back
- *  in (cleanly restoring whichever preset / default applies). */
-function applyCustomColorOverrides(
+/** The light/dark mode `applyTheme` resolved. */
+function effectiveThemeMode(): AppThemeMode {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+
+/** `generateAppTheme` for the last theme + mode asked for. Every
+ *  settings change re-applies colors, and almost none of them touch
+ *  the theme. */
+let generatedThemeCache: { key: string; value: GeneratedAppTheme | null } | null = null;
+function generatedTheme(theme: AppTheme, mode: AppThemeMode): GeneratedAppTheme | null {
+  const key = mode + JSON.stringify(theme);
+  if (generatedThemeCache?.key !== key) {
+    generatedThemeCache = { key, value: generateAppTheme(theme, mode) };
+  }
+  return generatedThemeCache.value;
+}
+
+/** Write the chrome color tokens as inline styles on
+ *  documentElement, in two layers: the values the app theme
+ *  generates, and over them the user's per-token overrides. Inline
+ *  style has the highest specificity, so both win over the :root
+ *  defaults and the dark / color-vision rules. A token with neither
+ *  gets `removeProperty`, so the stylesheet value applies again.
+ *
+ *  Must run after `applyTheme`: the generated values depend on the
+ *  resolved light/dark mode.
+ *
+ *  `data-custom-theme` tells style.css a theme is generating:
+ *  `chrome` pins the document back to paper (see the rule there),
+ *  `all` lets the document take the theme too. */
+function applyColorTokens(
+  theme: AppTheme,
+  appliesToDocument: boolean,
   overrides: Record<string, string>,
   knownTokens: readonly string[],
 ): void {
   const docEl = document.documentElement;
-  for (const token of knownTokens) {
+  const generated = generatedTheme(theme, effectiveThemeMode());
+  for (const [token, value] of resolveColorTokens(overrides, generated?.tokens ?? {}, knownTokens)) {
+    if (value === null) docEl.style.removeProperty('--' + token);
+    else docEl.style.setProperty('--' + token, value);
+  }
+  if (generated) docEl.setAttribute('data-custom-theme', appliesToDocument ? 'all' : 'chrome');
+  else docEl.removeAttribute('data-custom-theme');
+  if (generated?.wash) docEl.style.setProperty('--pmd-c-surface-wash', generated.wash);
+  else docEl.style.removeProperty('--pmd-c-surface-wash');
+  // `data-theme-grain` lets style.css keep the grain off anything
+  // that holds text or icons (see the rules there).
+  if (generated?.grain) {
+    docEl.style.setProperty('--pmd-c-surface-grain', generated.grain);
+    docEl.setAttribute('data-theme-grain', '');
+  } else {
+    docEl.style.removeProperty('--pmd-c-surface-grain');
+    docEl.removeAttribute('data-theme-grain');
+  }
+  // The paper rule in style.css pins these tokens on the editor,
+  // which would also hide an override inherited from the root; it
+  // reads the override back from these mirrors.
+  for (const token of APP_THEME_DOC_TOKEN_NAMES) {
     if (Object.prototype.hasOwnProperty.call(overrides, token)) {
-      docEl.style.setProperty('--' + token, overrides[token]!);
+      docEl.style.setProperty(userMirrorVar(token), overrides[token]!);
     } else {
-      docEl.style.removeProperty('--' + token);
+      docEl.style.removeProperty(userMirrorVar(token));
     }
   }
 }
@@ -4288,7 +4349,9 @@ settings.subscribe((s) => {
     s.overrideShadingColor,
     s.overrideShadingSlots,
   );
-  applyCustomColorOverrides(
+  applyColorTokens(
+    s.appTheme,
+    s.themeAppliesToDocument,
     s.customColorOverrides,
     CUSTOM_OVERRIDE_TOKEN_NAMES,
   );
@@ -4637,7 +4700,9 @@ applyHighlightShadingOverride(
   settings.get('overrideShadingColor'),
   settings.get('overrideShadingSlots'),
 );
-applyCustomColorOverrides(
+applyColorTokens(
+  settings.get('appTheme'),
+  settings.get('themeAppliesToDocument'),
   settings.get('customColorOverrides'),
   CUSTOM_OVERRIDE_TOKEN_NAMES,
 );

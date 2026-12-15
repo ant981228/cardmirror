@@ -16,6 +16,7 @@ import { getHost } from './host/index.js';
 import { isLiteBuild } from './lite.js';
 import { PICKUP_CHORD_DEFAULT, normalizePickupChord } from './pickup-chord.js';
 import { DEFAULT_SPEECH_FILENAME_TEMPLATE } from './speech-filename-default.js';
+import { DEFAULT_APP_THEME, sanitizeAppTheme, type AppTheme } from './app-theme.js';
 
 /** Body-text zoom bounds (percent). The live per-window / per-pane zoom AND the
  *  default-open zoom setting all clamp to these — one source of truth so
@@ -634,6 +635,11 @@ export interface Settings {
    *  when running dark mode. Turn on to make the document area
    *  follow the chrome theme as well. */
   themeAppliesToDocument: boolean;
+  /** Seed colors and intensity for the generated chrome palette (see
+   *  app-theme.ts). No colors means the built-in palette. The
+   *  generated values sit under `customColorOverrides`: an override
+   *  wins, and clearing one falls back to the generated value. */
+  appTheme: AppTheme;
   /** Icon style for the app chrome (ribbon buttons, banners,
    *  dialog glyphs). `'modern'` (default) uses the Untitled UI
    *  line-icon set, painted in `currentColor` via CSS masks;
@@ -1926,6 +1932,7 @@ const DEFAULTS: Settings = {
   markedDocNumbering: 'freeze',
   theme: 'system',
   themeAppliesToDocument: false,
+  appTheme: { ...DEFAULT_APP_THEME, colors: [] },
   iconSet: 'modern',
   showDocNameChip: false,
   hideRoundModeButton: false,
@@ -2340,6 +2347,7 @@ export interface SettingMeta {
     | 'colorSlots'
     | 'colorOverrides'
     | 'theme'
+    | 'appTheme'
     | 'iconSet'
     | 'reduceMotion'
     | 'timerProfile'
@@ -3276,7 +3284,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'customColorOverrides',
     label: 'Color overrides',
     description:
-      "Override any color in the interface. Explicit overrides here always win over the defaults and over future accessibility presets (high-contrast, dark mode, colorblind-friendly, etc.) — pick a color to override it; reset a row to fall back to whichever preset is active.",
+      "Override any color in the interface. Explicit overrides here always win over the defaults, over your theme colors (Appearance → Theme colors) and over accessibility presets (dark mode, colorblind-friendly, etc.) — pick a color to override it; reset a row to fall back to what your theme gives it. To go back to the built-in colors entirely, use Default colors under Appearance → Theme colors.",
     kind: 'colorOverrides',
     category: 'accessibility',
   },
@@ -3394,10 +3402,20 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['light mode', 'dark mode', 'toggle theme', 'system theme', 'color scheme'],
   },
   {
+    key: 'appTheme',
+    label: 'Theme colors',
+    description:
+      "Tint the app with up to three colors. The first colors the toolbars, panels and text; a second becomes the accent for buttons and focus rings; with two or three, the toolbars fade between them. Depth makes the selected color deeper or paler, Intensity sets how strong the tint is, and Grain adds a film-grain texture. Colors that carry meaning (highlights, status, aff/neg) won't change. To change one color only, use Accessibility → Color overrides, which override the theme.",
+    kind: 'appTheme',
+    category: 'appearance',
+    section: 'Theme & chrome',
+    aliases: ['custom theme', 'accent color', 'color theme', 'tint', 'gradient', 'grain', 'noise', 'texture', 'app color', 'personalize'],
+  },
+  {
     key: 'themeAppliesToDocument',
     label: 'Apply theme to the document area',
     description:
-      "Off by default: when the theme is dark (or system-resolved dark), only the chrome — ribbon, nav, status bar — goes dark. The document area stays light, so cards still read like paper. Turn on to make the document itself follow the theme.",
+      "Off by default: a dark theme or theme colors change only the chrome — ribbon, nav, status bar. The document area stays light and untinted, so cards still read like paper. Turn on to make the document itself follow the theme.",
     kind: 'toggle',
     category: 'appearance',
     section: 'Theme & chrome',
@@ -5108,6 +5126,7 @@ function sanitize(s: Settings): Settings {
     theme:
       s.theme === 'light' || s.theme === 'dark' ? s.theme : 'system',
     themeAppliesToDocument: !!s.themeAppliesToDocument,
+    appTheme: sanitizeAppTheme(s.appTheme),
     // Default-on (modern): only an explicit `'classic'` reverts to the
     // original emoji/text glyphs (survives upgrades from before this existed).
     iconSet: s.iconSet === 'classic' ? 'classic' : 'modern',
@@ -5719,7 +5738,7 @@ function sanitizeCustomColorOverrides(raw: unknown): Record<string, string> {
     if (!known.has(k)) continue;
     // Document-text colors are backed by `displayColors`; legacy
     // values migrate there (see `sanitizeDisplayColors`) and must not
-    // linger here, or `applyCustomColorOverrides` would re-clobber
+    // linger here, or `applyColorTokens` would re-clobber
     // the `displayColors` write.
     if (k in DISPLAY_COLOR_TOKEN_TO_KEY) continue;
     if (typeof v !== 'string' || v.trim() === '') continue;
@@ -5864,7 +5883,7 @@ export const DISPLAY_COLOR_TOKEN_TO_KEY: Readonly<Record<string, keyof DisplayCo
 
 /** Token names actually managed by `customColorOverrides` — every
  *  CUSTOMIZABLE_COLOR_TOKENS name EXCEPT the displayColors-backed ones.
- *  Passed to `applyCustomColorOverrides` so it never `removeProperty`s
+ *  Passed to `applyColorTokens` so it never `removeProperty`s
  *  the document-text vars, which would wipe the `displayColors` write
  *  and leave the Appearance picker with no effect. */
 export const CUSTOM_OVERRIDE_TOKEN_NAMES: readonly string[] = CUSTOMIZABLE_COLOR_TOKENS

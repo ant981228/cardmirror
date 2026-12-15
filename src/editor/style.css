@@ -1213,6 +1213,42 @@ button {
   --pmd-c-link: #0563C1;
 }
 
+/* "Tinted chrome, paper document": app theme colors
+   (`data-custom-theme="chrome"`, see `applyColorTokens`) in light
+   mode with apply-to-document off. The theme writes its generated
+   tokens inline on the root, so the document would inherit the tint;
+   pin the generated tokens that render inside the editor back to the
+   light defaults. A per-token override from Settings → Accessibility
+   is also inline on the root and would be hidden by this pin, so each
+   value reads the override's `--pmd-user-*` mirror first. Dark mode
+   needs no twin: with apply-to-document off the rule above already
+   pins the document light, and with it on the document follows the
+   theme. */
+:root[data-custom-theme="chrome"]:not([data-theme="dark"]) {
+  --pmd-c-doc-paper: var(--pmd-user-c-bg, #fff);
+}
+:root[data-custom-theme="chrome"]:not([data-theme="dark"]) :is(#editor, .pmd-pane-editor) {
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+
+  --pmd-c-bg: var(--pmd-user-c-bg, #fff);
+  --pmd-c-bg-soft: var(--pmd-user-c-bg-soft, #f7f7f8);
+  --pmd-c-surface-soft: var(--pmd-user-c-surface-soft, #fafafa);
+  --pmd-c-surface: var(--pmd-user-c-surface, #f3f3f3);
+  --pmd-c-surface-alt: var(--pmd-user-c-surface-alt, #ececec);
+  --pmd-c-text: var(--pmd-user-c-text, #222);
+  --pmd-c-text-strong: var(--pmd-user-c-text-strong, #000);
+  --pmd-c-text-secondary: var(--pmd-user-c-text-secondary, #555);
+  --pmd-c-text-muted: var(--pmd-user-c-text-muted, #666);
+  --pmd-c-text-faint: var(--pmd-user-c-text-faint, #888);
+  --pmd-c-border: var(--pmd-user-c-border, #c8c8c8);
+  --pmd-c-border-soft: var(--pmd-user-c-border-soft, #d0d0d0);
+  --pmd-c-divider: var(--pmd-user-c-divider, #e0e0e0);
+  --pmd-c-divider-faint: var(--pmd-user-c-divider-faint, #ececec);
+  --pmd-c-hover: var(--pmd-user-c-hover, #ebebeb);
+  --pmd-c-hover-strong: var(--pmd-user-c-hover-strong, #e0e0e0);
+}
+
 /* Companion rule: paint the scroller white in dark-chrome-light-doc
    mode. `#app` is the single-doc scroller (and `.pmd-pane-body`
    the per-pane scroller in multi-pane) — paint behind the visible
@@ -1223,6 +1259,9 @@ button {
    ends. */
 :root[data-theme="dark"]:not([data-theme-doc="dark"]) body:not(.pmd-multi-doc) #app,
 :root[data-theme="dark"]:not([data-theme-doc="dark"]) .pmd-pane-body,
+:root[data-custom-theme="chrome"]:not([data-theme="dark"]) body:not(.pmd-multi-doc) #app,
+:root[data-custom-theme="chrome"]:not([data-theme="dark"]) .pmd-pane-body,
+:root[data-custom-theme="chrome"]:not([data-theme="dark"]) .pmd-recover-preview-scroll,
 /* …and the document previews (Receive / shelf card preview, Recover,
    version history), whose scroller is `.pmd-recover-preview-scroll`
    around a content-sized `.pmd-pane-editor` host: without this the
@@ -1256,6 +1295,16 @@ html:has(body.pmd-speech-banner-visible) {
   right: 0;
   height: var(--ribbon-height);
   background: var(--pmd-c-surface);
+  /* App theme layers, both `none` without one. Under: with more than
+     one color, a fade between them; `fixed` sizes it to the window, so
+     the ribbon and the status bar show the same fade at the same
+     horizontal place. Over: the theme's grain, tiling with the bar and
+     blended hard-light so it only lightens and darkens the color. The
+     grain is for the bare bar between the controls only; see the
+     `data-theme-grain` rules below for what keeps it off them. */
+  background-image: var(--pmd-c-surface-grain, none), var(--pmd-c-surface-wash, none);
+  background-attachment: scroll, fixed;
+  background-blend-mode: hard-light, normal;
   border-bottom: 1px solid var(--pmd-c-border-soft);
   display: flex;
   align-items: center;
@@ -2271,6 +2320,10 @@ body:not(.pmd-multi-doc) #app {
   right: 0;
   height: var(--status-bar-height);
   background: var(--pmd-c-surface);
+  /* The app theme's color fade, as on the ribbon. No grain: the
+     status bar's text sits directly on it. */
+  background-image: var(--pmd-c-surface-wash, none);
+  background-attachment: fixed;
   border-top: 1px solid var(--pmd-c-border-soft);
   display: flex;
   align-items: center;
@@ -3768,6 +3821,140 @@ body.pmd-override-shading [data-shading] {
   background: var(--pmd-c-accent-hover);
 }
 .pmd-theme-editor-btn:last-child { border-right: none; }
+
+/* Theme colors picker (app-theme-picker.ts). The colors drawn on the
+   field, the handles and the preset swatches are seed colors set
+   inline from JS: they are the data being picked, not chrome. */
+.pmd-app-theme {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+  max-width: 22rem;
+}
+.pmd-app-theme-field {
+  position: relative;
+  height: 9.5rem;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 10px;
+  background: var(--pmd-c-bg);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+/* Inset so a handle at the field's edge sits fully inside the frame.
+   The mask cuts the color layer into dots; only its alpha is used. */
+.pmd-app-theme-dots,
+.pmd-app-theme-plane {
+  position: absolute;
+  inset: 0.85rem;
+}
+.pmd-app-theme-dots {
+  -webkit-mask-image: radial-gradient(circle, var(--pmd-c-text-strong) 34%, transparent 40%);
+  mask-image: radial-gradient(circle, var(--pmd-c-text-strong) 34%, transparent 40%);
+  -webkit-mask-size: 0.75rem 0.75rem;
+  mask-size: 0.75rem 0.75rem;
+  /* Whole dots only: `round` resizes the tile so a whole number fits
+     each way, where the default would cut the last row and column. */
+  -webkit-mask-repeat: round;
+  mask-repeat: round;
+  pointer-events: none;
+}
+.pmd-app-theme-hint {
+  margin-top: -0.25rem;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-app-theme-hint[hidden] { display: none; }
+.pmd-app-theme-handle {
+  position: absolute;
+  width: 1.1rem;
+  height: 1.1rem;
+  translate: -50% -50%;
+  padding: 0;
+  border: 2px solid var(--pmd-c-bg);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--pmd-c-shadow-deep), 0 1px 4px var(--pmd-c-shadow-strong);
+  cursor: grab;
+}
+.pmd-app-theme-handle[data-primary='true'] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/* The color the Depth slider works on, when there is more than one. */
+.pmd-app-theme-handle[data-selected='true'] {
+  box-shadow: 0 0 0 2px var(--pmd-c-accent), 0 1px 4px var(--pmd-c-shadow-strong);
+}
+.pmd-app-theme-handle:focus-visible {
+  outline: 2px solid var(--pmd-c-focus);
+  outline-offset: 2px;
+}
+.pmd-app-theme-row,
+.pmd-app-theme-presets,
+.pmd-app-theme-slider {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.pmd-app-theme-step,
+.pmd-app-theme-page,
+.pmd-app-theme-reset {
+  background: var(--pmd-c-bg);
+  color: var(--pmd-c-text);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.pmd-app-theme-step,
+.pmd-app-theme-page {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  line-height: 1;
+}
+.pmd-app-theme-reset { padding: 0.25rem 0.7rem; margin-left: auto; }
+.pmd-app-theme-step:hover:not(:disabled),
+.pmd-app-theme-page:hover,
+.pmd-app-theme-reset:hover:not(:disabled) {
+  background: var(--pmd-c-hover);
+}
+.pmd-app-theme-step:disabled,
+.pmd-app-theme-reset:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.pmd-app-theme-count,
+.pmd-app-theme-page-label {
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-app-theme-page-label { min-width: 3rem; }
+.pmd-app-theme-swatches {
+  display: flex;
+  gap: 0.35rem;
+}
+.pmd-app-theme-swatch {
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.pmd-app-theme-swatch[aria-pressed='true'] {
+  outline: 2px solid var(--pmd-c-accent);
+  outline-offset: 2px;
+}
+.pmd-app-theme-swatch:focus-visible {
+  outline: 2px solid var(--pmd-c-focus);
+  outline-offset: 2px;
+}
+.pmd-app-theme-slider input {
+  flex: 1;
+  accent-color: var(--pmd-c-accent);
+}
+.pmd-app-theme-slider span { min-width: 4.2rem; white-space: nowrap; }
 .pmd-pickup-chord-custom { margin-top: 0.5rem; }
 .pmd-pickup-chord-custom[hidden] { display: none; }
 .pmd-pickup-chord-keys {
@@ -18233,3 +18420,47 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
 .pmd-df-legend-row { display: flex; align-items: baseline; gap: 0.5rem; margin-bottom: 0.35rem; }
 .pmd-df-legend-swatch { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 2px; transform: translateY(1px); }
 .pmd-df-legend-note { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid var(--pmd-c-border-soft); color: var(--pmd-c-text-muted); }
+
+/* App theme grain. RULE: grain is for bare background only, never
+   behind text or an icon. It is drawn in two places.
+
+   The home screen: in the side margins only. A solid band the width
+   of the content column (`.pmd-home-inner`, 720px) lies over the
+   grain and fades out to each side, so nothing in the column sits on
+   it. Last in the file so it layers onto the background the home
+   screen declares. */
+.pmd-home-screen {
+  background-image:
+    linear-gradient(
+      90deg,
+      transparent calc(50% - 360px - 8rem),
+      var(--pmd-c-bg) calc(50% - 360px - 1rem),
+      var(--pmd-c-bg) calc(50% + 360px + 1rem),
+      transparent calc(50% + 360px + 8rem)
+    ),
+    var(--pmd-c-surface-grain, none);
+  background-blend-mode: normal, hard-light;
+}
+:root:not([data-theme-grain]) .pmd-home-screen { background-image: none; }
+
+/* The ribbon: on the bar between the controls. Ribbon buttons fill
+   their own box, but several states paint that box see-through (the
+   translucent press / hover / active overlays, soft accent and status
+   tints, and the half-opacity disabled look), which would show the
+   grain behind the glyph. With grain on, those resolve to the same
+   tint mixed into the bar color, fully opaque. A new see-through
+   state on a ribbon control needs an entry here. */
+:root[data-theme-grain] #ribbon {
+  --pmd-c-button-hover: color-mix(in srgb, var(--pmd-c-surface) 94%, var(--pmd-c-text-strong));
+  --pmd-c-button-press: color-mix(in srgb, var(--pmd-c-surface) 85%, var(--pmd-c-text-strong));
+  --pmd-c-button-active: color-mix(in srgb, var(--pmd-c-surface) 88%, var(--pmd-c-text-strong));
+  --pmd-c-button-press-soft: color-mix(in srgb, var(--pmd-c-surface) 90%, var(--pmd-c-text-strong));
+  --pmd-c-accent-soft: color-mix(in srgb, var(--pmd-c-surface) 86%, var(--pmd-c-accent));
+  --pmd-c-success-soft: color-mix(in srgb, var(--pmd-c-surface) 80%, var(--pmd-c-success));
+  --pmd-c-warning-soft: color-mix(in srgb, var(--pmd-c-surface) 84%, var(--pmd-c-warning));
+}
+:root[data-theme-grain] #ribbon button:disabled {
+  opacity: 1;
+  color: var(--pmd-c-text-faint);
+  border-color: var(--pmd-c-divider);
+}

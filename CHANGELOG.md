@@ -7,6 +7,29 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Theme colors.** Settings → Appearance has a new Theme colors
+  picker that tints the app with up to three colors of your own, in
+  light or dark mode. Drag a color on the field or pick a preset
+  (singles, pairs and trios). The first color tints the toolbars and
+  panels, a second becomes the accent for buttons and focus rings, and
+  with two or three the ribbon and status bar fade between them. Three
+  sliders adjust the result: Depth makes the selected color deeper or
+  paler, Intensity sets how strong the tint is, and Grain adds a
+  film-grain texture to bare background (never behind text or icons).
+  Interface text stays readable whatever you pick, the document stays
+  paper-white unless "Apply theme to the document area" is on, and
+  colors that carry meaning (highlights, status, aff/neg) don't change.
+
+### Changed
+
+- **Resetting a color override returns to your theme colors.** In
+  Settings → Accessibility → Color overrides, an override still wins
+  over everything, and resetting a row now falls back to what your
+  theme colors give it. "Default colors" under Theme colors returns to
+  the built-in look.
+
 ### Fixed
 
 - **Companion apps no longer lose CardMirror when a second copy

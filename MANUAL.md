@@ -3475,9 +3475,11 @@ How things look. None of these change the file — only your view (see
 **Theme & chrome**
 
 - **Theme** — light, dark, or follow the system.
-- **Apply theme to the document area** — off by default, so dark mode
-  darkens only the interface and the document stays paper-like; on darkens
-  the document too.
+- **Theme colors** — tint the app with up to three colors (see
+  [Appearance and accessibility](#18-appearance-and-accessibility)).
+- **Apply theme to the document area** — off by default, so dark mode and
+  theme colors change only the interface and the document stays
+  paper-like; on makes the document follow the theme too.
 - **Icon style** — modern line icons (default) or classic glyphs;
   interface only.
 - **Hide the Round Mode button** — removes the [Round Mode](#round-mode)
@@ -3870,7 +3872,9 @@ remove one, **↺** to restore its default. A few window-level shortcuts
   are hard to tell apart, or alongside the overrides above. Works in the
   three-pane workspace too (it follows the focused pane).
 - **Color overrides** — override any interface color (and document text);
-  your picks win over the built-in themes and presets.
+  your picks win over the built-in themes, your theme colors, and presets.
+  Resetting a row returns it to what your theme colors give it; **Default
+  colors** under Appearance → Theme colors returns to the built-in look.
 - **Interface font** — the font for the app's interface (ribbon, dialogs,
   navigation, comments), separate from the body font; includes
   dyslexia-friendly options.
@@ -3891,6 +3895,21 @@ everyone, apply direct formatting in the document itself).
 
 - **Themes.** Light, dark, or follow the system. *Cycle Theme* rotates
   through them.
+- **Theme colors.** Tint the interface with your own colors, in light or
+  dark mode. Drag a color on the field (hue across, vividness up), or pick
+  a preset. **+** adds a second and third color near the first; dragging
+  the first moves them together. The first color tints the toolbars,
+  panels and interface text; a second becomes the accent for buttons and
+  focus rings; with two or three, the ribbon and status bar fade between
+  them. **Depth** makes the selected color deeper or paler (click a color
+  on the field to select it), which darkens or lightens its tint and
+  accent. **Intensity** sets how strong the tint is, and **Grain** lays a
+  film-grain texture on bare background only: the ribbon between its
+  buttons and the home screen's margins, never behind text or icons.
+  Text is kept readable whatever you pick, and colors that carry meaning
+  (highlights, status, aff/neg) are left alone. The document stays paper-white unless **Apply
+  theme to the document area** is on. **Default colors** removes the
+  theme.
 - **Icon sets.** Modern line icons (default) or classic emoji/text
   glyphs.
 - **Per-style colors.** Set the color of Analytics, Undertags, and other
