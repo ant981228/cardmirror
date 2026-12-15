@@ -375,6 +375,12 @@ interface ElectronAPI {
   /** macOS title-bar proxy icon (draggable document icon). Optional
    *  so a renderer against an older packaged shell skips it. */
   setRepresentedFile?(path: string | null): Promise<void>;
+  /** The page's own title strip (title-bar.ts). Optional so a
+   *  renderer against an older packaged shell skips them. */
+  isFullScreen?(): Promise<boolean>;
+  onFullScreenChanged?(handler: (fullScreen: boolean) => void): () => void;
+  setTitleBarOverlay?(colors: { color: string; symbolColor: string }): Promise<void>;
+  setSystemTitleBar?(on: boolean): Promise<void>;
   /** Cross-window dropzone shelf. List returns current items;
    *  add/remove/clear mutate and broadcast via onDropzoneChanged. */
   dropzoneList(): Promise<
@@ -1226,6 +1232,26 @@ export class ElectronHost implements Host {
 
   async setRepresentedFile(path: string | null): Promise<void> {
     await api().setRepresentedFile?.(path);
+  }
+
+  async isFullScreen(): Promise<boolean> {
+    return (await api().isFullScreen?.()) === true;
+  }
+
+  onFullScreenChanged(handler: (fullScreen: boolean) => void): () => void {
+    return api().onFullScreenChanged?.(handler) ?? (() => {});
+  }
+
+  /** Windows: colors for the system window buttons over the title
+   *  strip. Main ignores it elsewhere. */
+  async setTitleBarOverlay(colors: { color: string; symbolColor: string }): Promise<void> {
+    await api().setTitleBarOverlay?.(colors);
+  }
+
+  /** Mirror the `systemTitleBar` setting to main, which reads it when
+   *  it creates a window. */
+  async setSystemTitleBar(on: boolean): Promise<void> {
+    await api().setSystemTitleBar?.(on);
   }
 
   async dropzoneList(): Promise<

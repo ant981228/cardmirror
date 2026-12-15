@@ -21,6 +21,13 @@ see `DETAILED_CHANGELOG.md`.
   Interface text stays readable whatever you pick, the document stays
   paper-white unless "Apply theme to the document area" is on, and
   colors that carry meaning (highlights, status, aff/neg) don't change.
+- **A title bar in your theme colors.** On macOS and Windows, the
+  desktop app now draws its own title bar in place of the system one,
+  so it takes your theme colors along with the ribbon. It is the same
+  height as the system title bar, shows the same title, and keeps the
+  system's window buttons where they were; drag it to move the window.
+  "Use the system title bar" under Settings → Appearance brings the
+  plain one back after a restart. Linux keeps the system title bar.
 
 ### Changed
 

@@ -704,6 +704,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setRepresentedFile: (path: string | null) =>
     ipcRenderer.invoke('host:set-represented-file', path),
 
+  /** The page's own title strip (title-bar.ts): whether the window is
+   *  in native full screen, changes to that, and (Windows) the colors
+   *  for the system window buttons drawn over the strip. */
+  isFullScreen: (): Promise<boolean> => ipcRenderer.invoke('host:is-full-screen'),
+  onFullScreenChanged(handler: (fullScreen: boolean) => void): () => void {
+    const listener = (_evt: unknown, fullScreen: boolean): void => handler(fullScreen === true);
+    ipcRenderer.on('host:full-screen-changed', listener);
+    return () => ipcRenderer.removeListener('host:full-screen-changed', listener);
+  },
+  setTitleBarOverlay: (colors: { color: string; symbolColor: string }) =>
+    ipcRenderer.invoke('host:set-title-bar-overlay', colors),
+  /** Mirror the `systemTitleBar` setting to main, which reads it when
+   *  it creates a window. */
+  setSystemTitleBar: (on: boolean) => ipcRenderer.invoke('host:set-system-title-bar', on),
+
   /** Dropzone shelf — cross-window in-memory scratch space for
    *  dragged content. List returns the current items; add/remove/
    *  clear mutate and broadcast via `dropzone:changed`. Cleared on

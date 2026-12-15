@@ -585,7 +585,12 @@ button {
    the rest of the layout reads from them. */
 :root {
   --nav-width: 300px;
-  --ribbon-height: 4rem;
+  /* Height of the app's own title strip (title-bar.ts): zero unless
+     the window has no system title bar. The strip sits above the
+     ribbon's controls, inside the ribbon's box, so `--ribbon-height`
+     stays what every rule uses it as: where the ribbon ends. */
+  --titlebar-h: 0px;
+  --ribbon-height: calc(4rem + var(--titlebar-h));
   --status-bar-height: 1.8rem;
   /* Per-pane footer (word count + Σ + open button) in multi-doc mode.
      A shared var so the footer's min-height and anything that has to
@@ -1308,7 +1313,8 @@ html:has(body.pmd-speech-banner-visible) {
   border-bottom: 1px solid var(--pmd-c-border-soft);
   display: flex;
   align-items: center;
-  padding: 0 0.5rem;
+  /* The top padding is the title strip's band; the controls sit below. */
+  padding: var(--titlebar-h) 0.5rem 0;
   /* Above editor-surface decorations (.pmd-editor-pickup-highlight z=90
      and .pmd-editor-drop-indicator z=100) so they don't bleed over the
      ribbon when scrolled into the chrome's bounds. */
@@ -1320,6 +1326,120 @@ html:has(body.pmd-speech-banner-visible) {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+/* The app's own title strip, in place of the system title bar
+   (title-bar.ts). Exactly the system bar's height: the
+   `titlebar-area-*` environment values are the area the system window
+   buttons leave free, so its height is theirs.
+
+   It is the top band of the ribbon in looks (same surface, color fade
+   and grain, no border between) but a layer of its own above
+   everything, overlays and scrims included: like the system bar it
+   replaces, it stays put, undimmed and draggable whatever the page
+   shows. */
+:root.pmd-custom-titlebar {
+  --titlebar-h: env(titlebar-area-height, 0px);
+}
+:root.pmd-custom-titlebar.pmd-fullscreen {
+  --titlebar-h: 0px;
+}
+#title-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--titlebar-h);
+  z-index: 200000;
+  background: var(--pmd-c-surface);
+  background-image: var(--pmd-c-surface-grain, none), var(--pmd-c-surface-wash, none);
+  background-attachment: scroll, fixed;
+  background-blend-mode: hard-light, normal;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Keep the title clear of the window buttons, and centered in the
+     window as a system title is: the same inset both sides, the wider
+     of the two the buttons need. */
+  padding: 0 max(
+    env(titlebar-area-x, 0px),
+    calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100%))
+  );
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pmd-c-text);
+  user-select: none;
+  /* The window is dragged by it; a double-click zooms or maximizes as
+     on a system title bar. */
+  -webkit-app-region: drag;
+}
+:root.pmd-fullscreen #title-bar { display: none; }
+/* Full-window layers start under the strip, as they started under the
+   system title bar: a dialog centers in the same area as before, and
+   nothing of theirs ends up behind the strip. */
+:root.pmd-custom-titlebar
+  :is(
+    .pmd-confirm-backdrop,
+    .pmd-home-screen,
+    .pmd-settings-overlay,
+    .pmd-prompt-overlay,
+    .pmd-clod-overlay,
+    .pmd-save-as-overlay,
+    .pmd-qc-add-overlay,
+    .pmd-reference-overlay,
+    .pmd-route-overlay,
+    .pmd-qc-manage,
+    .pmd-bulk-overlay,
+    .pmd-select-speech-overlay,
+    .pmd-list-pick-overlay,
+    .pmd-learn-session-overlay,
+    .pmd-learn-manage-overlay,
+    .pmd-bench-overlay,
+    .pmd-tour
+  ) {
+  top: var(--titlebar-h);
+}
+/* The title is the one thing on the strip that has to be read, so
+   the grain fades out behind it. A layer behind the text repaints the
+   bare surface and color fade (`fixed`, so it lines up with the
+   strip's exactly) with no grain, and a mask feathers that layer on
+   every side: out to the left and right of the title, and to nothing
+   at the strip's top and bottom edges, so the grain is back at full
+   strength where the strip meets the ribbon and no line shows there.
+   The layer is separate from the text so the mask leaves the text
+   alone. */
+.pmd-title-bar-text {
+  position: relative;
+  /* Own stacking context: the layer goes under the text, over the strip. */
+  isolation: isolate;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 3rem;
+  line-height: var(--titlebar-h);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pmd-title-bar-text::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pmd-c-surface);
+  background-image: var(--pmd-c-surface-wash, none);
+  background-attachment: fixed;
+  --pmd-title-clear: var(--pmd-c-text-strong);
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent, var(--pmd-title-clear) 2.5rem, var(--pmd-title-clear) calc(100% - 2.5rem), transparent),
+    linear-gradient(180deg, transparent, var(--pmd-title-clear) 35%, var(--pmd-title-clear) 65%, transparent);
+  mask-image:
+    linear-gradient(90deg, transparent, var(--pmd-title-clear) 2.5rem, var(--pmd-title-clear) calc(100% - 2.5rem), transparent),
+    linear-gradient(180deg, transparent, var(--pmd-title-clear) 35%, var(--pmd-title-clear) 65%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+:root.pmd-window-inactive .pmd-title-bar-text {
+  color: var(--pmd-c-text-faint);
 }
 
 .ribbon-left { flex: 0 0 auto; }
@@ -18422,7 +18542,9 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
 .pmd-df-legend-note { margin-top: 0.5rem; padding-top: 0.45rem; border-top: 1px solid var(--pmd-c-border-soft); color: var(--pmd-c-text-muted); }
 
 /* App theme grain. RULE: grain is for bare background only, never
-   behind text or an icon. It is drawn in two places.
+   behind text or an icon. It is drawn in three places: the two below,
+   and the title strip (`#title-bar`), where it fades out behind the
+   title.
 
    The home screen: in the side margins only. A solid band the width
    of the content column (`.pmd-home-inner`, 720px) lies over the

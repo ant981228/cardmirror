@@ -183,6 +183,7 @@ import {
   CHROME_SCALE_MIN_PCT,
   CHROME_SCALE_MAX_PCT,
   migrateAutoUpdateOptOut, migrateDistinguishShadingDefault, effectiveDocTypeFormat } from './settings.js';
+import { customTitleBarAvailable, initTitleBar, titleBarOverlayColors } from './title-bar.js';
 import {
   APP_THEME_DOC_TOKEN_NAMES,
   generateAppTheme,
@@ -4042,6 +4043,37 @@ function applyDisplayColors(c: DisplayColors): void {
   }
 }
 
+/** Keep main's copy of the `systemTitleBar` setting current; main
+ *  reads it when it creates a window. */
+let lastSystemTitleBar: boolean | null = null;
+function syncSystemTitleBar(on: boolean): void {
+  if (on === lastSystemTitleBar) return;
+  lastSystemTitleBar = on;
+  // A shell older than this page has no handler for it.
+  void getElectronHost()
+    ?.setSystemTitleBar(on)
+    .catch(() => {});
+}
+
+/** Windows: keep the system window buttons, drawn over the title
+ *  strip, in the strip's colors. Reads the tokens as they resolved
+ *  (theme, light/dark, overrides) and only calls out on a change. */
+let lastTitleBarOverlay = '';
+function syncTitleBarOverlay(wash: string | null): void {
+  const electronHost = getElectronHost();
+  if (!electronHost || !customTitleBarAvailable()) return;
+  const cs = getComputedStyle(document.documentElement);
+  const colors = titleBarOverlayColors(
+    cs.getPropertyValue('--pmd-c-surface'),
+    cs.getPropertyValue('--pmd-c-text'),
+    wash,
+  );
+  const key = `${colors.color}|${colors.symbolColor}`;
+  if (key === lastTitleBarOverlay) return;
+  lastTitleBarOverlay = key;
+  void electronHost.setTitleBarOverlay(colors).catch(() => {});
+}
+
 /** The light/dark mode `applyTheme` resolved. */
 function effectiveThemeMode(): AppThemeMode {
   return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
@@ -4088,6 +4120,7 @@ function applyColorTokens(
   else docEl.removeAttribute('data-custom-theme');
   if (generated?.wash) docEl.style.setProperty('--pmd-c-surface-wash', generated.wash);
   else docEl.style.removeProperty('--pmd-c-surface-wash');
+  syncTitleBarOverlay(generated?.wash ?? null);
   // `data-theme-grain` lets style.css keep the grain off anything
   // that holds text or icons (see the rules there).
   if (generated?.grain) {
@@ -4275,6 +4308,7 @@ function applyPillVisibility(): void {
 // Apply read-mode visual state and editing lockdown whenever the
 // setting changes (and once now to handle the persisted value).
 settings.subscribe((s) => {
+  syncSystemTitleBar(s.systemTitleBar);
   applyTheme(s.theme, s.themeAppliesToDocument);
   applyShowDocNameChip(s.showDocNameChip);
   applyIconSet(s.iconSet);
@@ -4555,6 +4589,8 @@ function initRibbonResizer(): void {
 }
 initRibbonResizer();
 
+initTitleBar(getElectronHost());
+syncSystemTitleBar(settings.get('systemTitleBar'));
 applyTheme(settings.get('theme'), settings.get('themeAppliesToDocument'));
 applyShowDocNameChip(settings.get('showDocNameChip'));
 applyIconSet(settings.get('iconSet'));
