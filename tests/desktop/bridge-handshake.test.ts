@@ -87,6 +87,33 @@ describe('handshake dir', () => {
     await expect(fs.readFile(path.join(dir, 'cardmirror.session.json'))).rejects.toThrow();
     await expect(fs.readFile(path.join(dir, 'cardmirror.json'))).resolves.toBeDefined();
   });
+  it('quit leaves a session file that another running process wrote', async () => {
+    // A second CardMirror process that starts, finds a copy already
+    // running and quits runs the same teardown. process.ppid is a pid
+    // that is alive on every platform and is not ours.
+    const file = path.join(dir, 'cardmirror.session.json');
+    const theirs = JSON.stringify({ port: 17699, token: 'theirs', pid: process.ppid });
+    await fs.writeFile(file, theirs);
+    await deleteCardmirrorHandshake();
+    expect(await fs.readFile(file, 'utf8')).toBe(theirs);
+  });
+  it('quit clears a session file whose writer has died', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const deadPid = spawnSync(process.execPath, ['-e', '']).pid!;
+    const file = path.join(dir, 'cardmirror.session.json');
+    await fs.writeFile(file, JSON.stringify({ port: 17699, token: 'old', pid: deadPid }));
+    await deleteCardmirrorHandshake();
+    await expect(fs.readFile(file)).rejects.toThrow();
+  });
+  it('quit clears a session file that records no pid or cannot be parsed', async () => {
+    const file = path.join(dir, 'cardmirror.session.json');
+    await fs.writeFile(file, JSON.stringify({ port: 17699, token: 'old' }));
+    await deleteCardmirrorHandshake();
+    await expect(fs.readFile(file)).rejects.toThrow();
+    await fs.writeFile(file, '{not json');
+    await deleteCardmirrorHandshake();
+    await expect(fs.readFile(file)).rejects.toThrow();
+  });
   it('protects the token: dir 0700, files 0600 (POSIX)', async () => {
     if (process.platform === 'win32') return; // no POSIX modes there
     await writeCardmirrorHandshake(17699, 'secret');

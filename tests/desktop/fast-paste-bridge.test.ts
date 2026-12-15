@@ -455,6 +455,28 @@ describe('fast-paste-bridge', () => {
     // Restart so afterEach can stop a server cleanly.
     await bridge.startFastPasteBridge();
   });
+  it('stop with no server leaves a discovery file another running process wrote', async () => {
+    // The teardown also runs in a process that never started a server
+    // because a copy was already running.
+    const file = path.join(userDataDir, 'fast-paste-bridge.json');
+    await bridge.stopFastPasteBridge();
+    const theirs = JSON.stringify({ schema: 2, port: 17699, token: 'theirs', pid: process.ppid });
+    await fs.writeFile(file, theirs);
+    await bridge.stopFastPasteBridge();
+    expect(await fs.readFile(file, 'utf8')).toBe(theirs);
+    await fs.rm(file);
+    await bridge.startFastPasteBridge();
+  });
+  it('stop with no server clears a discovery file whose writer has died', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const deadPid = spawnSync(process.execPath, ['-e', '']).pid!;
+    const file = path.join(userDataDir, 'fast-paste-bridge.json');
+    await bridge.stopFastPasteBridge();
+    await fs.writeFile(file, JSON.stringify({ schema: 2, port: 17699, token: 'old', pid: deadPid }));
+    await bridge.stopFastPasteBridge();
+    await expect(fs.access(file)).rejects.toBeTruthy();
+    await bridge.startFastPasteBridge();
+  });
   describe('POST /jump', () => {
     it('rejects a missing token', async () => {
       const ep = bridge.getRunningEndpoint()!;

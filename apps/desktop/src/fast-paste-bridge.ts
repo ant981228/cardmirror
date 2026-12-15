@@ -48,7 +48,7 @@ import { promises as fs } from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
-import { readAppIdentity } from './bridge-handshake.js';
+import { readAppIdentity, removeSessionFileUnlessHeld } from './bridge-handshake.js';
 import { ConsentGate, parseAppId, type ConsentMirror, type PromptOutcome } from './external-consent.js';
 
 const PREFERRED_PORT = 17699;
@@ -168,7 +168,7 @@ async function writeDiscoveryFile(token: string, port: number): Promise<void> {
 }
 
 async function deleteDiscoveryFile(): Promise<void> {
-  await fs.unlink(discoveryFilePath()).catch(() => {});
+  removeSessionFileUnlessHeld(discoveryFilePath());
 }
 
 function constantTimeEqual(a: string, b: string): boolean {

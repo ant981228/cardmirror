@@ -5,6 +5,16 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed
+
+- **Companion apps no longer lose CardMirror when a second copy
+  starts.** Starting CardMirror while it was already running (for
+  example by double-clicking a file on Windows) could leave Fast Debate
+  Paste, Ebb and other companion apps reporting that CardMirror wasn't
+  running, until you restarted it.
+
 ## 1.20.2 — 2026-12-13
 
 ### Changed

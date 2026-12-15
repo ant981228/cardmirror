@@ -26,7 +26,7 @@
  * never see tokens or sockets.
  */
 import { app } from 'electron';
-import { promises as fs } from 'node:fs';
+import { promises as fs, readFileSync, unlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 
@@ -102,11 +102,41 @@ export async function writeCardmirrorHandshake(port: number, token: string): Pro
   await writeFileAtomic0600(path.join(dir, 'cardmirror.session.json'), session);
 }
 
+/** Whether the session or discovery file at `filePath` records another
+ *  process that is still running. Every CardMirror process runs the
+ *  quit teardown, including one that only started to find a copy
+ *  already running, passed its launch on, and never wrote these files;
+ *  that process must leave the running copy's files alone. A file left
+ *  by a process that has since died, one that cannot be read, and one
+ *  with no pid all count as free to remove. */
+export function heldByAnotherLiveProcess(filePath: string): boolean {
+  try {
+    const obj = JSON.parse(readFileSync(filePath, 'utf8')) as { pid?: unknown } | null;
+    const pid = obj?.pid;
+    if (typeof pid !== 'number' || !Number.isInteger(pid) || pid <= 0) return false;
+    return pid !== process.pid && pidAlive(pid);
+  } catch {
+    return false;
+  }
+}
+
+/** Remove a session or discovery file unless another running process
+ *  holds it. Synchronous on purpose: it runs as the app quits, where a
+ *  read that resolves a tick later may never get to its unlink. */
+export function removeSessionFileUnlessHeld(filePath: string): void {
+  if (heldByAnotherLiveProcess(filePath)) return;
+  try {
+    unlinkSync(filePath);
+  } catch {
+    /* already gone */
+  }
+}
+
 /** Quit path: clear ONLY the session half. The identity file persists by
  *  design — that's what keeps a closed CardMirror selectable in flow-app
  *  pickers (and vice versa for flow apps in ours). */
 export async function deleteCardmirrorHandshake(): Promise<void> {
-  await fs.unlink(path.join(bridgeDirPath(), 'cardmirror.session.json')).catch(() => {});
+  removeSessionFileUnlessHeld(path.join(bridgeDirPath(), 'cardmirror.session.json'));
 }
 
 async function readJsonCapped<T>(filePath: string): Promise<Partial<T> | null> {
