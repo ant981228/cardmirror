@@ -5,6 +5,15 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed
+
+- **Pop-up messages no longer hide behind the title bar.** The small
+  messages that appear by the pointer ("Copied", "Saved" and the like)
+  could appear underneath the new title bar when the pointer was on it
+  or near the top of the window. They now always appear below it.
+
 ## 1.21.0 — 2026-12-15
 
 ### Added

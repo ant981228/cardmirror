@@ -39,6 +39,12 @@ function defaultDurationMs(message: string): number {
   return Math.min(8000, Math.max(1600, 1600 + (words - 1) * 200));
 }
 
+/** Where the app's own title strip ends, in viewport pixels: 0 when
+ *  there is none (the web app, a system title bar, full screen). */
+function titleStripBottom(): number {
+  return document.getElementById('title-bar')?.getBoundingClientRect().bottom ?? 0;
+}
+
 export function showToast(message: string, opts: ToastOptions = {}): void {
   // Guard for non-DOM environments (vitest's Node default). Callers
   // can invoke showToast from any Command without breaking unit tests.
@@ -69,6 +75,15 @@ export function showToast(message: string, opts: ToastOptions = {}): void {
   }
   if (rect.bottom > window.innerHeight - margin) {
     toast.style.top = `${Math.max(margin, window.innerHeight - margin - rect.height)}px`;
+  }
+  // Keep clear of the app's own title strip, which sits above every
+  // layer. The pointer is often last seen at the window's top edge:
+  // the strip is a window-drag region, which reports no mouse moves,
+  // so a pointer resting on it (or one that has not moved yet) leaves
+  // the tracked position at or near the top.
+  const floor = titleStripBottom() + margin;
+  if (toast.getBoundingClientRect().top < floor) {
+    toast.style.top = `${floor}px`;
   }
 
   // Trigger fade after duration - fade time so the toast finishes
