@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { customTitleBarAvailable, initTitleBar, titleBarOverlayColors } from '../../src/editor/title-bar.js';
 
 function setOverlay(visible: boolean | undefined): void {
@@ -87,5 +89,40 @@ describe('titleBarOverlayColors', () => {
   });
   it('passes a color it cannot make transparent through unchanged', () => {
     expect(titleBarOverlayColors('rgba(10, 20, 30, 0.5)', '#000', null).color).toBe('rgba(10, 20, 30, 0.5)');
+  });
+});
+
+describe('full-window dialogs and the title strip', () => {
+  const css = readFileSync(join(__dirname, '..', '..', 'src', 'editor', 'style.css'), 'utf8');
+
+  /** The body of the first rule whose selector is exactly `selector`. */
+  function rule(selector: string): string {
+    const start = css.indexOf(`\n${selector} {`);
+    expect(start, `rule ${selector}`).toBeGreaterThan(-1);
+    return css.slice(start, css.indexOf('}', start));
+  }
+
+  it('the overlays they sit in start under the strip', () => {
+    const shifted = /:root\.pmd-custom-titlebar\s*:is\(([^)]*)\)\s*\{\s*top: var\(--titlebar-h\);/.exec(css);
+    expect(shifted).not.toBeNull();
+    expect(shifted![1]).toContain('.pmd-bulk-overlay');
+    expect(shifted![1]).toContain('.pmd-qc-manage');
+  });
+
+  it('the Inbox and Quick Cards windows are sized to the window less the strip', () => {
+    // Sized to the whole window, they would be taller than the overlay
+    // that centers them and lose their top and bottom edges.
+    for (const selector of ['.pmd-bulk-dialog.pmd-inbox-dialog', '.pmd-qc-manage-inner']) {
+      const heights = rule(selector).match(/^\s*(?:max-)?height:.*$/gm) ?? [];
+      expect(heights.length, selector).toBeGreaterThan(0);
+      for (const line of heights) expect(line, selector).toContain('100vh - var(--titlebar-h)');
+    }
+  });
+
+  it('nothing else is sized to nearly the whole window without allowing for the strip', () => {
+    const offenders = css
+      .split('\n')
+      .filter((line) => /^\s*(?:max-)?height:\s*calc\(100vh - \d+(?:px|rem)\)/.test(line));
+    expect(offenders).toEqual([]);
   });
 });

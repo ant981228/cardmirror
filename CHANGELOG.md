@@ -13,6 +13,10 @@ see `DETAILED_CHANGELOG.md`.
   messages that appear by the pointer ("Copied", "Saved" and the like)
   could appear underneath the new title bar when the pointer was on it
   or near the top of the window. They now always appear below it.
+- **The Inbox and Quick Cards windows fit under the title bar.** With
+  the new title bar, these nearly full-window dialogs were a little
+  taller than the space they had, so their top and bottom edges were
+  cut off. They now leave room for it.
 
 ## 1.21.0 — 2026-12-15
 

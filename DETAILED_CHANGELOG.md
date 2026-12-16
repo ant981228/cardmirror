@@ -23,6 +23,20 @@ screen) and never places a toast above that line plus its usual margin.
 The existing clamps to the window's right and bottom edges are
 unchanged.
 
+### Nearly full-window dialogs allow for the title strip
+
+Full-window overlays start under the title strip (`top:
+var(--titlebar-h)`), so the area they center a dialog in is the window
+less the strip. Two dialogs were still sized against the whole window
+(`calc(100vh - 24px)`): the Inbox (`.pmd-inbox-dialog`) and Quick Cards
+(`.pmd-qc-manage-inner`). Each came out taller than its overlay by the
+strip's height and, being centered, overflowed by half of that at the
+top (behind the strip) and half at the bottom (off the window). Both
+now subtract `--titlebar-h`, which is zero wherever there is no strip.
+Dialogs sized as a share of the window (Settings and the rest) were
+never affected. `tests/editor/title-bar.test.ts` fails if a rule is
+again sized to nearly the whole window without the strip.
+
 ## 1.21.0 — 2026-12-15
 
 ### Theme colors

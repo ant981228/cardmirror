@@ -11049,7 +11049,9 @@ body.pmd-recovery-active.pmd-multi-doc #app {
 .pmd-qc-manage-inner {
   box-sizing: border-box;
   width: calc(100vw - 24px);
-  height: calc(100vh - 24px);
+  /* The window less the app's own title strip, which the overlay
+     starts under. */
+  height: calc(100vh - var(--titlebar-h) - 24px);
   display: flex;
   flex-direction: column;
   padding: 1rem 1.25rem 1.25rem;
@@ -17362,8 +17364,10 @@ body.pmd-multi-doc #collab-chip {
 .pmd-bulk-dialog.pmd-inbox-dialog {
   width: calc(100vw - 24px);
   max-width: calc(100vw - 24px);
-  height: calc(100vh - 24px);
-  max-height: calc(100vh - 24px);
+  /* The window less the app's own title strip, which the overlay
+     starts under. */
+  height: calc(100vh - var(--titlebar-h) - 24px);
+  max-height: calc(100vh - var(--titlebar-h) - 24px);
 }
 .pmd-inbox-body {
   flex-direction: row;
