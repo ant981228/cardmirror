@@ -5,6 +5,97 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## 1.21.0 — 2026-12-15
+
+### Theme colors
+
+A new `appTheme` setting (`{ colors: [{ h, c, l? }], intensity, grain }`)
+and a picker for it under Settings → Appearance.
+
+- **Generation** (`src/editor/app-theme.ts`): `generateAppTheme(theme,
+  mode)` derives the interface color tokens from one to three colors, in
+  OKLCH with sRGB gamut clipping, for light and for dark. The first
+  color tints surfaces and text; the accent comes from the second color
+  (or the first, when it is vivid enough to carry one). Every text token
+  has a WCAG contrast floor against its surface, and lightness is moved
+  until the floor is met, so no pick produces unreadable interface text.
+- **Depth** is stored per color (`l`; the standard depth is stored as no
+  value) and shifts that color's surfaces deeper or paler. Presets do
+  not set a depth.
+- **Fade**: with two or three colors the ribbon, status bar and title
+  strip carry a horizontal gradient between them
+  (`--pmd-c-surface-wash`, `background-attachment: fixed`, so the bands
+  line up across elements).
+- **Grain** (`--pmd-c-surface-grain`, `data-theme-grain` on the root):
+  an SVG turbulence texture blended over bare background. Rules in
+  `style.css` keep it off anything that holds text or icons: ribbon
+  buttons are opaque in every state while grain is on, the status bar
+  has none, and the home screen has it only in the margins.
+- **Layering** (`applyColorTokens` in `src/editor/index.ts`): a token
+  resolves to the Accessibility override if there is one, else the
+  generated value, else the stylesheet's. Generated values are written
+  inline on the root, as overrides are.
+- **Document area**: with "Apply theme to the document area" off,
+  `data-custom-theme="chrome"` re-pins the editor's tokens to the
+  stylesheet's paper values, carrying any user override through
+  `--pmd-user-c-*` mirrors. In dark mode, or with the setting on, the
+  document takes the theme too.
+- **Tokens left alone**: highlight colors, status colors, aff/neg and
+  the other semantic tokens are not generated.
+- **Picker** (`src/editor/app-theme-picker.ts`): a hue × vividness
+  field with one handle per color (drag, or arrow keys), add/remove,
+  preset pages (Vivid, Pairs, Trios, Soft, Muted), and Depth, Intensity
+  and Grain sliders. Drags write the setting once per animation frame.
+- Not in the mobile settings sheet yet.
+
+### Color overrides sit on top of the theme
+
+Resetting a row under Accessibility → Color overrides removes the
+override, and the token falls back to the layer below: the theme's
+value when theme colors are set, the built-in one otherwise. The rows'
+swatches and reset buttons refresh when the theme or light/dark mode
+changes. "Default colors" in the picker clears the theme.
+
+### The app's own title strip (macOS, Windows)
+
+- **Main process** (`apps/desktop/src/main.ts`): windows are created
+  with `titleBarStyle: 'hidden'` and a title bar overlay, which hides
+  the system title bar, keeps the system window buttons, and exposes
+  their bounds to the page (Window Controls Overlay). Linux is
+  unchanged.
+- **Page** (`src/editor/title-bar.ts`): when the overlay is present,
+  `#title-bar` is mounted across the top at the height the system
+  reports (`env(titlebar-area-height)`), showing `document.title` and
+  acting as the drag region. `style.css` adds that height to
+  `--ribbon-height`, which the rest of the layout already uses for
+  "where the ribbon ends", so nothing below needed to change. The strip
+  hides in full screen and dims its title while the window is in the
+  background.
+- **Windows button box**: the system draws minimize / maximize / close
+  in a box over the strip's right end. The page sends it a fully
+  transparent color (carrying the matching hue, for a system that draws
+  it opaque anyway) so the strip's fade and grain continue behind the
+  buttons, and a symbol color that follows the theme and dims with the
+  title.
+- **Grain** runs across the strip and fades out behind the title text,
+  feathered on all four sides.
+- **Way back**: "Use the system title bar" is a normal setting,
+  mirrored to `title-bar-pref.json` in the app's data folder because
+  the main process needs it before any window exists. It takes
+  effect on the next start.
+- The web app is unaffected: no overlay, no strip, zero added height.
+
+### Bridge session files survive another copy quitting
+
+Starting a second copy of the desktop app hands off to the running one
+and quits. On its way out the second copy deleted the session files
+companion apps use to find CardMirror
+(`cardmirror-bridge/cardmirror.session.json` and the legacy
+`fast-paste-bridge.json`), although they described the first copy. A
+quitting process now reads the file first and leaves it if it names
+another process that is still running
+(`removeSessionFileUnlessHeld` in `apps/desktop/src/bridge-handshake.ts`).
+
 ## 1.20.2 — 2026-12-13
 
 ### Local cite model: retrained adapter (version 3)
