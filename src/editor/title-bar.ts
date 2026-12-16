@@ -80,15 +80,30 @@ export function initTitleBar(host: TitleBarHost | null): HTMLElement | null {
   return bar;
 }
 
+/** `#rgb` or `#rrggbb` as `#rrggbb00`: the same color, fully
+ *  transparent. Anything else is returned unchanged. */
+function transparent(color: string): string {
+  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(color);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}00`;
+  return /^#[0-9a-fA-F]{6}$/.test(color) ? `${color}00` : color;
+}
+
 /** The colors for the system window buttons on Windows, which are
- *  drawn over the right end of the strip in an opaque box: the box
- *  takes the color the strip has there (the last stop of the theme's
- *  fade, or the plain surface), and the symbols the text color. */
+ *  drawn over the right end of the strip in a box of their own. The
+ *  box is transparent, so the strip shows through it: its color fade
+ *  and grain run on under the buttons instead of stopping at a flat
+ *  patch. The transparent color still carries the hue the strip has
+ *  there (the last stop of the theme's fade, or the plain surface), so
+ *  a system that draws the box opaque anyway draws it in a matching
+ *  color. The symbols take the text color. */
 export function titleBarOverlayColors(
   surface: string,
   text: string,
   wash: string | null,
 ): { color: string; symbolColor: string } {
   const stops = wash?.match(/#[0-9a-fA-F]{6}\b/g);
-  return { color: (stops?.[stops.length - 1] ?? surface).trim(), symbolColor: text.trim() };
+  return {
+    color: transparent((stops?.[stops.length - 1] ?? surface).trim()),
+    symbolColor: text.trim(),
+  };
 }

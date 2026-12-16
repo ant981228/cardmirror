@@ -4057,22 +4057,27 @@ function syncSystemTitleBar(on: boolean): void {
 
 /** Windows: keep the system window buttons, drawn over the title
  *  strip, in the strip's colors. Reads the tokens as they resolved
- *  (theme, light/dark, overrides) and only calls out on a change. */
+ *  (theme, light/dark, overrides) and only calls out on a change.
+ *  While the window is in the background the symbols take the faint
+ *  text color, as the title beside them does. */
 let lastTitleBarOverlay = '';
-function syncTitleBarOverlay(wash: string | null): void {
+let titleBarWash: string | null = null;
+function syncTitleBarOverlay(): void {
   const electronHost = getElectronHost();
   if (!electronHost || !customTitleBarAvailable()) return;
   const cs = getComputedStyle(document.documentElement);
   const colors = titleBarOverlayColors(
     cs.getPropertyValue('--pmd-c-surface'),
-    cs.getPropertyValue('--pmd-c-text'),
-    wash,
+    cs.getPropertyValue(document.hasFocus() ? '--pmd-c-text' : '--pmd-c-text-faint'),
+    titleBarWash,
   );
   const key = `${colors.color}|${colors.symbolColor}`;
   if (key === lastTitleBarOverlay) return;
   lastTitleBarOverlay = key;
   void electronHost.setTitleBarOverlay(colors).catch(() => {});
 }
+window.addEventListener('focus', syncTitleBarOverlay);
+window.addEventListener('blur', syncTitleBarOverlay);
 
 /** The light/dark mode `applyTheme` resolved. */
 function effectiveThemeMode(): AppThemeMode {
@@ -4120,7 +4125,8 @@ function applyColorTokens(
   else docEl.removeAttribute('data-custom-theme');
   if (generated?.wash) docEl.style.setProperty('--pmd-c-surface-wash', generated.wash);
   else docEl.style.removeProperty('--pmd-c-surface-wash');
-  syncTitleBarOverlay(generated?.wash ?? null);
+  titleBarWash = generated?.wash ?? null;
+  syncTitleBarOverlay();
   // `data-theme-grain` lets style.css keep the grain off anything
   // that holds text or icons (see the rules there).
   if (generated?.grain) {

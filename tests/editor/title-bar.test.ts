@@ -76,12 +76,16 @@ describe('custom title bar', () => {
 });
 
 describe('titleBarOverlayColors', () => {
-  it('uses the surface and text colors when the theme has no fade', () => {
-    expect(titleBarOverlayColors(' #f3f3f3', ' #222 ', null)).toEqual({ color: '#f3f3f3', symbolColor: '#222' });
+  it('makes the box behind the buttons transparent, in the surface color, with the text color for symbols', () => {
+    expect(titleBarOverlayColors(' #f3f3f3', ' #222 ', null)).toEqual({ color: '#f3f3f300', symbolColor: '#222' });
+    expect(titleBarOverlayColors('#abc', '#fff', null).color).toBe('#aabbcc00');
   });
-  it('uses the last stop of the fade, which is what the strip shows under the buttons', () => {
+  it('takes the hue from the last stop of the fade, which is what the strip shows under the buttons', () => {
     expect(
       titleBarOverlayColors('#d3ebd7', '#102a1c', 'linear-gradient(90deg, #d3ebd7, #cfe0ff, #e8d6ff)'),
-    ).toEqual({ color: '#e8d6ff', symbolColor: '#102a1c' });
+    ).toEqual({ color: '#e8d6ff00', symbolColor: '#102a1c' });
+  });
+  it('passes a color it cannot make transparent through unchanged', () => {
+    expect(titleBarOverlayColors('rgba(10, 20, 30, 0.5)', '#000', null).color).toBe('rgba(10, 20, 30, 0.5)');
   });
 });

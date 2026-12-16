@@ -542,11 +542,13 @@ function useCustomTitleBar(): boolean {
 
 /** Colors for the Windows window buttons until the page sends the
  *  theme's (`host:set-title-bar-overlay`): the default chrome surface
- *  and text for the system's light or dark mode. */
+ *  and text for the system's light or dark mode. The box behind the
+ *  buttons is transparent (the `00` alpha) so the page's title strip
+ *  shows through; see `titleBarOverlayColors` in the renderer. */
 function defaultTitleBarOverlay(): { color: string; symbolColor: string } {
   return nativeTheme.shouldUseDarkColors
-    ? { color: '#262626', symbolColor: '#e6e6e6' }
-    : { color: '#f3f3f3', symbolColor: '#222222' };
+    ? { color: '#26262600', symbolColor: '#e6e6e6' }
+    : { color: '#f3f3f300', symbolColor: '#222222' };
 }
 
 function createWindow(initialDoc?: InitialDocPayload): BrowserWindow {
@@ -2577,9 +2579,9 @@ ipcMain.handle('host:is-full-screen', (event) => {
 const TITLE_BAR_COLOR_RE = /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\))$/;
 
 /** Windows: recolor the system window buttons to match the page's
- *  theme. They are drawn in an opaque box over the right end of the
- *  page's title strip. No-op elsewhere: macOS draws its buttons with
- *  no box, and Linux keeps the system title bar. */
+ *  theme. They are drawn in a box over the right end of the page's
+ *  title strip. No-op elsewhere: macOS draws its buttons with no box,
+ *  and Linux keeps the system title bar. */
 ipcMain.handle('host:set-title-bar-overlay', (event, raw: unknown) => {
   if (process.platform !== 'win32') return;
   const win = BrowserWindow.fromWebContents(event.sender);
