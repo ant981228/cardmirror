@@ -5,6 +5,24 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## 1.21.1 — 2026-12-16
+
+### Toasts stay clear of the title strip
+
+A toast is placed by the pointer's last known position
+(`src/editor/toast.ts` tracks it with a passive `mousemove` listener).
+The title strip added in 1.21.0 is a window-drag region, and a drag
+region reports no mouse moves to the page. A pointer resting on the
+strip, or one that had not moved in the window yet, therefore left the
+tracked position at or near the window's top edge, and the toast was
+drawn there: underneath the strip, which sits above every other layer.
+
+`showToast` now reads where the strip ends (`#title-bar`'s bottom edge;
+zero when there is no strip: the web app, a system title bar, full
+screen) and never places a toast above that line plus its usual margin.
+The existing clamps to the window's right and bottom edges are
+unchanged.
+
 ## 1.21.0 — 2026-12-15
 
 ### Theme colors
