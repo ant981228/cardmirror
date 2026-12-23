@@ -4,9 +4,12 @@
  * is how the modes explain themselves to someone who has never used
  * them, and it can be hidden once the keys are in the fingers.
  *
- * The display never takes focus and ignores the pointer. It owns the
- * polite live region through which the modes announce state changes to
- * screen readers.
+ * The display never takes focus, and the pointer passes through all of
+ * it except its two small buttons (settings, and the way out of the
+ * mode). With the caps turned off in Settings it shrinks to the mode's
+ * name and those buttons, so an armed mode is never invisible. It owns
+ * the polite live region through which the modes announce state
+ * changes to screen readers.
  *
  * It is rebuilt only when its content changes: a model identical to
  * the one on screen costs a string comparison and no DOM work, so the
@@ -31,6 +34,8 @@ export interface KeyCapModel {
 export interface KeyDisplayModel {
   /** Short mode name shown at the left of the row. */
   title: string;
+  /** A word or two beside the title, such as "Typing off". */
+  note?: string;
   caps: KeyCapModel[];
   /** An extra chip after the caps, such as "Wheel: 1 word". */
   chip?: string;
@@ -38,11 +43,21 @@ export interface KeyDisplayModel {
   hint?: string;
 }
 
+export interface KeyDisplayActions {
+  /** Leave the mode. The display's close button calls this. */
+  onClose: () => void;
+  closeLabel: string;
+  /** Open the mode's settings. Omitted, there is no settings button. */
+  onSettings?: () => void;
+  settingsLabel?: string;
+}
+
 const PRESS_MS = 150;
 
 export class ModeKeyDisplay {
   private readonly root: HTMLDivElement;
   private readonly titleEl: HTMLSpanElement;
+  private readonly noteEl: HTMLSpanElement;
   private readonly capsEl: HTMLDivElement;
   private readonly chipEl: HTMLSpanElement;
   private readonly hintEl: HTMLDivElement;
@@ -54,20 +69,40 @@ export class ModeKeyDisplay {
   private observer: ResizeObserver | null = null;
   private visible = false;
 
-  constructor(extraClass = '') {
+  constructor(extraClass: string, actions: KeyDisplayActions) {
     this.root = document.createElement('div');
     this.root.className = `pmd-keydisplay ${extraClass}`.trim();
-    this.root.setAttribute('aria-hidden', 'true');
     this.root.hidden = true;
     const row = document.createElement('div');
     row.className = 'pmd-keydisplay-row';
+    const name = document.createElement('div');
+    name.className = 'pmd-keydisplay-name';
     this.titleEl = document.createElement('span');
     this.titleEl.className = 'pmd-keydisplay-title';
+    this.noteEl = document.createElement('span');
+    this.noteEl.className = 'pmd-keydisplay-note';
+    name.append(this.titleEl, this.noteEl);
     this.capsEl = document.createElement('div');
     this.capsEl.className = 'pmd-keydisplay-caps';
+    this.capsEl.setAttribute('aria-hidden', 'true');
     this.chipEl = document.createElement('span');
     this.chipEl.className = 'pmd-keydisplay-chip';
-    row.append(this.titleEl, this.capsEl, this.chipEl);
+    const buttons = document.createElement('div');
+    buttons.className = 'pmd-keydisplay-buttons';
+    const button = (text: string, label: string, run: () => void): void => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      // The editor must keep its focus and its selection.
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', run);
+      buttons.appendChild(b);
+    };
+    if (actions.onSettings) button('⚙', actions.settingsLabel ?? 'Settings', actions.onSettings);
+    button('✕', actions.closeLabel, actions.onClose);
+    row.append(name, this.capsEl, this.chipEl, buttons);
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'pmd-keydisplay-hint';
     this.root.append(row, this.hintEl);
@@ -124,6 +159,7 @@ export class ModeKeyDisplay {
     if (sig === this.signature) return;
     this.signature = sig;
     this.titleEl.textContent = model.title;
+    this.noteEl.textContent = model.note ?? '';
     while (this.capEls.length > model.caps.length) this.capEls.pop()!.remove();
     model.caps.forEach((cap, i) => {
       let el = this.capEls[i];
@@ -152,6 +188,20 @@ export class ModeKeyDisplay {
     this.chipEl.hidden = !model.chip;
     this.hintEl.textContent = model.hint ?? '';
     this.hintEl.hidden = !model.hint;
+  }
+
+  /** Show or hide the caps, leaving the mode's name and buttons. */
+  setCapsVisible(on: boolean): void {
+    this.root.classList.toggle('is-compact', !on);
+  }
+
+  /** A swallowed key: nudge the name, so it is clear where it went. */
+  nudge(): void {
+    if (motionReduced()) return;
+    this.titleEl.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], {
+      duration: 170,
+      easing: 'ease-out',
+    });
   }
 
   /** Show cap `index` as pressed for a moment. */

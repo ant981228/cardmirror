@@ -7526,6 +7526,19 @@ export function commandAliasesFor(id: AnyCommandId): readonly string[] {
   );
 }
 
+/** Every key bound to a command, defaults and user overrides applied. */
+export function allKeysFor(
+  id: AnyCommandId,
+  overrides: Partial<Record<string, string | string[]>> = {},
+): string[] {
+  const spec =
+    overrides[id] ??
+    (DEFAULT_RIBBON_KEYS as Partial<Record<string, string | string[]>>)[id] ??
+    pluginDefaultKey(id) ??
+    '';
+  return keysArray(spec);
+}
+
 /**
  * Primary key for a command — the binding shown to the user (tooltips
  * etc.). Aliases (further entries in the array) exist for the user's

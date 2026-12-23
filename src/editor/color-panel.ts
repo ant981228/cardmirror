@@ -23,6 +23,7 @@
  * button reflects the live value.
  */
 
+import { armingMode, registerArmedMode } from './armed-modes.js';
 import type { EditorView } from 'prosemirror-view';
 import { TextSelection, type Command, type Transaction } from 'prosemirror-state';
 import { settings } from './settings.js';
@@ -171,9 +172,15 @@ export function wireColorPanel(viewRef: ViewRef): ColorPanelHandle {
   }
 
   function setPaintbrush(mode: PaintbrushMode | null): void {
+    // The paintbrush gives a drag a meaning of its own, as hover select
+    // gives the pointer one; arming it disarms the other modes.
+    if (mode !== null) armingMode('paintbrush');
     activePaintbrush = mode;
     syncPaintbrushUI();
   }
+  registerArmedMode('paintbrush', () => {
+    if (activePaintbrush !== null) setPaintbrush(null);
+  });
 
   for (const c of controls) {
     const mainBtn = document.getElementById(c.mainBtnId) as HTMLButtonElement | null;

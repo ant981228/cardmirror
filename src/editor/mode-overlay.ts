@@ -345,3 +345,136 @@ export function posAtPointIn(view: EditorView, from: number, to: number, x: numb
   if (y < last.top - slack || y > last.bottom + slack) return null;
   return x >= last.right ? Math.min(to, lastPos + 1) : lastPos;
 }
+
+/** How long a span's bar takes to reach a new extent. Short enough
+ *  that it never trails the pointer by a visible distance. */
+const SPAN_MS = 70;
+
+interface SpanLine {
+  el: HTMLDivElement;
+  box: Box;
+}
+
+/**
+ * Draws a span of text as one bar per line, standing in for the native
+ * selection highlight, which cannot be animated. A bar that already
+ * exists glides to its new extent; a line the span has just reached
+ * grows from the side the span came from.
+ */
+export class SpanPainter {
+  /** Bars keyed by the line's top in layer coordinates, which is
+   *  stable for as long as the text does not reflow. */
+  private readonly lines = new Map<number, SpanLine>();
+  private layer: OverlayLayer | null = null;
+  private drawn: { from: number; to: number; forward: boolean; doc: unknown } | null = null;
+
+  constructor(private readonly className = 'pmd-mode-span') {}
+
+  clear(): void {
+    for (const line of this.lines.values()) line.el.remove();
+    this.lines.clear();
+    this.layer = null;
+    this.drawn = null;
+  }
+
+  /** The bars' boxes in layer coordinates, top to bottom. */
+  boxes(): Box[] {
+    return [...this.lines.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => l.box);
+  }
+
+  /** Measure the span and draw it. */
+  draw(view: EditorView, from: number, to: number, forward: boolean, animate: boolean): void {
+    const layer = overlayFor(view);
+    if (this.layer !== layer) {
+      this.clear();
+      this.layer = layer;
+    }
+    const rects = lineRects(view, from, to);
+    const f = layer.frame();
+    const seen = new Set<number>();
+    for (const r of rects) {
+      const box = layer.toLocal(f, { left: r.left - 1, top: r.top, right: r.right + 1, bottom: r.bottom });
+      const key = Math.round(box.top);
+      seen.add(key);
+      const line = this.lines.get(key);
+      if (!line) {
+        const el = layer.make(this.className);
+        this.lines.set(key, { el, box });
+        if (animate) {
+          placeBox(el, { left: forward ? box.left : box.left + box.width, top: box.top, width: 0.01, height: box.height });
+          placeBox(el, box, SPAN_MS);
+        } else {
+          placeBox(el, box);
+        }
+      } else {
+        line.box = box;
+        placeBox(line.el, box, animate ? SPAN_MS : 0);
+      }
+    }
+    for (const [key, line] of this.lines) {
+      if (seen.has(key)) continue;
+      this.lines.delete(key);
+      if (animate) fadeOutAndRemove(line.el, 60);
+      else line.el.remove();
+    }
+    this.drawn = { from, to, forward, doc: view.state.doc };
+  }
+
+  /**
+   * Extend the drawn span to a far end on the line it already ends
+   * on, from the far word's box alone. Moving along a line is the
+   * common case, and here it costs no measurement of the span at all:
+   * one bar gets a new edge. False when the far end is on another line
+   * or the span turned around, which needs `draw`.
+   */
+  extendOnLine(
+    view: EditorView,
+    from: number,
+    to: number,
+    forward: boolean,
+    wordRect: { left: number; top: number; right: number; bottom: number },
+  ): boolean {
+    const d = this.drawn;
+    const layer = this.layer;
+    if (!d || !layer || layer.view !== view || d.forward !== forward || d.doc !== view.state.doc) return false;
+    // The fixed end must not have moved.
+    if (forward ? d.from !== from : d.to !== to) return false;
+    const w = layer.toLocal(layer.frame(), wordRect);
+    const mid = w.top + w.height / 2;
+    let line: SpanLine | null = null;
+    let edgeKey = forward ? -Infinity : Infinity;
+    for (const [key, l] of this.lines) {
+      if (forward ? key > edgeKey : key < edgeKey) {
+        edgeKey = key;
+        line = l;
+      }
+    }
+    if (!line || mid < line.box.top || mid > line.box.top + line.box.height) return false;
+    const b = line.box;
+    const next: Box = forward
+      ? { left: b.left, top: b.top, width: w.left + w.width + 1 - b.left, height: b.height }
+      : { left: w.left - 1, top: b.top, width: b.left + b.width - (w.left - 1), height: b.height };
+    if (next.width <= 0) return false;
+    line.box = next;
+    placeBox(line.el, next, SPAN_MS);
+    this.drawn = { ...d, from, to };
+    return true;
+  }
+}
+
+/** Leave a brief mark of a format over the text it was applied to,
+ *  where the eyes already are. `tone` picks the mark: `underline`,
+ *  `emphasis` or `highlight`. */
+export function inkRange(view: EditorView, from: number, to: number, tone: string): void {
+  if (motionReduced()) return;
+  const layer = overlayFor(view);
+  const f = layer.frame();
+  for (const r of lineRects(view, from, to)) {
+    const el = layer.make(`pmd-mode-ink is-${tone}`);
+    placeBox(el, layer.toLocal(f, { left: r.left - 1, top: r.top, right: r.right + 1, bottom: r.bottom }));
+    el.addEventListener('animationend', (e) => {
+      if (e.target === el) el.remove();
+    });
+    window.setTimeout(() => el.remove(), 700);
+  }
+}

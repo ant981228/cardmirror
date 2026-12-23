@@ -54,6 +54,7 @@
  *   is completely inert.
  */
 
+import { armingMode, registerArmedMode } from './armed-modes.js';
 import { Plugin, TextSelection, type Command, type EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import {
@@ -220,8 +221,17 @@ let _showIndicator: ((on: boolean) => void) | null = null;
 /** The `toggleMorphMode` ribbon command's implementation. */
 export function toggleMorphMode(): void {
   armed = !armed;
+  // Hover select, hat mode and the paintbrush read the same plain
+  // keys or the same pointer; only one such mode is armed at a time.
+  if (armed) armingMode('morph');
   _showIndicator?.(armed);
 }
+
+registerArmedMode('morph', () => {
+  if (!armed) return;
+  armed = false;
+  _showIndicator?.(false);
+});
 
 // MODULE-level, not per-plugin-instance: multi-pane builds one plugin
 // instance per pane, and a config save from one pane's chip must be

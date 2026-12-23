@@ -47,16 +47,16 @@ import { slotOf } from './hover-select-core.js';
 import { hoverStateOf, setHoverViewHooks, withHoverMeta, type HoverSelectState } from './hover-select-plugin.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import {
+  SpanPainter,
   dropOverlay,
-  fadeOutAndRemove,
   geometryChanged,
+  inkRange,
   lineRects,
   motionReduced,
-  posAtPointIn,
   overlayFor,
   placeBox,
   popIn,
-  type Box,
+  posAtPointIn,
   type OverlayLayer,
 } from './mode-overlay.js';
 import {
@@ -122,8 +122,6 @@ let press: { x: number; y: number; view: EditorView } | null = null;
 const reader = new WheelReader();
 
 let display: ModeKeyDisplay | null = null;
-let pill: HTMLDivElement | null = null;
-let pillEcho: HTMLSpanElement | null = null;
 
 // ─── Public surface ───────────────────────────────────────────────
 
@@ -148,9 +146,14 @@ export function setHoverSelectArmed(on: boolean): void {
     addListeners();
     for (const v of views) v.dom.classList.add('pmd-hover-armed');
     refreshCursor();
-    showPill(true);
-    display ??= new ModeKeyDisplay('pmd-keydisplay-hover');
-    display.show(settings.get('hoverSelectKeyDisplay'));
+    display ??= new ModeKeyDisplay('pmd-keydisplay-hover', {
+      onClose: () => setHoverSelectArmed(false),
+      closeLabel: 'Turn hover select off',
+      onSettings: () => deps?.openSettings?.(),
+      settingsLabel: 'Hover select settings',
+    });
+    display.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
+    display.show(true);
     display.announce('Hover select on');
     schedule();
   } else {
@@ -159,11 +162,10 @@ export function setHoverSelectArmed(on: boolean): void {
     removeListeners();
     hideLens(true);
     for (const v of views) {
-      v.dom.classList.remove('pmd-hover-armed', 'pmd-hover-precise', 'pmd-hover-pending');
+      v.dom.classList.remove('pmd-hover-armed', 'pmd-hover-precise', 'pmd-mode-span-on');
     }
     releasePrecision();
     resetPrecisionLatch();
-    showPill(false);
     display?.announce('Hover select off');
     display?.show(false);
   }
@@ -204,7 +206,7 @@ onPrecisionChange(() => {
 
 settings.subscribe(() => {
   if (!armed) return;
-  display?.show(settings.get('hoverSelectKeyDisplay'));
+  display?.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
   signature = '';
   syncDisplay();
 });
@@ -296,7 +298,6 @@ function onResize(): void {
   geometryChanged();
   hit = null;
   dockedTo = null;
-  pillDockedTo = null;
   flushHead();
   if (spanView && hoverStateOf(spanView.state).phase === 'pending') drawSelectionSpan(spanView, false);
   schedule();
@@ -675,119 +676,28 @@ function hideLens(remove: boolean): void {
 
 // ─── The span ─────────────────────────────────────────────────────
 
-interface SpanLine {
-  el: HTMLDivElement;
-  box: Box;
-}
-/** The pending span's bars, keyed by the line's top in layer
- *  coordinates (stable while the text does not reflow), plus what they
- *  were drawn for. */
-const spanBoxes = new Map<number, SpanLine>();
-let spanLayer: OverlayLayer | null = null;
-let spanDrawn: { from: number; to: number; forward: boolean; doc: EditorState['doc']; layout: number } | null = null;
+const spanPainter = new SpanPainter();
+/** The layout stamp the span was last drawn at. */
+let spanLayout = -1;
 
 function clearSpanBoxes(): void {
-  for (const line of spanBoxes.values()) line.el.remove();
-  spanBoxes.clear();
-  spanLayer = null;
-  spanDrawn = null;
+  spanPainter.clear();
 }
 
-/**
- * Extend the drawn span to a far end on the line it already ends on,
- * from the far word's box alone. Moving along a line is the common
- * case, and here it costs no measurement of the span at all: one bar
- * gets a new edge. False when the far end is on another line or the
- * span turned around, which needs the full drawing.
- */
-function extendSpanOnLine(view: EditorView, from: number, to: number, forward: boolean, wordRect: Rect): boolean {
-  const d = spanDrawn;
-  const layer = spanLayer;
-  if (!d || !layer || layer.view !== view || d.forward !== forward || d.doc !== view.state.doc || d.layout !== layoutStamp) return false;
-  // The fixed end must not have moved.
-  if (forward ? d.from !== from : d.to !== to) return false;
-  const f = layer.frame();
-  const w = layer.toLocal(f, wordRect);
-  const mid = w.top + w.height / 2;
-  let line: SpanLine | null = null;
-  let edgeKey = forward ? -Infinity : Infinity;
-  for (const [key, l] of spanBoxes) {
-    if (forward ? key > edgeKey : key < edgeKey) {
-      edgeKey = key;
-      line = l;
-    }
-  }
-  if (!line || mid < line.box.top || mid > line.box.top + line.box.height) return false;
-  const b = line.box;
-  const next: Box = forward
-    ? { left: b.left, top: b.top, width: w.left + w.width + 1 - b.left, height: b.height }
-    : { left: w.left - 1, top: b.top, width: b.left + b.width - (w.left - 1), height: b.height };
-  if (next.width <= 0) return false;
-  line.box = next;
-  placeBox(line.el, next, SPAN_MS);
-  spanDrawn = { ...d, from, to };
-  return true;
-}
-
-/** Draw a pending span as one bar per line. A bar that already
- *  exists glides to its new extent; a line the span has just reached
- *  grows from the side the span came from. */
 function drawSpan(view: EditorView, from: number, to: number, forward: boolean, animate: boolean): void {
-  const layer = overlayFor(view);
-  if (spanLayer !== layer) {
-    clearSpanBoxes();
-    spanLayer = layer;
-  }
-  const rects = lineRects(view, from, to);
-  const f = layer.frame();
-  const seen = new Set<number>();
-  for (const r of rects) {
-    const box = layer.toLocal(f, { left: r.left - 1, top: r.top, right: r.right + 1, bottom: r.bottom });
-    const key = Math.round(box.top);
-    seen.add(key);
-    const line = spanBoxes.get(key);
-    if (!line) {
-      const el = layer.make('pmd-hover-span');
-      spanBoxes.set(key, { el, box });
-      if (animate) {
-        const seed: Box = { left: forward ? box.left : box.left + box.width, top: box.top, width: 0.01, height: box.height };
-        placeBox(el, seed);
-        placeBox(el, box, SPAN_MS);
-      } else {
-        placeBox(el, box);
-      }
-    } else {
-      line.box = box;
-      placeBox(line.el, box, animate ? SPAN_MS : 0);
-    }
-  }
-  for (const [key, line] of spanBoxes) {
-    if (seen.has(key)) continue;
-    spanBoxes.delete(key);
-    if (animate) fadeOutAndRemove(line.el, 60);
-    else line.el.remove();
-  }
-  spanDrawn = { from, to, forward, doc: view.state.doc, layout: layoutStamp };
+  spanPainter.draw(view, from, to, forward, animate);
+  spanLayout = layoutStamp;
+}
+
+function extendSpanOnLine(view: EditorView, from: number, to: number, forward: boolean, wordRect: Rect): boolean {
+  if (spanLayout !== layoutStamp) return false;
+  return spanPainter.extendOnLine(view, from, to, forward, wordRect);
 }
 
 /** Draw the span the selection holds. */
 function drawSelectionSpan(view: EditorView, animate: boolean): void {
   const sel = view.state.selection;
   drawSpan(view, sel.from, sel.to, sel.head >= sel.anchor, animate);
-}
-
-/** Leave a brief mark of the format on the span just committed, where
- *  the eyes already are. */
-function inkSpan(view: EditorView, from: number, to: number, tone: string): void {
-  if (motionReduced()) return;
-  const layer = overlayFor(view);
-  const f = layer.frame();
-  for (const r of lineRects(view, from, to)) {
-    const el = layer.make(`pmd-hover-ink is-${tone}`);
-    placeBox(el, layer.toLocal(f, { left: r.left - 1, top: r.top, right: r.right + 1, bottom: r.bottom }));
-    el.addEventListener('animationend', () => el.remove(), { once: true });
-    window.setTimeout(() => el.remove(), 700);
-  }
 }
 
 function onViewUpdate(view: EditorView, prev: EditorState): void {
@@ -807,14 +717,14 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
   if (st === was && view !== spanView) return;
   if (st.phase === 'pending') {
     spanView = view;
-    view.dom.classList.add('pmd-hover-pending');
+    view.dom.classList.add('pmd-mode-span-on');
     setWheelListening(true);
     const ahead = live && live.view === view;
     if (!ahead && (was.phase !== 'pending' || docChanged || !view.state.selection.eq(prev.selection))) {
       drawSelectionSpan(view, was.phase === 'pending' && !docChanged);
     }
   } else if (was.phase === 'pending') {
-    view.dom.classList.remove('pmd-hover-pending');
+    view.dom.classList.remove('pmd-mode-span-on');
     setWheelListening(false);
     clearSpanBoxes();
     window.clearTimeout(flushTimer);
@@ -883,7 +793,7 @@ function onKeyDown(e: KeyboardEvent): void {
   if (phase === 'stacking' && !isModifierKey(e)) endStacking();
   if (isTypingKey(k) && typingLocked(slots, phase === 'pending')) {
     consume(e);
-    flashPill();
+    display?.nudge();
   }
 }
 
@@ -984,7 +894,7 @@ function commit(view: EditorView, slot: FormatSlot): void {
     display?.refuse();
     return;
   }
-  inkSpan(view, span.from, span.to, FORMAT[slot].tone);
+  inkRange(view, span.from, span.to, FORMAT[slot].tone);
   stackApplied = new Set([slot]);
   beginStackTimer();
   announce(`${FORMAT[slot].past} ${words} ${words === 1 ? 'word' : 'words'}`);
@@ -1000,7 +910,7 @@ function restack(view: EditorView, span: { from: number; to: number }, slot: For
     endStacking();
     return;
   }
-  inkSpan(view, span.from, span.to, FORMAT[slot].tone);
+  inkRange(view, span.from, span.to, FORMAT[slot].tone);
   stackApplied.add(slot);
   beginStackTimer();
   announce(FORMAT[slot].past);
@@ -1197,51 +1107,6 @@ function refreshCursor(): void {
   root.style.setProperty('--pmd-hover-cursor-precise', cursorUri(true, accent));
 }
 
-function showPill(on: boolean): void {
-  pill?.remove();
-  pill = null;
-  pillEcho = null;
-  pillDockedTo = null;
-  if (!on) return;
-  pill = document.createElement('div');
-  pill.className = 'pmd-mode-pill pmd-hover-pill';
-  const dot = document.createElement('span');
-  dot.className = 'pmd-mode-pill-dot';
-  const name = document.createElement('span');
-  name.textContent = 'Hover select';
-  pillEcho = document.createElement('span');
-  pillEcho.className = 'pmd-mode-pill-note';
-  const gear = document.createElement('button');
-  gear.type = 'button';
-  gear.title = 'Hover select settings';
-  gear.setAttribute('aria-label', 'Hover select settings');
-  gear.textContent = '⚙';
-  gear.addEventListener('click', () => deps?.openSettings?.());
-  const off = document.createElement('button');
-  off.type = 'button';
-  off.title = 'Turn hover select off';
-  off.setAttribute('aria-label', 'Turn hover select off');
-  off.textContent = '✕';
-  off.addEventListener('click', () => setHoverSelectArmed(false));
-  pill.append(dot, name, pillEcho, gear, off);
-  document.body.appendChild(pill);
-}
-
-let pillDockedTo: HTMLElement | null = null;
-function dockPill(host: HTMLElement | null): void {
-  if (!pill || !host || host === pillDockedTo) return;
-  pillDockedTo = host;
-  const r = host.getBoundingClientRect();
-  pill.style.left = `${Math.round(r.left + r.width / 2)}px`;
-  pill.style.top = `${Math.round(r.top) + 8}px`;
-}
-
-/** A swallowed key: show where it went. */
-function flashPill(): void {
-  if (!pill || motionReduced()) return;
-  pill.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1)' }], { duration: 160, easing: 'ease-out' });
-}
-
 function announce(text: string): void {
   display?.announce(text);
 }
@@ -1253,7 +1118,6 @@ function dockDisplay(view: EditorView | null): void {
   if (host === dockedTo) return;
   dockedTo = host;
   display.dock(host);
-  dockPill(host);
 }
 
 let signature = '';
@@ -1271,10 +1135,6 @@ function syncDisplay(): void {
   if (sig === signature) return;
   signature = sig;
 
-  if (pillEcho) {
-    pillEcho.textContent = locked || phase === 'pending' ? 'Typing off' : '';
-    pillEcho.classList.toggle('is-warn', locked || phase === 'pending');
-  }
 
   const hl = deps?.highlightCss?.() ?? null;
   const caps: KeyCapModel[] = [
@@ -1300,6 +1160,7 @@ function syncDisplay(): void {
   const wheelOn = settings.get('hoverSelectWheel') !== 'off';
   display.update({
     title: 'Hover select',
+    note: locked || phase === 'pending' ? 'Typing off' : '',
     caps,
     chip: phase === 'pending' && wheelOn ? (precise ? 'Wheel: 1 letter' : 'Wheel: 1 word') : undefined,
     hint:
