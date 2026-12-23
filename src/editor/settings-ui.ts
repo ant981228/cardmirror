@@ -5623,8 +5623,8 @@ function buildHoverSelectKeysEditor(): HTMLElement {
   wrap.className = 'pmd-hoverkeys-editor';
   wrap.appendChild(
     buildChoiceEditor('hoverSelectPreset', [
-      { value: 'frow', label: 'F row' },
       { value: 'homerow', label: 'Home row' },
+      { value: 'frow', label: 'F row' },
       { value: 'custom', label: 'Custom' },
     ]),
   );

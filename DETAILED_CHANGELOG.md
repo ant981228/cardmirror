@@ -31,7 +31,10 @@ mouse drag never does. The keys are a mode-scoped overlay stored in
 settings, not ribbon commands, so the F-row preset does not collide
 with Cite, Underline, Emphasis and Highlight in the keybinding
 conflict check. They are read by a capture-phase window listener: the
-pane under the pointer takes the span, not the pane with focus.
+pane under the pointer takes the span, not the pane with focus. The
+default preset is the home row (A S D F), which costs no reach but
+turns typing off for as long as the mode is armed; the F row is the
+preset for keeping typing on.
 
 **The wheel** moves a pending span's far end one word per notch
 (`wheelStep`, over the unit scans in `text-units.ts`). It never rests on

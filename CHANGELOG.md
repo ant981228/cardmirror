@@ -16,9 +16,10 @@ see `DETAILED_CHANGELOG.md`.
   a span, glide to the last word, and press the format you want. One
   word is point, press, press. Pointing anywhere in a word is enough at
   both ends. Four keys in a row do everything (a precision key, then
-  underline, emphasis and highlight), on the function keys or on the
-  home row, your choice in Settings → Accessibility. A bar at the
-  bottom of the pane shows what each key will do.
+  underline, emphasis and highlight): A S D F on the home row unless
+  you move them, where letters stop typing while the mode is on, or
+  the function keys, your choice in Settings → Accessibility. A bar at
+  the bottom of the pane shows what each key will do.
 - **Roll the wheel to extend.** In hover select, once a span is started,
   each notch of the mouse wheel moves its end one word, so the pointer
   can stay parked on the first word. Gliding and rolling mix freely. A
@@ -37,7 +38,7 @@ see `DETAILED_CHANGELOG.md`.
   be made steadier for a hand that shakes.
 - **A precision key for exact ends.** Held, it makes the end of a
   selection exact to the letter instead of a whole word. It is the
-  first hover select key (F8 by default), and it also works during an
+  first hover select key (A by default), and it also works during an
   ordinary click-and-drag with no mode on.
 - **Hat mode: cut a card from the keyboard alone.** Toggle Hat Mode
   (Shift-F1) on a card puts a one-letter label on each word of a

@@ -34,9 +34,10 @@ double-clicking it.
 
 ## How it differs from the app
 
-- Hover select starts on the home-row keys (A S D F). The app's
-  default is F8 to F11; a browser keeps some function keys for itself
-  (F5 reloads, F11 is full screen), and the page says so if you switch.
+- Hover select is on the home-row keys (A S D F), as in the app. The
+  app can also put them on F8 to F11; a browser keeps some function
+  keys for itself (F5 reloads, F11 is full screen), and the page says
+  so if you switch.
 - Emphasis is always drawn as bold in a box, so it is easy to tell
   from underline. In the app that is one of the emphasis styles.
 - A row of switches under the tasks turns on the options that are off

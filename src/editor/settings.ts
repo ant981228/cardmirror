@@ -2105,7 +2105,7 @@ const DEFAULTS: Settings = {
   readModeCopyVisible: true,
   repeatWithModY: false,
   dragSelectsWholeWords: true,
-  hoverSelectPreset: 'frow',
+  hoverSelectPreset: 'homerow',
   hoverSelectFRowStart: 8,
   hoverSelectHomeRowStart: 'a',
   hoverSelectCustomKeys: ['F8', 'F9', 'F10', 'F11'],
@@ -3399,7 +3399,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hoverSelectPreset',
     label: 'Hover select keys',
     description:
-      'The four keys hover select uses, in a row for four fingers: the first makes an end exact to the letter while held, the next three start a span and then apply underline, emphasis or highlight. The F row puts them on four function keys in a row (starting at F8 keeps underline, emphasis and highlight on F9, F10 and F11); on a laptop that is a reach, and on a Mac those keys are media keys unless the system is set to use them as standard function keys. The home row uses four neighbouring letter keys instead, with no reach; while hover select is on, those and every other letter stop typing. Custom binds each key separately. While hover select is on, the four keys do not run their usual commands.',
+      'The four keys hover select uses, in a row for four fingers: the first makes an end exact to the letter while held, the next three start a span and then apply underline, emphasis or highlight. The home row (the default) uses four neighbouring letter keys, A S D F unless you move them, with no reach; while hover select is on, those and every other letter stop typing. The F row puts them on four function keys in a row instead (starting at F8 keeps underline, emphasis and highlight on F9, F10 and F11) and leaves typing on except while a span is open; on a laptop the function keys are a reach, and on a Mac they are media keys unless the system is set to use them as standard function keys. Custom binds each key separately. While hover select is on, the four keys do not run their usual commands.',
     kind: 'hoverSelectKeys',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -5606,7 +5606,7 @@ function sanitize(s: Settings): Settings {
     repeatWithModY: !!s.repeatWithModY,
     dragSelectsWholeWords: s.dragSelectsWholeWords === false ? false : true,
     hoverSelectPreset:
-      s.hoverSelectPreset === 'homerow' || s.hoverSelectPreset === 'custom' ? s.hoverSelectPreset : 'frow',
+      s.hoverSelectPreset === 'frow' || s.hoverSelectPreset === 'custom' ? s.hoverSelectPreset : 'homerow',
     hoverSelectFRowStart:
       Number.isInteger(s.hoverSelectFRowStart) && s.hoverSelectFRowStart >= 2 && s.hoverSelectFRowStart <= 9
         ? s.hoverSelectFRowStart

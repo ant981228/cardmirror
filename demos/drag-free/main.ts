@@ -101,9 +101,8 @@ document.documentElement.style.setProperty('--pmd-emphasis-box-size', '1pt');
 
 // ─── Settings for a browser ───────────────────────────────────────
 
-// Function keys are awkward in a browser (F11 is full screen, F5 is
-// reload), so the demo starts hover select on the home row. In the app
-// the default is F8 to F11. Hat mode's keys are the same in both.
+// The app's defaults, set explicitly so the page does not depend on
+// what a browser profile has stored. Hat mode's keys are fixed.
 settings.set('hoverSelectPreset', 'homerow');
 settings.set('hoverSelectHomeRowStart', 'a');
 settings.set('hoverSelectKeyDisplay', true);
@@ -585,7 +584,7 @@ const LESSONS: Lesson[] = [
       },
     ],
     footer: () =>
-      `In CardMirror the mode is turned on with <kbd>F1</kbd>, and the four keys can be <kbd>F8</kbd>–<kbd>F11</kbd> (the default: underline, emphasis and highlight stay where they already are) or four home-row letters, as here. On the home row, letters stop typing while the mode is on. A format key that has nothing to do (highlight where nothing is underlined, with "Highlight underlined text only" on) says so and leaves the span open.`,
+      `In CardMirror the mode is turned on with <kbd>F1</kbd>. The four keys are home-row letters by default, as here, and letters stop typing while the mode is on; they can be <kbd>F8</kbd>–<kbd>F11</kbd> instead, which keeps typing on and leaves underline, emphasis and highlight where they already are. A format key that has nothing to do (highlight where nothing is underlined, with "Highlight underlined text only" on) says so and leaves the span open.`,
   },
   {
     id: 'wheel',
