@@ -1509,9 +1509,9 @@ let dockedTo: HTMLElement | null = null;
 function dockDisplay(view: EditorView | null): void {
   if (!display || !view) return;
   const host = scrollerOf(view) ?? view.dom.parentElement;
-  if (host === dockedTo) return;
+  if (host === dockedTo && display.isOver(view.dom)) return;
   dockedTo = host;
-  display.dock(host);
+  display.dock(host, view.dom);
 }
 
 let signature = '';

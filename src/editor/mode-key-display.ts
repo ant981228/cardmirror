@@ -8,7 +8,9 @@
  * it except its small buttons (settings, and the way out of the mode).
  * It sits at the bottom of the pane, and moves up to clear the pill
  * trays in the pane's bottom corners (Send, Receive and the rest)
- * whenever it is wide enough to reach them. With the caps turned off in Settings it shrinks to the mode's
+ * whenever it is wide enough to reach them. While it is shown, the
+ * document under it is given that much more room at its end, so the
+ * last lines can be scrolled clear of it. With the caps turned off in Settings it shrinks to the mode's
  * name and those buttons, so an armed mode is never invisible. It owns
  * the polite live region through which the modes announce state
  * changes to screen readers.
@@ -72,6 +74,12 @@ const TRAYS = '.pmd-pill-tray, .pmd-pill-tray-right';
  *  display and the bottom of its pane. */
 const PILL_GAP = 8;
 const PANE_GAP = 14;
+/** Clear space between the last line of the document, scrolled all the
+ *  way up, and the top of the display. */
+const RUNWAY_GAP = 12;
+/** On the editor element while the display is over its pane; the style
+ *  sheet turns `--pmd-keydisplay-runway` into bottom padding. */
+const RUNWAY_CLASS = 'pmd-keydisplay-over';
 /** How long a flashed message replaces the hint line. */
 const FLASH_MS = 2400;
 
@@ -146,12 +154,15 @@ export class ModeKeyDisplay {
   }
 
   /** Dock the display at the bottom of `host` (a pane's scroll area).
-   *  It follows the host's size and position. */
-  dock(host: HTMLElement | null): void {
-    if (host === this.host) return;
+   *  It follows the host's size and position. `content` is the editor
+   *  element inside it, which gets the room to scroll its end clear. */
+  dock(host: HTMLElement | null, content: HTMLElement | null = null): void {
+    if (host === this.host && content === this.content) return;
     this.observer?.disconnect();
     this.observer = null;
+    this.clearRunway();
     this.host = host;
+    this.content = content;
     if (!host) return;
     if (typeof ResizeObserver !== 'undefined') {
       // The pane and the display itself (its caps change) decide where
@@ -230,6 +241,37 @@ export class ModeKeyDisplay {
       }
     }
     this.root.style.bottom = `${bottom}px`;
+    this.setRunway(r.bottom - (window.innerHeight - bottom - height) + RUNWAY_GAP);
+  }
+
+  private content: HTMLElement | null = null;
+
+  /** Whether the display is docked over this editor element. */
+  isOver(content: HTMLElement): boolean {
+    return this.content === content;
+  }
+
+  /**
+   * Give the document room to scroll its last lines above the display:
+   * `px` is how much of the bottom of the pane the display covers, in
+   * screen pixels. The editor may be zoomed, and padding inside it is
+   * in its own pixels, so the figure is divided by the zoom.
+   */
+  private setRunway(px: number): void {
+    const el = this.content;
+    if (!el) return;
+    const box = el.getBoundingClientRect();
+    const scale = el.offsetWidth > 0 && box.width > 0 ? box.width / el.offsetWidth : 1;
+    const value = `${Math.max(0, Math.ceil(px / scale))}px`;
+    if (el.style.getPropertyValue('--pmd-keydisplay-runway') !== value) el.style.setProperty('--pmd-keydisplay-runway', value);
+    el.classList.add(RUNWAY_CLASS);
+  }
+
+  private clearRunway(): void {
+    const el = this.content;
+    if (!el) return;
+    el.classList.remove(RUNWAY_CLASS);
+    el.style.removeProperty('--pmd-keydisplay-runway');
   }
 
   show(on: boolean): void {
@@ -238,6 +280,7 @@ export class ModeKeyDisplay {
     this.root.hidden = !on;
     if (on) window.addEventListener('resize', this.onWindowResize, { passive: true });
     else window.removeEventListener('resize', this.onWindowResize);
+    if (!on) this.clearRunway();
     this.watchTrays(on);
     if (on) {
       this.reposition();
@@ -409,6 +452,7 @@ export class ModeKeyDisplay {
     window.clearTimeout(this.flashTimer);
     window.removeEventListener('resize', this.onWindowResize);
     this.watchTrays(false);
+    this.clearRunway();
     this.observer?.disconnect();
     for (const t of this.pressTimers) window.clearTimeout(t);
     this.root.remove();

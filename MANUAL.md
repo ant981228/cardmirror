@@ -952,6 +952,10 @@ reach. (Q does this only while a span is open; the rest of the time it
 is an ordinary key.) Neither turns the mode off: only the key that
 turned it on does, or the × on the bar.
 
+While the bar is showing, the document gets extra room at its end, so
+its last lines can always be scrolled up clear of the bar (and of the
+Send and Receive pills, when the bar sits above them).
+
 On the bar, the letter on each format key is drawn in its format: the
 underline key underlined, the emphasis key in a box, the highlight key
 on your current highlight color. That is how to tell the three apart

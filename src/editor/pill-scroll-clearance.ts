@@ -30,6 +30,11 @@
  * pill show/hide, panel expansion, and editor zoom (all coordinates
  * are client px on both sides of the comparison).
  *
+ * The key display of hover select and hat mode (mode-key-display.ts)
+ * covers the same strip while one of those modes is on, usually more
+ * of it, and is measured the same way: whichever of the two covers
+ * more decides.
+ *
  * Deliberate non-goal: clicking to park the cursor at the bottom does
  * not scroll (the pointer is already there; PM only applies these on
  * its scrollIntoView passes — typing, arrow keys, paste).
@@ -42,11 +47,18 @@ import { Plugin } from 'prosemirror-state';
 const BREATHING_PX = 14;
 /** Cap so an expanded pill panel can't cause huge scroll jumps. */
 const MAX_CLEARANCE_PX = 140;
+/** The key display is taller than a pill, and taller still when its
+ *  caps wrap onto a second row in a narrow pane. */
+const MAX_KEY_DISPLAY_PX = 260;
 
 /** How much of the scroll container's bottom strip the pill tray
  *  obscures for the given editor DOM, in client px. Exported for the
  *  unit tests; measured live per call. */
 export function trayBottomClearance(editorDom: HTMLElement): number {
+  return Math.max(pillTrayClearance(editorDom), keyDisplayClearance(editorDom));
+}
+
+function pillTrayClearance(editorDom: HTMLElement): number {
   const doc = editorDom.ownerDocument;
   if (!doc.documentElement.classList.contains('pmd-pill-tray-active')) return 0;
   // In multi-pane, only the tray-anchored pane is overlapped.
@@ -57,6 +69,18 @@ export function trayBottomClearance(editorDom: HTMLElement): number {
   const h = tray.getBoundingClientRect().height;
   if (h <= 0) return 0;
   return Math.min(h + BREATHING_PX, MAX_CLEARANCE_PX);
+}
+
+/** The strip the modes' key display covers over this editor: the
+ *  display marks the editor it is docked over and records there how
+ *  much room it takes, in the editor's own pixels. */
+function keyDisplayClearance(editorDom: HTMLElement): number {
+  if (!editorDom.classList.contains('pmd-keydisplay-over')) return 0;
+  const own = parseFloat(editorDom.style.getPropertyValue('--pmd-keydisplay-runway'));
+  if (!Number.isFinite(own) || own <= 0) return 0;
+  const box = editorDom.getBoundingClientRect();
+  const scale = editorDom.offsetWidth > 0 && box.width > 0 ? box.width / editorDom.offsetWidth : 1;
+  return Math.min(own * scale, MAX_KEY_DISPLAY_PX);
 }
 
 /** Prop-object sides as getters so every PM scroll pass re-measures. */

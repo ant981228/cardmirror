@@ -324,7 +324,7 @@ function enter(): void {
   });
   display.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
   display.setTallyVisible(settings.get('dragFreeTally'));
-  display.dock(scrollerOf(view) ?? view.dom.parentElement);
+  display.dock(scrollerOf(view) ?? view.dom.parentElement, view.dom);
   display.show(true);
   setTextEntry(view, false);
   if (!view.hasFocus()) view.focus();

@@ -104,4 +104,30 @@ describe('pill scroll clearance', () => {
     pane.classList.add('pmd-pane-pill-anchored');
     expect(trayBottomClearance(inner)).toBe(44);
   });
+
+  it('the modes\' key display counts too, for the editor it is docked over, and the larger of the two wins', () => {
+    const view = mkView();
+    const other = mkView();
+    // jsdom has no layout: both read as unzoomed.
+    expect(trayBottomClearance(view.dom)).toBe(0);
+    view.dom.classList.add('pmd-keydisplay-over');
+    view.dom.style.setProperty('--pmd-keydisplay-runway', '112px');
+    expect(trayBottomClearance(view.dom)).toBe(112);
+    expect(trayBottomClearance(other.dom)).toBe(0);
+    const margin = view.someProp('scrollMargin') as Record<string, number>;
+    expect(margin['bottom']).toBe(117);
+    // With pills up as well, whichever covers more decides.
+    mountTray(30);
+    document.documentElement.classList.add('pmd-pill-tray-active');
+    expect(trayBottomClearance(view.dom)).toBe(112);
+    expect(trayBottomClearance(other.dom)).toBe(44);
+    // A very tall display is capped, as an expanded pill is.
+    view.dom.style.setProperty('--pmd-keydisplay-runway', '900px');
+    expect(trayBottomClearance(view.dom)).toBe(260);
+    // The display goes: only the pills are left.
+    view.dom.classList.remove('pmd-keydisplay-over');
+    expect(trayBottomClearance(view.dom)).toBe(44);
+    view.destroy();
+    other.destroy();
+  });
 });

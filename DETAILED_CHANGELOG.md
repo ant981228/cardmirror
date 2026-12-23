@@ -203,6 +203,17 @@ The trays are made lazily, moved by inline style and their pills hidden
 by attribute, so the bar follows them with a mutation observer on the
 trays alone, for as long as it is shown.
 
+**Room under the key display.** The display covers the bottom of its
+pane, so the last lines of a document could not be scrolled out from
+under it: the problem the pill trays had, larger. On every reposition
+the display measures how much of the pane it covers (after stepping
+over any pills), marks the editor element it is docked over and sets
+`--pmd-keydisplay-runway` there in the editor's own pixels, which a
+style rule turns into bottom padding. `pill-scroll-clearance.ts` reads
+the same value, so text typed at the end of the document (hover select
+on the F row leaves typing on) scrolls clear of the display as it does
+of the pills.
+
 **Text entry on macOS** (`typing-surface.ts`). macOS raises its
 accented-letter menu when a letter key is held over an editable field,
 and decides that before the page sees the key. While a mode has typing

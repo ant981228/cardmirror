@@ -16699,6 +16699,15 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   width: max-content;
   box-shadow: 0 8px 28px var(--pmd-c-mode-panel-shadow);
 }
+/* Room at the end of the document under the key display, so the last
+   lines can be scrolled above it: the same runway the pill trays get
+   (`pmd-pill-tray-active`), sized to what the display covers, which
+   includes any pills it has stepped over. mode-key-display.ts measures
+   it and sets the variable; `!important` because the pills' runway is
+   set by rules keyed on an id. */
+.ProseMirror.pmd-keydisplay-over {
+  padding-bottom: var(--pmd-keydisplay-runway, 0px) !important;
+}
 /* It steps up over the pill trays when it would cover them, and back
    down when they go. */
 .pmd-keydisplay {
