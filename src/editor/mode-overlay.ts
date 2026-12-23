@@ -144,7 +144,6 @@ interface Glide {
   anim: Animation;
   from: Box;
   to: Box;
-  start: number;
   ms: number;
 }
 const glideOf = new WeakMap<HTMLElement, Glide>();
@@ -222,7 +221,7 @@ export function placeBox(el: HTMLElement, to: Box, ms = 0): void {
     ],
     { duration: ms, easing: EASE_CSS },
   );
-  glideOf.set(el, { anim, from, to, start: performance.now(), ms });
+  glideOf.set(el, { anim, from, to, ms });
 }
 
 /** The box as it is drawn this instant: its resting place, or a point
@@ -230,7 +229,10 @@ export function placeBox(el: HTMLElement, to: Box, ms = 0): void {
 function currentBox(el: HTMLElement, resting: Box): Box {
   const g = glideOf.get(el);
   if (!g) return resting;
-  const x = (performance.now() - g.start) / g.ms;
+  // The animation's own clock, not the wall clock: it is the one the
+  // compositor is drawing from, and reading it forces no style pass.
+  const t = g.anim.currentTime;
+  const x = typeof t === 'number' ? t / g.ms : 1;
   if (x >= 1) return resting;
   const k = ease(x);
   const mix = (a: number, b: number): number => a + (b - a) * k;
