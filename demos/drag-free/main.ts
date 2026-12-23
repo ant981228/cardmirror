@@ -684,7 +684,7 @@ const LESSONS: Lesson[] = [
     title: 'Hat mode',
     intro: () =>
       `No pointer at all. A stretch of words in one card gets a one-letter label each, a "hat". The hats are the letters your left hand and right index finger reach; the rest of the right hand formats. Type a hat to pick a word, a second hat to make it a run, then a format key.` +
-      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> clear · <kbd>I</kbd> <kbd>O</kbd> or the wheel move the labels</div>`,
+      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> clear · <kbd>Q</kbd> drop · <kbd>I</kbd> <kbd>O</kbd> or the wheel move the labels</div>`,
     enter: ensureHat,
     tasks: [
       {
@@ -694,7 +694,7 @@ const LESSONS: Lesson[] = [
         watch: async () => {
           await tap('f');
           await sleep(500);
-          await tap('Escape', { label: 'Esc' });
+          await tap('q');
         },
       },
       {
@@ -706,7 +706,7 @@ const LESSONS: Lesson[] = [
           await tap('h');
           await tap('g');
           await sleep(400);
-          await tap('Escape', { label: 'Esc' });
+          await tap('q');
         },
       },
       {
@@ -738,7 +738,7 @@ const LESSONS: Lesson[] = [
       },
       {
         id: 'window',
-        text: () => `Move the labels with <kbd>O</kbd> (forward) and <kbd>I</kbd> (back), the keys right above K and L, or roll the wheel. The page follows, so the labels stay in the same place on screen.`,
+        text: () => `Move the labels with <kbd>O</kbd> (forward) and <kbd>I</kbd> (back), the keys right above K and L, or roll the wheel. Hold one to keep going; with <kbd>Shift</kbd> they move a paragraph at a time. The page follows, so the labels stay in the same place on screen.`,
         done: (ev) => ev.type === 'hat-window',
         watch: async () => {
           await tap('o');
@@ -794,7 +794,7 @@ const LESSONS: Lesson[] = [
       },
       {
         id: 'leave',
-        text: () => `Leave with <kbd>Shift</kbd>+<kbd>F1</kbd> or the × on the bar. Esc does not leave: it only drops what you have picked, so a reflexive Esc never leaves you typing letters into a card.`,
+        text: () => `Leave with <kbd>Shift</kbd>+<kbd>F1</kbd> or the × on the bar. <kbd>Q</kbd> and Esc do not leave: they only drop what you have picked, so a reflexive Esc never leaves you typing letters into a card.`,
         done: (ev) => ev.type === 'hat-leave',
       },
     ],

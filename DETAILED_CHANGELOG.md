@@ -141,10 +141,13 @@ text only" inks and counts only the painted words, and a toggle that
 removed a format says so. A command that returns false leaves a hover
 span pending and puts the reason on the bar (`ModeKeyDisplay.flash`).
 
-**Hat mode's keyboard.** Hats are 21 letters (the left hand's fifteen
-and the right index finger's six); K, L and ; are format keys, Space
+**Hat mode's keyboard.** Hats are 20 letters (the left hand's fifteen
+less Q, and the right index finger's six). Q is Esc without the reach;
+K, L and ; are format keys, Space
 runs `clearToNormal`, I and O (above K and L) move the window back
-and forward, with comma and full stop as a spare pair, P is the
+and forward (a paragraph at a time with Shift, repeating while held,
+at most one move per 90 ms), with comma and full stop as a spare pair,
+P is the
 window-to-last-format jump, and apostrophe and slash are the
 view-to-window and window-to-view jumps. While letters of a word are being marked every letter key marks,
 so a second Enter ends the marking (`lettersDone` in the plugin state)

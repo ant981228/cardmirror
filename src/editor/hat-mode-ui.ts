@@ -9,8 +9,9 @@
  * four fingers and the right index finger reach; the rest of the right
  * hand is the mode's own keys: K, L and ; apply underline, emphasis
  * and highlight, Space clears, I and O (the keys above K and L) move
- * the labels back and forward, and P returns them to the words last
- * formatted. The user's ordinary format keys work as well.
+ * the labels back and forward, a paragraph at a time with Shift, and P
+ * returns them to the words last formatted. Q drops what is picked,
+ * as Esc does. The user's ordinary format keys work as well.
  *
  * This module is the mode's controller: it enters and leaves the mode
  * on a card, reads keys and the wheel, draws the hats and runs the
@@ -113,6 +114,9 @@ const WINDOW_AT = 0.35;
 const GLIDE_MS = 60;
 /** The wheel moves the labels at most this often. */
 const WHEEL_GAP_MS = 70;
+/** A held I or O moves the labels at most this often: the keyboard
+ *  repeats faster than a window can be read as it goes by. */
+const REPEAT_GAP_MS = 90;
 
 let deps: HatModeDeps | null = null;
 let active: EditorView | null = null;
@@ -840,25 +844,34 @@ function onKeyDown(e: KeyboardEvent): void {
   // Every remaining printing key is swallowed: letters are hats here,
   // never text.
   consume(e);
+  const c = letterOf(e);
+  const marking = markingLetters(st);
+  // I and O move the labels back and forward, a paragraph at a time
+  // with Shift, and keep moving while held.
+  if (!marking && st.phase !== 'letters' && (c === 'i' || c === 'o')) {
+    if (e.repeat && e.timeStamp - lastRepeatMove < REPEAT_GAP_MS) return;
+    lastRepeatMove = e.timeStamp;
+    if (!e.repeat) tallyKey('hat');
+    const forward = c === 'o';
+    move(view, st, e.shiftKey ? (forward ? 'nextParagraph' : 'prevParagraph') : forward ? 'next' : 'prev', e.repeat);
+    return;
+  }
   if (e.repeat) return;
   tallyKey('hat');
-  const c = letterOf(e);
   if (!c) {
     refuse();
     return;
   }
-  if (!markingLetters(st)) {
+  if (!marking) {
+    // Q is Esc without the reach. While letters are being marked it is
+    // a letter of the word like any other.
+    if (c === 'q') {
+      onEscape(view, st);
+      return;
+    }
     if (st.phase === 'letters') {
       refuse();
       display?.flash('The letters are marked: press a format, or Backspace to mark more.');
-      return;
-    }
-    if (c === 'i') {
-      move(view, st, 'prev');
-      return;
-    }
-    if (c === 'o') {
-      move(view, st, 'next');
       return;
     }
     if (c === 'p') {
@@ -868,6 +881,8 @@ function onKeyDown(e: KeyboardEvent): void {
   }
   onChar(view, st, c, e.shiftKey);
 }
+
+let lastRepeatMove = -Infinity;
 
 function refuse(): void {
   display?.refuse();
@@ -971,9 +986,17 @@ function onEnter(view: EditorView, st: HatModeState): void {
 
 // ─── Moving the window ────────────────────────────────────────────
 
-function move(view: EditorView, st: HatModeState, kind: 'next' | 'prev' | 'nextParagraph' | 'prevParagraph' | 'home'): void {
+/** Move the window. `quiet` is for a held key running into the end of
+ *  the document: it stops there without shaking the bar on every
+ *  repeat. */
+function move(
+  view: EditorView,
+  st: HatModeState,
+  kind: 'next' | 'prev' | 'nextParagraph' | 'prevParagraph' | 'home',
+  quiet = false,
+): void {
   if (!st.card || st.phase === 'letters') {
-    refuse();
+    if (!quiet) refuse();
     return;
   }
   const m = wordModel(view.state.doc, st.card);
@@ -985,8 +1008,10 @@ function move(view: EditorView, st: HatModeState, kind: 'next' | 'prev' | 'nextP
     const dir = kind === 'next' || kind === 'nextParagraph' ? 1 : kind === 'home' ? 0 : -1;
     const beside = dir === 0 ? null : neighbourCard(view.state.doc, st.card, dir);
     if (!beside) {
-      refuse();
-      display?.announce(dir === 1 ? 'End of the last card' : 'Start of the first card');
+      if (!quiet) {
+        refuse();
+        display?.announce(dir === 1 ? 'End of the last card' : 'Start of the first card');
+      }
       return;
     }
     const words = wordModel(view.state.doc, beside).words;
@@ -1236,7 +1261,7 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
         ]
       : [...formatCaps, { key: '⌫', action: 'Mark more' }];
     hint = !marking
-      ? 'Press a format for the marked letters. Backspace goes back to marking.'
+      ? 'Press a format for the marked letters. Backspace goes back to marking, Q to the whole word.'
       : tie
         ? 'That letter appears more than once: a digit picks which, any other key keeps the first.'
         : 'Type the letters to mark, then Enter. Backspace unmarks, Esc goes back to the whole word.';
@@ -1245,7 +1270,7 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
       { key: 'A–Z', action: oneWord ? 'End of a run' : 'Move the end', tone: 'precision' },
       { key: 'Enter', action: 'Inside the word', state: oneWord ? 'normal' : 'dim' },
       ...formatCaps,
-      { key: 'Esc', action: 'Drop' },
+      { key: 'Q', action: 'Drop' },
     ];
     hint = oneWord
       ? 'K, L or ; formats this word and Space clears it. Another letter makes it a run.'

@@ -1075,10 +1075,10 @@ in a card (or an analytic) and run **Toggle Hat Mode** (Shift-F1 by
 default). The card is outlined, its lines open up a little, and a
 stretch of its words gets one small letter each: a "hat".
 
-The keyboard is split between the hands. The hats are the 21 letters
-the four fingers of the left hand and the index finger of the right
-reach. The rest of the right hand never leaves its place: **K**, **L**
-and **;** apply underline, emphasis and highlight.
+The keyboard is split between the hands. The hats are 20 letters: the
+ones the four fingers of the left hand and the index finger of the
+right reach, less Q. The rest of the right hand never leaves its
+place: **K**, **L** and **;** apply underline, emphasis and highlight.
 
 - **Type a hat's letter** to pick that word.
 - **Type a second hat** to make it a run from the first word to that
@@ -1097,9 +1097,10 @@ other command that acts on a selection works on a picked span too.
 
 **Moving the hats.** **O** moves them forward to the next stretch of
 words and **I** back: the two keys right above K and L, so the same
-fingers reach up for them. (**.** and **,** do the same.) **↓** and
-**↑** go to the next or previous paragraph, **Home** to the start of
-the card. A
+fingers reach up for them. (**.** and **,** do the same.) Hold either
+one and the hats keep moving. With **Shift**, O and I go to the next
+or previous paragraph, as **↓** and **↑** do; **Home** goes to the
+start of the card. A
 step back undoes a step forward exactly. Past the end of a card the
 hats carry on into the next card, and past the start into the one
 before; clicking in another card moves them there. A run can start in
@@ -1142,9 +1143,12 @@ while you are marking, every letter is a letter of the word. (**;**,
 Space and your own format keys apply straight from the marking, with
 no second Enter.)
 
-Letters never type while hat mode is on, and **Esc never leaves it**:
-it only drops what you have picked. Leave with the key that entered
-it, or the × on the bar. That is deliberate. If Esc left the mode, a
+**Q drops what you have picked**, and so does Esc; Q is there so the
+hand does not have to reach for it. (While you are marking letters
+inside a word, Q is a letter like any other, and Esc or Backspace
+backs out.) Letters never type while hat mode is on, and **neither Q
+nor Esc leaves it**. Leave with the key that entered it, or the × on
+the bar. That is deliberate. If Esc left the mode, a
 reflexive Esc would leave you typing hat letters into the card.
 
 With **Highlight underlined text only** on, **;** paints only the
@@ -4182,7 +4186,7 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
   a toggle for one span instead of a key to hold. Off by default.
 - **Hat mode: order of the letters** — home row first (the easiest keys
   go to the first words), or alphabetical. Either way the hats are the
-  21 letters the left hand and the right index finger reach.
+  20 letters the left hand and the right index finger reach, less Q.
 - **Hat mode: the wheel** — *Moves the labels* (and the page follows),
   or *Scrolls the page*. Moves the labels by default.
 - **Hat mode: move on after each format** — the hats move to start at

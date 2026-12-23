@@ -44,18 +44,18 @@ const LONG =
   'Fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix twentyseven twentyeight twentynine thirty.';
 
 describe('the hat alphabet', () => {
-  it('hands out the home positions first, and each of the 21 reachable letters once', () => {
+  it('hands out the home positions first, and each of the 20 hat letters once', () => {
     const a = hatAlphabet('homerow');
     expect(a.slice(0, 7).join('')).toBe('asdfjgh');
-    expect(a.length).toBe(21);
-    expect(new Set(a).size).toBe(21);
-    expect(hatAlphabet('alphabetical').join('')).toBe('abcdefghjmnqrstuvwxyz');
+    expect(a.length).toBe(20);
+    expect(new Set(a).size).toBe(20);
+    expect(hatAlphabet('alphabetical').join('')).toBe('abcdefghjmnrstuvwxyz');
   });
 
-  it('keeps the right hand\'s other keys for the mode: K L ; format, I O P move the labels', () => {
+  it('keeps the mode\'s own keys out: K L format, I O P move the labels, Q drops', () => {
     for (const order of ['homerow', 'alphabetical'] as const) {
       const a = hatAlphabet(order);
-      for (const c of 'kliop') expect(a).not.toContain(c);
+      for (const c of 'kliopq') expect(a).not.toContain(c);
     }
   });
 
@@ -63,7 +63,7 @@ describe('the hat alphabet', () => {
     const a = hatAlphabet('homerow', new Set(['s', 'x']));
     expect(a).not.toContain('s');
     expect(a).not.toContain('x');
-    expect(a.length).toBe(19);
+    expect(a.length).toBe(18);
   });
 });
 
@@ -80,7 +80,7 @@ describe('the window', () => {
     const words = wordsIn(blocks);
     const alphabet = hatAlphabet('homerow');
     const full = assignHats(blocks, words, 0, alphabet, false);
-    expect(full.length).toBe(21);
+    expect(full.length).toBe(20);
     const trimmed = assignHats(blocks, words, 0, alphabet, true);
     expect(trimmed.length).toBe(14);
     expect(textOf(blocks, trimmed[trimmed.length - 1]!)).toBe('fourteen');
