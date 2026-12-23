@@ -16613,12 +16613,33 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   outline-offset: 6px;
   border-radius: 4px;
 }
+/* Room for a hat over every line. Each line is as tall as its own text
+   plus `--pmd-hat-room`, the height of a hat in the editor's own
+   pixels (hat-mode-ui.ts sets it, since a hat keeps its size on screen
+   whatever the zoom). It is declared on every element, not inherited,
+   because `em` in a line height is fixed where it is declared and the
+   text of a cut card is many sizes. `!important` is needed: a shrunken
+   paragraph carries its line height as an inline style
+   (font-size-class-plugin.ts), and without outweighing it the lines of
+   exactly the cards that get cut would stay closed, with each row of
+   hats lying on the line above. */
+.ProseMirror .pmd-hatmode-card .pmd-card-body,
+.ProseMirror .pmd-hatmode-card .pmd-card-body *,
+.ProseMirror .pmd-analytic.pmd-hatmode-card,
+.ProseMirror .pmd-analytic.pmd-hatmode-card * {
+  line-height: calc(1.2em + var(--pmd-hat-room, 15px)) !important;
+}
+/* A shrunken paragraph's own line height is only the floor under its
+   lines; here the floor is the hat's room, so a line of small text is
+   no taller than its text and a hat. */
+.ProseMirror .pmd-hatmode-card .pmd-card-body.pmd-fs-shrunk {
+  line-height: var(--pmd-hat-room, 15px) !important;
+}
 .ProseMirror .pmd-hatmode-card .pmd-card-body,
 .ProseMirror .pmd-analytic.pmd-hatmode-card {
-  line-height: 2.15;
-  /* The hats over a paragraph's first line need the same room above
-     it that the open line spacing gives every other line. */
-  padding-top: 0.4em;
+  /* A line's extra room is split above and below it, so a paragraph's
+     first line has only half of it overhead; this is the other half. */
+  padding-top: calc(var(--pmd-hat-room, 15px) / 2);
 }
 .pmd-hatlabel {
   display: grid;

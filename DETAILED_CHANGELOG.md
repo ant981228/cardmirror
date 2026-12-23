@@ -163,6 +163,17 @@ smooth scrolling restarts on every call and lags a wheel. With the
 wheel set to move the labels, a non-passive wheel listener exists for
 as long as the mode does.
 
+**Room for the hats.** The card's lines open by a fixed amount, not a
+multiple: every element in the card takes `line-height: calc(1.2em +
+var(--pmd-hat-room))`, where the room is a hat's height in the editor's
+own pixels (set by the controller from the zoom). It has to be
+`!important` and declared per element: `font-size-class-plugin.ts`
+gives a shrunken paragraph an inline absolute line height and its runs
+a floor of their own, which a plain rule on the paragraph loses to, so
+the lines of a cut card stayed closed and each row of hats lay on the
+line above. The hats of one line are placed at the top of its tallest
+word, so a small word's hat does not sit on a large neighbour.
+
 **The key display and the pill trays.** The bar is fixed at the bottom
 of its pane, and in a narrow window it is wide enough to reach the pill
 trays in the pane's bottom corners. On every reposition it is tested

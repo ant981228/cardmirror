@@ -101,6 +101,8 @@ const FORMATS: (FormatInfo & { id: HatFormatCommand; key: string; cap: 'underlin
 /** Hat size on screen, whatever the text is zoomed to. */
 const HAT_W = 14;
 const HAT_H = 14;
+/** Clear space kept between a hat and the line above it, on screen. */
+const HAT_CLEAR = 1;
 /** Where the window's first line is held, as a share of the pane's
  *  height from its top: a little above the middle, so the lines still
  *  to come are in view below it and the key display is clear of it. */
@@ -328,6 +330,7 @@ function enterCard(view: EditorView, card: { from: number; to: number }, near: n
   if (m.words.length === 0) return;
   const inBody = m.blocks.some((b) => near >= b.start && near <= b.start + b.text.length);
   const start = m.words[inBody ? wordIndexAt(m.words, near) : 0]!;
+  setHatRoom(view);
   holdingStill(view, start.from, () => {
     let tr = view.state.tr;
     if (moveCaret) tr = tr.setSelection(TextSelection.near(view.state.doc.resolve(start.from), 1));
@@ -336,6 +339,16 @@ function enterCard(view: EditorView, card: { from: number; to: number }, near: n
   applied = new Set();
   render(view, hatStateOf(view.state), null);
   anchorWindow(view);
+}
+
+/** Tell the card's style sheet how much room a hat needs over each
+ *  line, in the editor's own pixels: a hat is a fixed size on screen,
+ *  so the room grows as the text is zoomed out. Set before the card's
+ *  lines open, so they open once. */
+function setHatRoom(view: EditorView): void {
+  const scale = overlayFor(view).frame().scale || 1;
+  const room = `${Math.round(((HAT_H + HAT_CLEAR) / scale) * 100) / 100}px`;
+  if (view.dom.style.getPropertyValue('--pmd-hat-room') !== room) view.dom.style.setProperty('--pmd-hat-room', room);
 }
 
 function leave(): void {
@@ -363,6 +376,7 @@ function teardown(view: EditorView): void {
   layoutObserver = null;
   clearDrawing();
   view.dom.classList.remove('pmd-mode-span-on');
+  view.dom.style.removeProperty('--pmd-hat-room');
   if (!view.isDestroyed) setTextEntry(view, true);
   display?.show(false);
   model = null;
@@ -427,6 +441,9 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
   // reflowed them: the layer's remembered position is not to be
   // trusted across a render.
   geometryChanged();
+  // A zoom since the last render changes how much room a hat needs.
+  setHatRoom(view);
+  geometryChanged();
   const f = layer.frame();
   const { hats } = currentHats(view, st);
   const inLetters = st.phase === 'letters' && !!st.first;
@@ -449,9 +466,38 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
   let prevRight = -Infinity;
   let prevTop = NaN;
   if (!inLetters) {
-    hats.forEach((hat, i) => {
-      const r = charRectAfter(view, hat.from);
+    // Measure first. The words of a cut card are several sizes, and a
+    // hat placed by its own word's height would sit lower over a small
+    // word than over the large one beside it, on top of that one's
+    // ascenders. So the hats of one line share the height of its
+    // tallest word, and read as a row.
+    const rects = hats.map((hat) => charRectAfter(view, hat.from));
+    const rowTop: number[] = [];
+    let rowStart = 0;
+    let rowBottom = -Infinity;
+    let lastLeft = -Infinity;
+    const closeRow = (end: number): void => {
+      let t = Infinity;
+      for (let k = rowStart; k < end; k++) if (rects[k]) t = Math.min(t, rects[k]!.top);
+      for (let k = rowStart; k < end; k++) rowTop[k] = t;
+      rowStart = end;
+    };
+    rects.forEach((r, k) => {
       if (!r) return;
+      // A new line starts further left, or wholly below the row so far.
+      if (r.left < lastLeft || r.top >= rowBottom) {
+        closeRow(k);
+        rowBottom = r.bottom;
+      } else {
+        rowBottom = Math.max(rowBottom, r.bottom);
+      }
+      lastLeft = r.left;
+    });
+    closeRow(rects.length);
+    hats.forEach((hat, i) => {
+      const r = rects[i];
+      if (!r) return;
+      const lineTop = rowTop[i] ?? r.top;
       seen.add(hat.letter);
       top = Math.min(top, r.top);
       bottom = Math.max(bottom, r.bottom);
@@ -465,7 +511,9 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
       }
       const box: Box = {
         left: (r.left - f.left) / f.scale - 1 / f.scale,
-        top: (r.top - f.top) / f.scale - hh + 2 / f.scale,
+        // On top of the line's text box, not into it: small text has
+        // no slack above its letters to spare.
+        top: (lineTop - f.top) / f.scale - hh,
         width: hw,
         height: hh,
       };
