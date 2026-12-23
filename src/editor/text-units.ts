@@ -57,6 +57,82 @@ export function flatText(block: PMNode): string {
   return s;
 }
 
+/** Format bits of one character, as `flatFormat` reports them. */
+export const FMT_UNDERLINE = 1;
+export const FMT_EMPHASIS = 2;
+export const FMT_HIGHLIGHT = 4;
+
+const formatCache = new WeakMap<PMNode, Uint8Array>();
+
+/** Which of underline, emphasis and highlight each character of a
+ *  textblock carries, one entry per document position, parallel to
+ *  `flatText`. */
+export function flatFormat(block: PMNode): Uint8Array {
+  let f = formatCache.get(block);
+  if (f) return f;
+  f = new Uint8Array(block.content.size);
+  let i = 0;
+  block.forEach((child) => {
+    let bits = 0;
+    if (child.isText) {
+      for (const m of child.marks) {
+        const name = m.type.name;
+        if (name === 'underline_mark' || name === 'underline_direct') bits |= FMT_UNDERLINE;
+        else if (name === 'emphasis_mark') bits |= FMT_EMPHASIS;
+        else if (name === 'highlight') bits |= FMT_HIGHLIGHT;
+      }
+    }
+    if (bits !== 0) f!.fill(bits, i, i + child.nodeSize);
+    i += child.nodeSize;
+  });
+  formatCache.set(block, f);
+  return f;
+}
+
+/** How many characters between two positions carry a format bit. */
+export function formatCount(doc: PMNode, from: number, to: number, bit: number): number {
+  let n = 0;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const f = flatFormat(node);
+    const lo = Math.max(0, from - pos - 1);
+    const hi = Math.min(f.length, to - pos - 1);
+    for (let i = lo; i < hi; i++) if (f[i]! & bit) n++;
+    return false;
+  });
+  return n;
+}
+
+/** Of the words between two positions, how many there are and how
+ *  many have at least one character carrying a format bit. */
+export function wordsCarrying(doc: PMNode, from: number, to: number, bit: number): { total: number; carrying: number } {
+  let total = 0;
+  let carrying = 0;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isTextblock) return true;
+    const text = flatText(node);
+    const f = flatFormat(node);
+    const lo = Math.max(0, from - pos - 1);
+    const hi = Math.min(text.length, to - pos - 1);
+    let i = lo;
+    while (i < hi) {
+      if (classCode(text, i) !== WORD) {
+        i++;
+        continue;
+      }
+      let has = false;
+      while (i < hi && classCode(text, i) === WORD) {
+        if (f[i]! & bit) has = true;
+        i++;
+      }
+      total++;
+      if (has) carrying++;
+    }
+    return false;
+  });
+  return { total, carrying };
+}
+
 export interface Unit {
   from: number;
   to: number;
@@ -122,6 +198,9 @@ export function besideAtom(doc: PMNode, pos: number): boolean {
 export interface TextBlock {
   start: number;
   text: string;
+  /** The textblock node, when the block came from a document. Format
+   *  lookups (`flatFormat`) need it; stepping by words does not. */
+  node?: PMNode;
 }
 
 /** The range a stepped span may not leave: the card around `pos`, or
@@ -143,7 +222,7 @@ export function textBlocksIn(doc: PMNode, from: number, to: number): TextBlock[]
   doc.nodesBetween(from, to, (node, pos) => {
     if (node.type.name === 'table') return false;
     if (!node.isTextblock) return true;
-    out.push({ start: pos + 1, text: flatText(node) });
+    out.push({ start: pos + 1, text: flatText(node), node });
     return false;
   });
   return out;

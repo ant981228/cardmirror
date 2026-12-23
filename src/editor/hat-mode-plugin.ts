@@ -5,8 +5,9 @@
  * words carries one-letter hats; typing a hat picks a word, a second
  * hat ends the span, and a format key applies. This plugin holds what
  * has to survive edits: the card's range, where the window starts,
- * the two words of a pending span, the span last formatted, and the
- * letters marked inside one word. Every position is mapped through
+ * the two words of a pending span, the span last formatted (for a
+ * second format, and for finding the way back to it), and the letters
+ * marked inside one word. Every position is mapped through
  * every transaction.
  *
  * The hats themselves are not state. They are a pure function of the
@@ -37,6 +38,12 @@ export interface HatModeState {
   lastSpan: { from: number; to: number } | null;
   /** Marks inside `first`, in the letters phase. */
   letters: LetterState;
+  /** The marking is finished (Enter): the next key is a format, not a
+   *  letter of the word. */
+  lettersDone: boolean;
+  /** The words last formatted since the mode was turned on, in this
+   *  card or another, so the labels can be brought back to them. */
+  lastFormat: { from: number; to: number } | null;
 }
 
 export type HatMeta =
@@ -46,7 +53,7 @@ export type HatMeta =
   | { type: 'pick'; first: Word; far: Word }
   | { type: 'drop' }
   | { type: 'commit'; span: { from: number; to: number }; windowStart: number }
-  | { type: 'letters'; letters: LetterState | null };
+  | { type: 'letters'; letters: LetterState | null; done?: boolean };
 
 export const hatModeKey = new PluginKey<HatModeState>('hatMode');
 
@@ -59,6 +66,8 @@ const OFF: HatModeState = {
   far: null,
   lastSpan: null,
   letters: NO_LETTERS,
+  lettersDone: false,
+  lastFormat: null,
 };
 
 export function hatStateOf(state: EditorState): HatModeState {
@@ -82,15 +91,20 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
   if (meta) {
     switch (meta.type) {
       case 'enter':
-        return { ...OFF, active: true, card: meta.card, windowStart: meta.windowStart };
+        // Moving to another card keeps the memory of the last format.
+        return { ...OFF, active: true, card: meta.card, windowStart: meta.windowStart, lastFormat: prev.active ? mapWord(tr, prev.lastFormat) : null };
       case 'exit':
         return OFF;
       case 'window':
         return prev.active ? { ...prev, windowStart: meta.windowStart } : prev;
       case 'pick':
-        return prev.active ? { ...prev, phase: 'span', first: meta.first, far: meta.far, lastSpan: null, letters: NO_LETTERS } : prev;
+        return prev.active
+          ? { ...prev, phase: 'span', first: meta.first, far: meta.far, lastSpan: null, letters: NO_LETTERS, lettersDone: false }
+          : prev;
       case 'drop':
-        return prev.active ? { ...prev, phase: 'window', first: null, far: null, lastSpan: null, letters: NO_LETTERS } : prev;
+        return prev.active
+          ? { ...prev, phase: 'window', first: null, far: null, lastSpan: null, letters: NO_LETTERS, lettersDone: false }
+          : prev;
       case 'commit':
         return prev.active
           ? {
@@ -99,15 +113,17 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
               first: null,
               far: null,
               letters: NO_LETTERS,
+              lettersDone: false,
               lastSpan: { from: tr.mapping.map(meta.span.from, 1), to: tr.mapping.map(meta.span.to, -1) },
+              lastFormat: { from: tr.mapping.map(meta.span.from, 1), to: tr.mapping.map(meta.span.to, -1) },
               windowStart: tr.mapping.map(meta.windowStart, 1),
             }
           : prev;
       case 'letters':
         if (!prev.active || !prev.first) return prev;
         return meta.letters === null
-          ? { ...prev, phase: 'span', letters: NO_LETTERS }
-          : { ...prev, phase: 'letters', letters: meta.letters };
+          ? { ...prev, phase: 'span', letters: NO_LETTERS, lettersDone: false }
+          : { ...prev, phase: 'letters', letters: meta.letters, lettersDone: !!meta.done };
     }
   }
   if (!prev.active || !prev.card) return prev;
@@ -123,6 +139,7 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
     const lastSpan = prev.lastSpan ? mapWord(tr, prev.lastSpan) : null;
     next = {
       ...prev,
+      lastFormat: mapWord(tr, prev.lastFormat),
       card: { from, to },
       windowStart: tr.mapping.map(prev.windowStart, 1),
       first: lost ? null : first,
@@ -133,12 +150,14 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
       // would make them point at other letters.
       letters: lost || wordEdited(tr, prev.first) ? NO_LETTERS : prev.letters,
     };
-    if (next.phase === 'letters' && next.letters === NO_LETTERS && prev.letters !== NO_LETTERS) next = { ...next, phase: 'span' };
+    if (next.phase === 'letters' && next.letters === NO_LETTERS && prev.letters !== NO_LETTERS) {
+      next = { ...next, phase: 'span', lettersDone: false };
+    }
   }
   // A selection the mode did not set ends a pending span: a click, an
   // arrow key, another command.
   if (tr.selectionSet && (next.phase === 'span' || next.phase === 'letters')) {
-    return { ...next, phase: 'window', first: null, far: null, letters: NO_LETTERS };
+    return { ...next, phase: 'window', first: null, far: null, letters: NO_LETTERS, lettersDone: false };
   }
   if (tr.selectionSet && next.phase === 'committed') return { ...next, phase: 'window', lastSpan: null };
   return next;

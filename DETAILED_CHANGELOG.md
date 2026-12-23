@@ -47,11 +47,12 @@ registered only while a span is pending.
 **Hat mode** (`hat-mode-ui.ts`, `hat-mode-plugin.ts`,
 `hat-mode-core.ts`) labels a window of one card's words with one letter
 each. Hats are a pure function of the card's text, the window's start
-and the alphabet (the 26 letters less any bound to a command as a bare
+and the alphabet (the hat letters less any bound to a command as a bare
 key), so they hold still while the window does. They are drawn on the
 overlay layer, not as decorations, so moving the window touches no
 document DOM; the only decoration is a class on the card that opens its
-line spacing. The format keys are the user's own ribbon bindings.
+line spacing. The format keys are the mode's own and the user's ribbon
+bindings.
 Marking inside a word is a pure function from the word, the marks so
 far and a key; letters that are not adjacent become a multi-range
 selection through the mechanism Ctrl/Cmd-click uses.
@@ -92,6 +93,88 @@ Measured in headless Chrome on a 500-card document: a glide along a
 line costs about 0.1 ms of scripting per frame at the median and 0.4
 to 0.7 ms at the 95th percentile, against 0.9 ms per frame for an
 ordinary mouse drag over the same path.
+
+**Chunk steps** (`hover-select-core.ts`). A held chunk key (a setting,
+Space by default, read only while a span is pending) makes the far end
+move by phrase, for the wheel (`wheelStep` with unit `chunk`) and for
+the pointer (`chunkHeadFor`). A chunk boundary is a test on characters
+and marks, not a parse: the end of a paragraph, clause or sentence
+punctuation with a space beside it in the gap between two words, or a
+change in the underline / emphasis / highlight bits between the last
+character of one word and the first of the next (`flatFormat` in
+`text-units.ts`, cached per node). With no boundary within
+`CHUNK_MAX_WORDS` a step stops in front of a joining word, else at the
+limit, so every step moves and none is unbounded whatever the text.
+
+**Moving a formatted span's end** (the wheel during the stacking
+window). The plugin keeps the span's anchor and far end through the
+commit. A notch steps the far end, then puts the marks of the touched
+textblocks back as they were before the first format (`mark-diff.ts`:
+a format command changes marks only, so the documents before and after
+hold the same text at the same positions and can be compared run by
+run) and runs the same commands on the moved span. Toggles, the
+underlined-only highlight filter and gap bridging therefore decide
+again on the new span. The whole thing is rehearsed on a copy of the
+state first (`EditorState.apply`), and refused if a format would now go
+the other way. Nothing uses the undo history, which may not be
+prosemirror-history's when co-editing.
+
+**Pointer steadiness.** The walk along a line decides between two
+neighbours at the middle of their gap; a hold moves that point into
+the next word, by a share of the line height capped at a third of that
+word, and is spent on the first word reached (not on punctuation
+passed on the way). The "Steadier word outline" setting applies it to
+every word; "Ends hold at likely places" adds it while a pending far
+end rests on a chunk boundary. The line a pending far end is on
+extends 0.4 of its height above and below for the purpose of that
+walk, against 3 px when nothing is pending.
+
+**Dwell.** With the setting on, a pending far end that has left the
+anchor starts a timer and a ring (two compositor animations) whenever
+it changes or the pointer moves more than 5 px; the timer commits with
+the slot that started the span.
+
+**What a format touched** (`format-report.ts`). Both modes read the
+ink and the announcement from a mark diff of the document before and
+after the command, so a highlight narrowed by "Highlight underlined
+text only" inks and counts only the painted words, and a toggle that
+removed a format says so. A command that returns false leaves a hover
+span pending and puts the reason on the bar (`ModeKeyDisplay.flash`).
+
+**Hat mode's keyboard.** Hats are 21 letters (the left hand's fifteen
+and the right index finger's six); K, L and ; are format keys, Space
+runs `clearToNormal`, comma and full stop move the window, and I, O
+and P are the view-to-window, window-to-view and window-to-last-format
+jumps. While letters of a word are being marked every letter key marks,
+so a second Enter ends the marking (`lettersDone` in the plugin state)
+before K or L can format. `moveWindow('prev')` now lands on the window
+whose own `next` is the one being left, so a step back undoes a step
+forward under sentence trimming. Past either end of a card the mode
+re-enters on the neighbouring card or analytic, and a selection that
+lands in another card (a click) moves it there. The plugin state keeps
+`lastFormat`, mapped, across those moves.
+
+**The held window.** After every window move the pane's scroller
+glides so that the window's first line is 35% of the way down. The
+glide is the mode's own (an exponential approach on
+`requestAnimationFrame`, retargeted in flight), because the browser's
+smooth scrolling restarts on every call and lags a wheel. With the
+wheel set to move the labels, a non-passive wheel listener exists for
+as long as the mode does.
+
+**Text entry on macOS** (`typing-surface.ts`). macOS raises its
+accented-letter menu when a letter key is held over an editable field,
+and decides that before the page sees the key. While a mode has typing
+off with letter keys (hat mode; hover select on the home row) the
+editor's element is marked not editable, with a tabindex so it keeps
+focus. ProseMirror is not told and ignores `contenteditable` mutations
+on its own element. The caret is not drawn and arrow keys do not move
+it for that time. Not verified on hardware from the test rig, which
+cannot raise the menu.
+
+**The tally** (`mode-stats.ts`) counts in memory, only while its
+setting is on, and detects a quick undo from prosemirror-history's
+transaction meta.
 
 The four modes that change what plain keys or the pointer mean (hover
 select, hat mode, Morph mode, the paintbrush) register with

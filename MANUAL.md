@@ -985,9 +985,56 @@ the end one word, taking the punctuation between words with it, and
 rolling back takes words away again, past the first word and out the
 other side if you keep going. With the precision key held, a notch is
 one letter. The wheel stops at the end of the card. Gliding and
-rolling mix freely. If your mouse has a button that can send a key,
-set it to send the highlight key and you can do the whole thing with
-one hand: button, roll, button.
+rolling mix freely: you never choose one up front. Roll, and the
+pointer lets go of the end until you move it on purpose; move it, and
+the end is under the pointer again. If your mouse has a button that
+can send a key, set it to send the highlight key and you can do the
+whole thing with one hand: button, roll, button.
+
+**A phrase at a time.** Hold the **chunk key** (Space, unless you
+change it) while a span is open and the end moves by phrases instead
+of words. Each wheel notch runs to the next comma, full stop or other
+clause punctuation, or to the edge of underlining, emphasis or
+highlighting, whichever comes first; under the pointer, the end lands
+on the end of the phrase you are pointing at. Rolling back goes by
+phrase too. Let go to adjust by single words, so a long span is a few
+notches and a correction. CardMirror does not parse the sentence to do
+this. It looks for punctuation and formatting, so text that is not
+ordinary prose cannot confuse it: where a stretch has neither, a step
+stops in front of a joining word (*and*, *that*, *because*) or after
+ten words. The bar's wheel chip says which unit a notch is: a word, a
+phrase, or with the precision key a letter.
+
+**Fixing a span after the fact.** Straight after a format is applied,
+and before you move the pointer, a wheel notch moves the end of the
+words you just formatted: one notch forward when the span stopped a
+word short, one back when it took a word too many. The formatting
+follows as if you had ended the span there to begin with, including a
+second format you added. This lasts as long as the bar offers a second
+format (1.5 seconds unless you change it), and for that moment the
+wheel does not scroll the page. **Wheel adjusts a span just
+formatted** turns it off.
+
+**Resting instead of pressing.** With **Resting the pointer applies
+the format** on, you do not need the second key press. Start a span
+with the key for the format you want, glide (or roll) to the last
+word, and hold still: a small ring at the end of the span fills, and
+that format is applied. Move on before it fills and nothing happens.
+Resting never starts a span, and does nothing while the end is still
+on the first word. It is off by default: it trades a key press for a
+hand held still, and it can apply while you are only reading.
+
+**A steadier pointer.** Two settings make the end less jumpy. While a
+span is open, an end that rests where spans usually end (before a
+comma or full stop, or at the edge of underlining, emphasis or
+highlighting) holds on a little as the pointer moves into the next
+word, and the line the end is on is a little taller to the pointer
+than the lines above and below it, since the next word you want is
+usually on the same line. That is **Ends hold at likely places**, on
+by default. **Steadier word outline** (Off, Light, Firm) does the same
+for every word, for a hand that shakes or a pointer that drifts as the
+other hand reaches for a key. Neither applies with the precision key
+held, and neither can make a word unreachable.
 
 A trackpad's two-finger scroll keeps coasting after you let go, which
 would send the end flying, so by default only a wheel that clicks in
@@ -1000,6 +1047,20 @@ A few details:
 
 - If you already have a selection (from Shift-arrows, a drag,
   Ctrl/Cmd-click), a format key formats it, as always.
+- With **Highlight underlined text only** on (Settings → Editing), a
+  highlight from either mode lands only on the underlined or
+  emphasized part of the span, exactly as F11 does, so a highlighting
+  pass can use loose spans: sweep past the plain words and only the
+  underlining is painted. The brief flash after a format shows what
+  was actually painted. A span with nothing underlined in it is left
+  open with a note on the bar, so you can underline it and then
+  highlight it, in that order.
+- A format key that has nothing to do leaves the span open and says so
+  on the bar.
+- On a Mac, while the four keys are letters, the editor stops taking
+  text entry altogether so that holding the precision key does not
+  raise the accented-letter menu. The text cursor is not drawn and the
+  arrow keys do not move it until the mode is off.
 - A tap or click while a span is open does not lose it; a deliberate
   drag does, and starts an ordinary selection.
 - A span can run from one card into the next when you glide, but not
@@ -1014,24 +1075,49 @@ in a card (or an analytic) and run **Toggle Hat Mode** (Shift-F1 by
 default). The card is outlined, its lines open up a little, and a
 stretch of its words gets one small letter each: a "hat".
 
+The keyboard is split between the hands. The hats are the 21 letters
+the four fingers of the left hand and the index finger of the right
+reach. The rest of the right hand never leaves its place: **K**, **L**
+and **;** apply underline, emphasis and highlight.
+
 - **Type a hat's letter** to pick that word.
 - **Type a second hat** to make it a run from the first word to that
   one. Typing another hat moves the end, so a wrong end is one key to
   fix.
-- **Press a format key**, the same ones you always use (F9, F10 and
-  F11 unless you have rebound them). The format is applied, and the
-  hats move on to start at the next word, so they follow your work
-  down the card.
+- **Press K, L or ;** to underline, emphasize or highlight. The format
+  is applied, and the hats move on to start at the next word, so they
+  follow your work down the card.
+- **Press Space** to clear the formatting of the picked words instead
+  (what F12 does to a selection).
 
 One word is two keys; a run is three. To add a second format to the
-same words, press it straight after the first. Any other command that
-acts on a selection works on a picked span too: F12 clears it, Mod-F11
-shades it.
+same words, press it straight after the first. Your usual format keys
+(F9, F10, F11, F12 unless you have rebound them) work as well, and any
+other command that acts on a selection works on a picked span too.
 
-Moving the hats: **Space** moves them forward to the next stretch of
-words, **Shift-Space** back, **↓** and **↑** to the next or previous
-paragraph, **Home** to the start of the card. A run can start in one
-stretch and end in the next: first hat, Space, last hat.
+**Moving the hats.** **.** moves them forward to the next stretch of
+words and **,** back (the keys marked > and <); **↓** and **↑** go to
+the next or previous paragraph, **Home** to the start of the card. A
+step back undoes a step forward exactly. Past the end of a card the
+hats carry on into the next card, and past the start into the one
+before; clicking in another card moves them there. A run can start in
+one stretch and end in the next: first hat, **.**, last hat.
+
+The stretch with the hats is always held in the same place, about a
+third of the way down the pane: when the hats move, the page glides to
+keep them there, so you never look for them. The mouse wheel moves the
+hats too, a stretch per notch, which makes it the way to scroll while
+the mode is on. If you would rather the wheel scrolled the page freely
+and left the hats where they are, set **Hat mode: the wheel** to
+*Scrolls the page*. Three keys then bring the hats and the view back
+together:
+
+- **I** brings the view to the hats.
+- **O** puts the hats on what is on screen.
+- **P** puts the hats back on the words you formatted last, in
+  whichever card they are. Before you have formatted anything, it goes
+  to the last formatted words in the card, which is where work on it
+  left off.
 
 **Inside a word.** With one word picked, press **Enter** to mark part
 of it, then type the letters you want:
@@ -1050,17 +1136,31 @@ of it, then type the letters you want:
 - **Backspace** unmarks the last one. **Esc** goes back to the whole
   word.
 
-Then a format key applies to the marked letters.
+Press **Enter** again when the letters are marked, then K, L, ; or
+Space. The second Enter is what lets K and L be format keys again:
+while you are marking, every letter is a letter of the word. (**;**,
+Space and your own format keys apply straight from the marking, with
+no second Enter.)
 
 Letters never type while hat mode is on, and **Esc never leaves it**:
 it only drops what you have picked. Leave with the key that entered
 it, or the × on the bar. That is deliberate. If Esc left the mode, a
 reflexive Esc would leave you typing hat letters into the card.
 
-Things hat mode does not do yet: a single span that starts in the
+With **Highlight underlined text only** on, **;** paints only the
+underlined or emphasized part of what you picked, as F11 does.
+
+One thing hat mode does not do yet: a single span that starts in the
 middle of one word and runs on into others (mark the letters, then
-format the words after; the space between is bridged for you), and
-moving between cards without leaving the mode.
+format the words after; the space between is bridged for you).
+
+**Keeping count.** With **Keep a tally of spans and keys** on, a #
+button on the bar of either mode shows, for this session: spans
+formatted, words, keys and wheel notches per span, ends moved after
+formatting, and formats undone within two seconds. It is there so you
+can compare two ways of working (the F row and the home row, gliding
+and rolling, hover select and hat mode) on your own cards. Nothing is
+saved or sent, and the count is gone when the window closes.
 
 ### Files in Dropbox and other shared folders
 
@@ -4064,18 +4164,35 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
 - **Seconds to add a second format** — how long after a format a second
   format key still applies to the same words. 0 to 3, default 1.5; 0
   turns it off.
+- **Chunk key** — the key that, held while a span is open, moves its
+  end a phrase at a time. Space by default.
+- **Wheel adjusts a span just formatted** — a notch straight after a
+  format moves the end of those words. On by default.
+- **Ends hold at likely places** — an end resting before punctuation
+  or at the edge of formatting holds on a little. On by default.
+- **Steadier word outline** — Off, Light or Firm: how far into the
+  next word the pointer goes before the outline moves. Off by default.
+- **Resting the pointer applies the format** — a rest at the end of a
+  span stands in for the second key press. Off by default. **Seconds
+  of rest before it applies**: 0.3 to 2, default 0.7.
 - **Precision key works during mouse drags** — hold the first hover
   select key during an ordinary drag to make it exact to the letter.
   On by default.
 - **Precision key stays on after one press** — makes the precision key
   a toggle for one span instead of a key to hold. Off by default.
 - **Hat mode: order of the letters** — home row first (the easiest keys
-  go to the first words), or alphabetical.
+  go to the first words), or alphabetical. Either way the hats are the
+  21 letters the left hand and the right index finger reach.
+- **Hat mode: the wheel** — *Moves the labels* (and the page follows),
+  or *Scrolls the page*. Moves the labels by default.
 - **Hat mode: move on after each format** — the hats move to start at
   the word after the span you just formatted. On by default.
 - **Hat mode: end the labels at a sentence end** — the labelled stretch
   stops at a sentence end when that still leaves at least 12 words. On
   by default.
+- **Keep a tally of spans and keys** — a session count for hover select
+  and hat mode, shown from a # button on their bar. In memory only.
+  Off by default.
 
 ## 18. Appearance and accessibility
 

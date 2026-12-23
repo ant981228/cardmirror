@@ -4,8 +4,12 @@
  * the first of the four hover-select keys, and it also works during an
  * ordinary mouse drag when no mode is armed.
  *
- * Its state is one module-level flag, read by the selection code at the
- * moment an end is placed. Key-down and key-up come from capture-phase
+ * The chunk key is its opposite and lives here too: held while a hover
+ * span is pending, it makes the far end move a phrase at a time. The
+ * two share the latch setting and the listeners that watch for changes.
+ *
+ * Each key's state is one module-level flag, read by the selection code
+ * at the moment an end is placed. Key-down and key-up come from capture-phase
  * listeners, and a window blur counts as a release, since the key-up of
  * a key held while the window loses focus never arrives.
  */
@@ -52,16 +56,46 @@ export function precisionKeyUp(): void {
   set(false);
 }
 
-/** Drop the latch: it lasts for one span. */
+/** Drop the latches: they last for one span. */
 export function resetPrecisionLatch(): void {
-  if (!latched) return;
+  if (!latched && !chunkLatched) return;
   latched = false;
+  chunkLatched = false;
   emit();
 }
 
-/** Forget a held key whose release was not seen. */
+/** Forget held keys whose release was not seen. */
 export function releasePrecision(): void {
-  set(false);
+  const was = held || chunk;
+  held = false;
+  chunk = false;
+  if (was) emit();
+}
+
+let chunk = false;
+let chunkLatched = false;
+
+/** Whether the far end should move by chunks. The precision key wins
+ *  when both are down. */
+export function chunkHeld(): boolean {
+  return (chunk || chunkLatched) && !precisionHeld();
+}
+
+export function chunkKeyDown(): void {
+  if (settings.get('precisionKeyLatches')) {
+    chunkLatched = !chunkLatched;
+    emit();
+    return;
+  }
+  if (chunk) return;
+  chunk = true;
+  emit();
+}
+
+export function chunkKeyUp(): void {
+  if (!chunk) return;
+  chunk = false;
+  emit();
 }
 
 let dragDepth = 0;

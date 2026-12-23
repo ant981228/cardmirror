@@ -1211,6 +1211,29 @@ class SettingsModal {
         ]),
       );
       return row;
+    } else if (meta.kind === 'hoverSelectGrip') {
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('hoverSelectGrip', [
+          { value: 'off', label: 'Off' },
+          { value: 'light', label: 'Light' },
+          { value: 'firm', label: 'Firm' },
+        ]),
+      );
+      return row;
+    } else if (meta.kind === 'hoverSelectChunkKey') {
+      row.appendChild(text);
+      row.appendChild(buildChunkKeyEditor());
+      return row;
+    } else if (meta.kind === 'hatModeWheel') {
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('hatModeWheel', [
+          { value: 'window', label: 'Moves the labels' },
+          { value: 'scroll', label: 'Scrolls the page' },
+        ]),
+      );
+      return row;
     } else if (meta.kind === 'hatModeOrder') {
       row.appendChild(text);
       row.appendChild(
@@ -5534,7 +5557,9 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
 }
 
 /** A row of buttons for a setting with a few named values. */
-function buildChoiceEditor<K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset'>(
+function buildChoiceEditor<
+  K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset' | 'hoverSelectGrip' | 'hatModeWheel',
+>(
   key: K,
   options: { value: Settings[K]; label: string }[],
 ): HTMLElement {
@@ -5559,6 +5584,35 @@ function buildChoiceEditor<K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hove
   const unsub = settings.subscribe(refresh);
   registerRowCleanup(wrap, () => unsub());
   return wrap;
+}
+
+/** The chunk key: a button that takes the next key pressed. */
+function buildChunkKeyEditor(): HTMLElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pmd-settings-btn';
+  function refresh(): void {
+    const cur = settings.get('hoverSelectChunkKey');
+    btn.textContent = cur ? formatKeyForDisplay(cur) : 'None';
+  }
+  btn.addEventListener('click', () => {
+    btn.textContent = 'Press a key…';
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
+      e.preventDefault();
+      e.stopPropagation();
+      document.removeEventListener('keydown', onKey, true);
+      if (e.key !== 'Escape') {
+        settings.set('hoverSelectChunkKey', e.key === 'Backspace' || e.key === 'Delete' ? '' : ribbonKeyStringFor(e));
+      }
+      refresh();
+    };
+    document.addEventListener('keydown', onKey, true);
+  });
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(btn, () => unsub());
+  return btn;
 }
 
 /** The hover-select keys: a preset, where the preset starts, and for

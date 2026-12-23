@@ -19,6 +19,7 @@ import {
   moveWindow,
   sentenceEndsAfter,
   unmarkLast,
+  windowCount,
   wordIndexAt,
   type LetterState,
 } from '../../src/editor/hat-mode-core.js';
@@ -43,19 +44,26 @@ const LONG =
   'Fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix twentyseven twentyeight twentynine thirty.';
 
 describe('the hat alphabet', () => {
-  it('hands out the home row first by default, and every letter once', () => {
+  it('hands out the home positions first, and each of the 21 reachable letters once', () => {
     const a = hatAlphabet('homerow');
-    expect(a.slice(0, 7).join('')).toBe('asdfjkl');
-    expect(a.length).toBe(26);
-    expect(new Set(a).size).toBe(26);
-    expect(hatAlphabet('alphabetical').join('')).toBe('abcdefghijklmnopqrstuvwxyz');
+    expect(a.slice(0, 7).join('')).toBe('asdfjgh');
+    expect(a.length).toBe(21);
+    expect(new Set(a).size).toBe(21);
+    expect(hatAlphabet('alphabetical').join('')).toBe('abcdefghjmnqrstuvwxyz');
+  });
+
+  it('keeps the right hand\'s other keys for the mode: K L ; format, I O P move the labels', () => {
+    for (const order of ['homerow', 'alphabetical'] as const) {
+      const a = hatAlphabet(order);
+      for (const c of 'kliop') expect(a).not.toContain(c);
+    }
   });
 
   it('leaves out letters bound to a command as a bare key', () => {
     const a = hatAlphabet('homerow', new Set(['s', 'x']));
     expect(a).not.toContain('s');
     expect(a).not.toContain('x');
-    expect(a.length).toBe(24);
+    expect(a.length).toBe(19);
   });
 });
 
@@ -72,7 +80,7 @@ describe('the window', () => {
     const words = wordsIn(blocks);
     const alphabet = hatAlphabet('homerow');
     const full = assignHats(blocks, words, 0, alphabet, false);
-    expect(full.length).toBe(26);
+    expect(full.length).toBe(21);
     const trimmed = assignHats(blocks, words, 0, alphabet, true);
     expect(trimmed.length).toBe(14);
     expect(textOf(blocks, trimmed[trimmed.length - 1]!)).toBe('fourteen');
@@ -134,6 +142,27 @@ describe('moving the window', () => {
   it('back by a full alphabet, clamped to the start', () => {
     expect(go(6, 3, 'prev')).toBe(0);
     expect(go(0, 4, 'prev')).toBeNull();
+  });
+
+  it('a step back undoes a step forward, sentence trimming included', () => {
+    const long = blocksOf(LONG);
+    const ws = wordsIn(long);
+    const n = hatAlphabet('homerow').length;
+    for (const trim of [true, false]) {
+      let start = 0;
+      const visited = [start];
+      for (;;) {
+        const next = moveWindow(long, ws, start, windowCount(long, ws, start, n, trim), 'next', n, trim);
+        if (next === null) break;
+        visited.push(next);
+        start = next;
+      }
+      expect(visited.length).toBeGreaterThan(1);
+      for (let i = visited.length - 1; i > 0; i--) {
+        const back = moveWindow(long, ws, visited[i]!, windowCount(long, ws, visited[i]!, n, trim), 'prev', n, trim);
+        expect(back).toBe(visited[i - 1]);
+      }
+    }
   });
 
   it('to the next and previous paragraph', () => {

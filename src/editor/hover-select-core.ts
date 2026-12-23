@@ -9,10 +9,12 @@
  * A span has an anchor, placed by the first key press, and a far end
  * (the head) that follows the pointer or the wheel until a second key
  * press applies a format. Each end is a whole word unless the
- * precision key was held when that end was placed.
+ * precision key was held when that end was placed, and the far end
+ * moves a phrase at a time while the chunk key is held.
  */
 import type { Node as PMNode } from 'prosemirror-model';
 import {
+  flatFormat,
   nextCharPos,
   nextWordEnd,
   nextWordStart,
@@ -21,6 +23,7 @@ import {
   prevWordEnd,
   prevWordStart,
   unitAt,
+  wordsIn,
   type TextBlock,
 } from './text-units.js';
 
@@ -209,27 +212,198 @@ export function spanFor(a: HoverAnchor, head: number): { anchor: number; head: n
   return { anchor: a.from, head: a.to };
 }
 
+// ─── Chunks ───────────────────────────────────────────────────────
+
+/** What one step of the far end covers. */
+export type StepUnit = 'word' | 'char' | 'chunk';
+
+/** The words of a stepping range, for chunk lookups. */
+export interface ChunkModel {
+  blocks: readonly TextBlock[];
+  words: readonly { from: number; to: number }[];
+}
+
+export function chunkModel(blocks: readonly TextBlock[]): ChunkModel {
+  return { blocks, words: wordsIn(blocks) };
+}
+
+/** The most words one chunk step covers when nothing in the text says
+ *  where to stop. */
+export const CHUNK_MAX_WORDS = 10;
+
+/** Punctuation that ends a clause when it stands in the gap between
+ *  two words with a space beside it. An apostrophe, a hyphen inside a
+ *  compound and a full stop inside a number have no space, so they do
+ *  not count. */
+const CLAUSE_MARK = /[,;:()[\]{}"“”«»—–…!?.]|\s-\s/;
+
+/** Words a long run with no punctuation is split in front of. */
+const JOINERS = new Set([
+  'and', 'or', 'but', 'that', 'which', 'who', 'because', 'although', 'though',
+  'while', 'if', 'unless', 'until', 'when', 'where', 'since', 'than',
+]);
+
+function blockHolding(blocks: readonly TextBlock[], pos: number): TextBlock | null {
+  for (const b of blocks) if (pos >= b.start && pos <= b.start + b.text.length) return b;
+  return null;
+}
+
+/**
+ * Whether a chunk ends after word `i`: at the end of a paragraph, at
+ * clause or sentence punctuation, or where the formatting changes (the
+ * edge of an underlined, emphasized or highlighted run).
+ *
+ * These are tests on characters and marks, not a parse, so text that
+ * is not ordinary prose (a cut fragment, a list, a line with no
+ * punctuation at all) cannot make them fail: it only yields fewer
+ * boundaries, and `CHUNK_MAX_WORDS` bounds the step.
+ */
+export function chunkBreakAfter(m: ChunkModel, i: number): boolean {
+  const w = m.words[i];
+  const next = m.words[i + 1];
+  if (!w) return false;
+  if (!next) return true;
+  const b = blockHolding(m.blocks, w.from);
+  if (!b || next.from > b.start + b.text.length) return true;
+  const gap = b.text.slice(w.to - b.start, next.from - b.start);
+  if (/\s/.test(gap) && CLAUSE_MARK.test(gap)) return true;
+  if (b.node) {
+    const f = flatFormat(b.node);
+    if (f[w.to - b.start - 1] !== f[next.from - b.start]) return true;
+  }
+  return false;
+}
+
+function joinerFollows(m: ChunkModel, i: number): boolean {
+  const next = m.words[i + 1];
+  if (!next) return false;
+  const b = blockHolding(m.blocks, next.from);
+  if (!b) return false;
+  return JOINERS.has(b.text.slice(next.from - b.start, next.to - b.start).toLowerCase());
+}
+
+/** The last word of the chunk that runs on from word `i`. With no
+ *  boundary within `CHUNK_MAX_WORDS`, the chunk stops in front of the
+ *  last joining word in that stretch, else at the limit. */
+export function chunkEndIndex(m: ChunkModel, i: number): number {
+  const n = m.words.length;
+  let soft = -1;
+  for (let j = i; j < n; j++) {
+    if (chunkBreakAfter(m, j)) return j;
+    if (j - i + 1 >= CHUNK_MAX_WORDS) return soft >= 0 ? soft : j;
+    if (joinerFollows(m, j)) soft = j;
+  }
+  return Math.max(0, n - 1);
+}
+
+/** The first word of the chunk that runs back from word `i`. */
+export function chunkStartIndex(m: ChunkModel, i: number): number {
+  let soft = -1;
+  for (let j = i; j >= 0; j--) {
+    if (j === 0 || chunkBreakAfter(m, j - 1)) return j;
+    if (i - j + 1 >= CHUNK_MAX_WORDS) return soft >= 0 ? soft : j;
+    if (joinerFollows(m, j - 1)) soft = j;
+  }
+  return 0;
+}
+
+/** Index of the first word that ends after `pos`, or -1. */
+function firstEndingAfter(words: ChunkModel['words'], pos: number): number {
+  let lo = 0;
+  let hi = words.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid]!.to <= pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < words.length ? lo : -1;
+}
+
+/** Index of the last word that starts before `pos`, or -1. */
+function lastStartingBefore(words: ChunkModel['words'], pos: number): number {
+  let lo = 0;
+  let hi = words.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (words[mid]!.from < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/** The far end the chunk key asks for when the pointer is over the
+ *  unit `[from, to]`: the end of the chunk that unit is in, on the
+ *  side away from the anchor. */
+export function chunkHeadFor(m: ChunkModel, a: HoverAnchor, from: number, to: number): number {
+  if (from >= rightEdge(a)) {
+    const k = firstEndingAfter(m.words, from);
+    return k < 0 ? to : m.words[chunkEndIndex(m, k)]!.to;
+  }
+  if (to <= leftEdge(a)) {
+    const k = lastStartingBefore(m.words, to);
+    return k < 0 ? from : m.words[chunkStartIndex(m, k)]!.from;
+  }
+  return a.point;
+}
+
+/** Whether a far end at `head` rests on a place a span is likely to
+ *  end: the last word of a chunk when the span runs forward, the first
+ *  word of one when it runs back. */
+export function restsOnBoundary(m: ChunkModel, a: HoverAnchor, head: number): boolean {
+  if (head > rightEdge(a)) {
+    const k = lastStartingBefore(m.words, head);
+    return k >= 0 && m.words[k]!.to <= head && chunkBreakAfter(m, k);
+  }
+  if (head < leftEdge(a)) {
+    const k = firstEndingAfter(m.words, head);
+    return k >= 0 && m.words[k]!.from >= head && (k === 0 || chunkBreakAfter(m, k - 1));
+  }
+  return false;
+}
+
 /** One wheel notch. `dir` 1 is toward the end of the document. A notch
  *  counts words, not units: the punctuation and spaces between two
  *  words are crossed with the word, and the far end never rests on a
  *  space. Rolling back shrinks the span to the anchor, then grows it on
- *  the other side. With `precise` a notch is one character. `moved` is
- *  false at the edge of the range. */
+ *  the other side. With `unit` `char` a notch is one character; with
+ *  `chunk` (and a `model`) it runs to the next chunk boundary. `moved`
+ *  is false at the edge of the range. */
 export function wheelStep(
   blocks: readonly TextBlock[],
   a: HoverAnchor,
   head: number,
   dir: 1 | -1,
-  precise: boolean,
+  unit: StepUnit,
   bounds: { from: number; to: number },
+  model?: ChunkModel,
 ): { head: number; moved: boolean } {
   const L = leftEdge(a);
   const R = rightEdge(a);
   const onAnchor = headOnAnchor(a, head);
   let next: number | null;
-  if (precise) {
+  if (unit === 'char') {
     const from = onAnchor ? (dir === 1 ? R : L) : head;
     next = dir === 1 ? nextCharPos(blocks, from) : prevCharPos(blocks, from);
+  } else if (unit === 'chunk' && model) {
+    const ws = model.words;
+    if (dir === 1) {
+      const k = firstEndingAfter(ws, onAnchor ? R : head);
+      if (onAnchor || head > R) {
+        next = k < 0 ? null : ws[chunkEndIndex(model, k)]!.to;
+      } else {
+        const after = k < 0 ? undefined : ws[chunkEndIndex(model, k) + 1];
+        next = after && after.from < L ? after.from : L;
+      }
+    } else {
+      const k = lastStartingBefore(ws, onAnchor ? L : head);
+      if (onAnchor || head < L) {
+        next = k < 0 ? null : ws[chunkStartIndex(model, k)]!.from;
+      } else {
+        const s = k < 0 ? 0 : chunkStartIndex(model, k);
+        const before = s > 0 ? ws[s - 1] : undefined;
+        next = before && before.to > R ? before.to : R;
+      }
+    }
   } else if (dir === 1) {
     if (onAnchor || head > R) {
       next = nextWordEnd(blocks, onAnchor ? R : head);

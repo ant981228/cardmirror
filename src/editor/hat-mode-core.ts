@@ -11,15 +11,20 @@
  */
 import type { TextBlock } from './text-units.js';
 
-/** Easy keys first: the home row, then the row above, then below. */
-const HOME_ROW_FIRST = 'asdfjklghqweruioptyzxcvbnm';
-const ALPHABETICAL = 'abcdefghijklmnopqrstuvwxyz';
+/** The letters that can be hats: the ones the four fingers of the
+ *  left hand and the index finger of the right reach. The rest of the
+ *  right hand is kept for the mode's own keys: K, L and ; apply
+ *  formats, and I, O and P move the labels. Easiest keys first: the
+ *  five home positions, the two home-row stretches, then the row above
+ *  and the row below. */
+const HOME_ROW_FIRST = 'asdfjghqwerutyzxcvmnb';
+const ALPHABETICAL = [...HOME_ROW_FIRST].sort().join('');
 
 export type HatOrder = 'homerow' | 'alphabetical';
 
-/** The hat letters, in the order they are handed out: all 26 less the
- *  ones the user has bound to a command as a bare key, which have to
- *  keep running that command. */
+/** The hat letters, in the order they are handed out, less the ones
+ *  the user has bound to a command as a bare key, which have to keep
+ *  running that command. */
 export function hatAlphabet(order: HatOrder, taken: ReadonlySet<string> = new Set()): string[] {
   const base = order === 'alphabetical' ? ALPHABETICAL : HOME_ROW_FIRST;
   return [...base].filter((c) => !taken.has(c));
@@ -58,6 +63,24 @@ export function sentenceEndsAfter(blocks: readonly TextBlock[], words: readonly 
   return SENTENCE_END.test(gap);
 }
 
+/** How many words the window starting at word `start` holds. */
+export function windowCount(
+  blocks: readonly TextBlock[],
+  words: readonly Word[],
+  start: number,
+  alphabetSize: number,
+  sentenceTrim: boolean,
+): number {
+  if (start < 0 || start >= words.length || alphabetSize <= 0) return 0;
+  const count = Math.min(alphabetSize, words.length - start);
+  if (sentenceTrim && start + count < words.length) {
+    for (let n = count; n >= MIN_TRIMMED_WINDOW; n--) {
+      if (sentenceEndsAfter(blocks, words, start + n - 1)) return n;
+    }
+  }
+  return count;
+}
+
 /**
  * The hats of a window that starts at word `start`.
  *
@@ -73,16 +96,7 @@ export function assignHats(
   alphabet: readonly string[],
   sentenceTrim: boolean,
 ): Hat[] {
-  if (start < 0 || start >= words.length || alphabet.length === 0) return [];
-  let count = Math.min(alphabet.length, words.length - start);
-  if (sentenceTrim && start + count < words.length) {
-    for (let n = count; n >= MIN_TRIMMED_WINDOW; n--) {
-      if (sentenceEndsAfter(blocks, words, start + n - 1)) {
-        count = n;
-        break;
-      }
-    }
-  }
+  const count = windowCount(blocks, words, start, alphabet.length, sentenceTrim);
   const out: Hat[] = [];
   for (let i = 0; i < count; i++) {
     const w = words[start + i]!;
@@ -104,7 +118,9 @@ export function wordIndexAt(words: readonly Word[], pos: number): number {
 }
 
 /** Where a window move lands, as the index of the new first word, or
- *  null when the move would leave the card. */
+ *  null when the move would leave the card. `prev` undoes `next`: it
+ *  lands on the window whose own `next` is the one being left, so a
+ *  step forward and a step back end where they began. */
 export function moveWindow(
   blocks: readonly TextBlock[],
   words: readonly Word[],
@@ -112,6 +128,7 @@ export function moveWindow(
   windowSize: number,
   move: 'next' | 'prev' | 'nextParagraph' | 'prevParagraph' | 'home',
   alphabetSize: number,
+  sentenceTrim = false,
 ): number | null {
   if (words.length === 0) return null;
   const blockOf = (i: number): number => blocks.findIndex((b) => words[i]!.from >= b.start && words[i]!.to <= b.start + b.text.length);
@@ -124,7 +141,12 @@ export function moveWindow(
     }
     case 'prev': {
       if (start === 0) return null;
-      return Math.max(0, start - Math.max(1, alphabetSize));
+      const floor = Math.max(0, start - Math.max(1, alphabetSize));
+      // The longest window that ends exactly where this one starts.
+      for (let s = floor; s < start; s++) {
+        if (s + windowCount(blocks, words, s, alphabetSize, sentenceTrim) === start) return s;
+      }
+      return floor;
     }
     case 'nextParagraph': {
       const b = blockOf(start);

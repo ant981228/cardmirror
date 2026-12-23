@@ -22,7 +22,9 @@ double-clicking it.
 
 ## What is in it
 
-- Three tabs, one per feature. Each has a list of tasks that tick
+- Three tabs, one per feature (the wheel's tab also covers phrase
+  steps and moving the end of a span after formatting it). Each has a
+  list of tasks that tick
   themselves off as you do them, and a **Watch it** button per task
   that plays it with a ghost pointer and synthetic key presses, fed to
   the same listeners real input reaches.
@@ -35,7 +37,10 @@ double-clicking it.
 - Hover select starts on the home-row keys (A S D F). The app's
   default is F8 to F11; a browser keeps some function keys for itself
   (F5 reloads, F11 is full screen), and the page says so if you switch.
-- Hat mode's format keys are `,` `.` `/` as well as F9, F10, F11, for
-  the same reason. In the app they are whatever the user has bound.
+- Emphasis is always drawn as bold in a box, so it is easy to tell
+  from underline. In the app that is one of the emphasis styles.
+- A row of switches under the tasks turns on the options that are off
+  by default in the app (rest to apply, the steadier outline, the
+  tally).
 - Fonts are the system's, not the app's bundled ones, and nothing is
   saved.

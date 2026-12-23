@@ -5,7 +5,9 @@
  * selection alone cannot say: where the anchor is and whether it is a
  * word or an exact point, where the far end was last put (the wheel
  * steps from there), the selection to go back to on Esc, and the span
- * last formatted, so a second format key can apply to it again.
+ * last formatted, so a second format key can apply to it again. The
+ * anchor and far end are kept with that span, so the wheel can move
+ * its end after the format has been applied.
  *
  * Every position is mapped through every transaction. A hover span can
  * stay pending for a minute while a co-editor types above it, which a
@@ -18,6 +20,7 @@
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { headOnAnchor, spanFor, type HoverAnchor } from './hover-select-core.js';
+import { tallyTransaction } from './mode-stats.js';
 
 export type HoverPhase = 'idle' | 'pending' | 'stacking';
 
@@ -38,7 +41,7 @@ export interface HoverSelectState {
 export type HoverMeta =
   | { type: 'start'; anchor: HoverAnchor; head: number; before: { anchor: number; head: number } }
   | { type: 'head'; head: number }
-  | { type: 'commit'; span: { from: number; to: number } }
+  | { type: 'commit'; span: { from: number; to: number }; ends?: { anchor: HoverAnchor; head: number } }
   | { type: 'idle' };
 
 export const hoverSelectKey = new PluginKey<HoverSelectState>('hoverSelect');
@@ -70,16 +73,20 @@ export function applyHoverState(tr: Transaction, prev: HoverSelectState): HoverS
         return { phase: 'pending', anchor: meta.anchor, head: meta.head, before: meta.before, lastSpan: null, lostAnchor: false };
       case 'head':
         return prev.phase === 'pending' ? { ...prev, head: meta.head, lostAnchor: false } : prev;
-      case 'commit':
+      case 'commit': {
+        // The ends the span was placed with ride along while formats
+        // stack; a commit that does not name them keeps the ones held.
+        const ends = meta.ends ?? (prev.phase === 'stacking' && prev.anchor && prev.head !== null ? { anchor: prev.anchor, head: prev.head } : null);
         return {
           phase: 'stacking',
-          anchor: null,
-          head: null,
+          anchor: ends ? mapAnchor(tr, ends.anchor).anchor : null,
+          head: ends ? tr.mapping.map(ends.head, headSide(ends.anchor, ends.head)) : null,
           before: null,
           // The span was measured before the command ran.
           lastSpan: { from: tr.mapping.map(meta.span.from, 1), to: tr.mapping.map(meta.span.to, -1) },
           lostAnchor: false,
         };
+      }
       case 'idle':
         return IDLE;
     }
@@ -91,23 +98,21 @@ export function applyHoverState(tr: Transaction, prev: HoverSelectState): HoverS
     if (prev.phase === 'stacking' && prev.lastSpan) {
       const from = tr.mapping.map(prev.lastSpan.from, 1);
       const to = tr.mapping.map(prev.lastSpan.to, -1);
-      next = to > from ? { ...prev, lastSpan: { from, to } } : IDLE;
+      if (to <= from) {
+        next = IDLE;
+      } else {
+        const m = prev.anchor ? mapAnchor(tr, prev.anchor) : null;
+        const keep = !!m && !m.lost && prev.head !== null;
+        next = {
+          ...prev,
+          lastSpan: { from, to },
+          anchor: keep ? m!.anchor : null,
+          head: keep ? tr.mapping.map(prev.head!, headSide(prev.anchor!, prev.head!)) : null,
+        };
+      }
     } else if (prev.phase === 'pending' && prev.anchor) {
       const a = prev.anchor;
-      const point = tr.mapping.mapResult(a.point, 1);
-      let anchor: HoverAnchor;
-      let lost: boolean;
-      if (a.exact) {
-        anchor = { from: point.pos, to: point.pos, point: point.pos, exact: true };
-        // An exact anchor has no text of its own to lose; it is lost
-        // only when the text on both sides of it went.
-        lost = point.deletedBefore && point.deletedAfter;
-      } else {
-        const from = tr.mapping.map(a.from, 1);
-        const to = tr.mapping.map(a.to, -1);
-        anchor = { from, to, point: Math.max(from, Math.min(to, point.pos)), exact: false };
-        lost = to <= from;
-      }
+      const { anchor, lost } = mapAnchor(tr, a);
       if (lost) return { ...IDLE, lostAnchor: true };
       const before = prev.before
         ? { anchor: tr.mapping.map(prev.before.anchor), head: tr.mapping.map(prev.before.head) }
@@ -125,6 +130,22 @@ export function applyHoverState(tr: Transaction, prev: HoverSelectState): HoverS
     if (sel.anchor !== want.anchor || sel.head !== want.head) return IDLE;
   }
   return next;
+}
+
+/** An anchor carried through an edit, and whether its text went. */
+function mapAnchor(tr: Transaction, a: HoverAnchor): { anchor: HoverAnchor; lost: boolean } {
+  const point = tr.mapping.mapResult(a.point, 1);
+  if (a.exact) {
+    // An exact anchor has no text of its own to lose; it is lost only
+    // when the text on both sides of it went.
+    return {
+      anchor: { from: point.pos, to: point.pos, point: point.pos, exact: true },
+      lost: point.deletedBefore && point.deletedAfter,
+    };
+  }
+  const from = tr.mapping.map(a.from, 1);
+  const to = tr.mapping.map(a.to, -1);
+  return { anchor: { from, to, point: Math.max(from, Math.min(to, point.pos)), exact: false }, lost: to <= from };
 }
 
 /** Which way a far end leans when text is inserted exactly at it: it
@@ -152,7 +173,10 @@ export function hoverSelectPlugin(): Plugin<HoverSelectState> {
     key: hoverSelectKey,
     state: {
       init: () => IDLE,
-      apply: applyHoverState,
+      apply(tr, prev) {
+        tallyTransaction(tr, Date.now());
+        return applyHoverState(tr, prev);
+      },
     },
     view(view) {
       hooks?.attach(view);

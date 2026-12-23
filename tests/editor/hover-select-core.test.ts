@@ -180,7 +180,7 @@ describe('wheel steps', () => {
     const bounds = stepBounds(doc, b)!;
     const blocks = textBlocksIn(doc, bounds.from, bounds.to);
     const a = anchorAt(doc, b + 2, precise)!;
-    const roll = (head: number, dir: 1 | -1, exact = false) => wheelStep(blocks, a, head, dir, exact, bounds);
+    const roll = (head: number, dir: 1 | -1, exact = false) => wheelStep(blocks, a, head, dir, exact ? 'char' : 'word', bounds);
     const show = (head: number): string => {
       const s = spanFor(a, head);
       return text(view, s.anchor, s.head);
@@ -225,16 +225,16 @@ describe('wheel steps', () => {
       const s = spanFor(a, head);
       return text(view, s.anchor, s.head);
     };
-    let head = wheelStep(blocks, a, a.point, 1, false, bounds).head;
+    let head = wheelStep(blocks, a, a.point, 1, 'word', bounds).head;
     expect(show(head)).toBe('fails. This');
-    head = wheelStep(blocks, a, head, -1, false, bounds).head;
+    head = wheelStep(blocks, a, head, -1, 'word', bounds).head;
     expect(show(head)).toBe('fails');
-    head = wheelStep(blocks, a, head, -1, false, bounds).head;
+    head = wheelStep(blocks, a, head, -1, 'word', bounds).head;
     expect(show(head)).toBe('deterrence fails');
-    head = wheelStep(blocks, a, head, -1, false, bounds).head;
+    head = wheelStep(blocks, a, head, -1, 'word', bounds).head;
     expect(show(head)).toBe('nuclear deterrence fails');
     // And back toward the anchor from the left.
-    head = wheelStep(blocks, a, head, 1, false, bounds).head;
+    head = wheelStep(blocks, a, head, 1, 'word', bounds).head;
     expect(show(head)).toBe('deterrence fails');
   });
 
@@ -245,12 +245,12 @@ describe('wheel steps', () => {
     const bounds = stepBounds(doc, b)!;
     const blocks = textBlocksIn(doc, bounds.from, bounds.to);
     const a = anchorAt(doc, b + P1.indexOf('matters') + 1, false)!;
-    let head = wheelStep(blocks, a, a.point, 1, false, bounds).head;
+    let head = wheelStep(blocks, a, a.point, 1, 'word', bounds).head;
     expect(text(view, a.from, head)).toBe('matters¶Critics');
     let moved = true;
     let guard = 0;
     while (moved && guard++ < 50) {
-      const r = wheelStep(blocks, a, head, 1, false, bounds);
+      const r = wheelStep(blocks, a, head, 1, 'word', bounds);
       moved = r.moved;
       head = r.head;
     }

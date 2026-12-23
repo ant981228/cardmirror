@@ -2,19 +2,31 @@
  * Hat mode: cutting a card from the keyboard alone, modelled on
  * Vimium's link hints. A window of words in one card carries
  * one-letter labels, called hats. Typing a hat picks a word, a second
- * hat ends the span, and the user's ordinary format key applies.
- * Enter goes inside a single word, where typing its letters marks
- * them.
+ * hat ends the span, and a format key applies. Enter goes inside a
+ * single word, where typing its letters marks them.
+ *
+ * The keyboard is split by hand. Hats are the letters the left hand's
+ * four fingers and the right index finger reach; the rest of the right
+ * hand is the mode's own keys: K, L and ; apply underline, emphasis
+ * and highlight, Space clears, comma and full stop (the keys marked
+ * < and >) move the labels, and I, O and P bring the labels and the
+ * view back together. The user's ordinary format keys work as well.
  *
  * This module is the mode's controller: it enters and leaves the mode
- * on a card, reads keys, draws the hats and runs the commit. Which
- * words a window labels and how letters mark a word are pure functions
- * in `hat-mode-core.ts`; the mapped state is in `hat-mode-plugin.ts`.
+ * on a card, reads keys and the wheel, draws the hats and runs the
+ * commit. Which words a window labels and how letters mark a word are
+ * pure functions in `hat-mode-core.ts`; the mapped state is in
+ * `hat-mode-plugin.ts`.
  *
  * The hats are boxes on the overlay layer (`mode-overlay.ts`), not
  * decorations in the text. Moving the window therefore changes no
  * document DOM and reflows nothing: the only layout shift is the one
- * on entering the mode, when the card's lines open up to make room.
+ * on entering a card, when its lines open up to make room.
+ *
+ * Whenever the window moves, the page glides so that the window sits a
+ * fixed share of the way down the pane (`WINDOW_AT`): the labels are
+ * always found in the same place, and moving them is also how the
+ * page is scrolled.
  *
  * Esc never leaves the mode. A user who believes the mode is on when
  * it is off types hat letters into the card as text, so leaving takes
@@ -25,6 +37,7 @@ import type { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { settings } from './settings.js';
 import { armingMode, registerArmedMode } from './armed-modes.js';
+import { refusalText, reportFormat, type FormatInfo } from './format-report.js';
 import {
   NO_LETTERS,
   assignHats,
@@ -38,13 +51,12 @@ import {
   type Word,
 } from './hat-mode-core.js';
 import { hatStateOf, setHatViewHooks, withHatMeta, type HatModeState } from './hat-mode-plugin.js';
-import { countWords } from './hover-select-core.js';
+import { WheelReader, countWords } from './hover-select-core.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import {
   SpanPainter,
   charRectAfter,
   geometryChanged,
-  inkRange,
   lineRects,
   motionReduced,
   overlayFor,
@@ -52,11 +64,21 @@ import {
   type Box,
   type OverlayLayer,
 } from './mode-overlay.js';
-import { DEFAULT_RIBBON_KEYS, allKeysFor, formatKeyForDisplay, primaryKeyFor, ribbonKeyStringFor } from './ribbon-commands.js';
+import { tallyKey, tallyNotches, tallyRows, tallySpan } from './mode-stats.js';
+import { DEFAULT_RIBBON_KEYS, allKeysFor, ribbonKeyStringFor } from './ribbon-commands.js';
 import { setManualShadowSelection } from './similar-selection-plugin.js';
-import { flatText, wordsIn, type TextBlock } from './text-units.js';
+import {
+  FMT_EMPHASIS,
+  FMT_HIGHLIGHT,
+  FMT_UNDERLINE,
+  flatFormat,
+  flatText,
+  wordsIn,
+  type TextBlock,
+} from './text-units.js';
+import { setTextEntry } from './typing-surface.js';
 
-export type HatFormatCommand = 'applyUnderline' | 'applyEmphasis' | 'applyHighlight';
+export type HatFormatCommand = 'applyUnderline' | 'applyEmphasis' | 'applyHighlight' | 'clearToNormal';
 
 export interface HatModeDeps {
   buildCommand(id: HatFormatCommand): Command;
@@ -67,19 +89,28 @@ export interface HatModeDeps {
   openSettings?: () => void;
 }
 
-const FORMATS: { id: HatFormatCommand; name: string; past: string; tone: 'underline' | 'emphasis' | 'highlight' }[] = [
-  { id: 'applyUnderline', name: 'Underline', past: 'Underlined', tone: 'underline' },
-  { id: 'applyEmphasis', name: 'Emphasis', past: 'Emphasized', tone: 'emphasis' },
-  { id: 'applyHighlight', name: 'Highlight', past: 'Highlighted', tone: 'highlight' },
+/** The four things a key can do to picked words, with the mode's own
+ *  key for each. `key` is what the cap shows. */
+const FORMATS: (FormatInfo & { id: HatFormatCommand; key: string; cap: 'underline' | 'emphasis' | 'highlight' | 'plain' })[] = [
+  { id: 'applyUnderline', name: 'Underline', past: 'Underlined', tone: 'underline', cap: 'underline', bit: FMT_UNDERLINE, key: 'K' },
+  { id: 'applyEmphasis', name: 'Emphasis', past: 'Emphasized', tone: 'emphasis', cap: 'emphasis', bit: FMT_EMPHASIS, key: 'L' },
+  { id: 'applyHighlight', name: 'Highlight', past: 'Highlighted', tone: 'highlight', cap: 'highlight', bit: FMT_HIGHLIGHT, key: ';' },
+  { id: 'clearToNormal', name: 'Clear', past: 'Cleared', tone: 'clear', cap: 'plain', bit: 0, key: 'Space' },
 ];
 
 /** Hat size on screen, whatever the text is zoomed to. */
 const HAT_W = 14;
 const HAT_H = 14;
-/** Room kept clear of the pane's edges around the window: the key
- *  display sits over the bottom. */
-const CLEAR_TOP = 40;
-const CLEAR_BOTTOM = 170;
+/** Where the window's first line is held, as a share of the pane's
+ *  height from its top: a little above the middle, so the lines still
+ *  to come are in view below it and the key display is clear of it. */
+const WINDOW_AT = 0.35;
+/** How quickly the page closes on where it is going, as a time
+ *  constant. Short enough to keep up with a wheel, long enough to be
+ *  seen as movement. */
+const GLIDE_MS = 60;
+/** The wheel moves the labels at most this often. */
+const WHEEL_GAP_MS = 70;
 
 let deps: HatModeDeps | null = null;
 let active: EditorView | null = null;
@@ -113,6 +144,23 @@ setHatViewHooks({
       teardown(view);
       return;
     }
+    setTextEntry(view, false);
+    // A click or a jump that put the cursor in another card takes the
+    // mode there.
+    if (!view.state.selection.eq(prev.selection) && st.card && st.phase !== 'span' && st.phase !== 'letters') {
+      const here = cardAt(view.state);
+      if (here && here.from !== st.card.from) {
+        // Not from inside the view's own update: the move is a
+        // transaction of its own.
+        queueMicrotask(() => {
+          if (active !== view || view.isDestroyed) return;
+          const now = cardAt(view.state);
+          const cur = hatStateOf(view.state).card;
+          if (now && cur && now.from !== cur.from) enterCard(view, now, view.state.selection.from, false);
+        });
+        return;
+      }
+    }
     if (st !== hatStateOf(prev) || view.state.doc !== prev.doc) render(view, st, hatStateOf(prev));
   },
   detach(view) {
@@ -130,6 +178,8 @@ settings.subscribe(() => {
   model = null;
   hatsCache = null;
   display?.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
+  display?.setTallyVisible(settings.get('dragFreeTally'));
+  setWheelListening(settings.get('hatModeWheel') === 'window');
   render(active, hatStateOf(active.state), null);
 });
 
@@ -151,10 +201,10 @@ function wordModel(doc: PMNode, card: { from: number; to: number }): WordModel {
   const node = doc.nodeAt(card.from);
   if (node) {
     if (node.isTextblock) {
-      blocks.push({ start: card.from + 1, text: flatText(node) });
+      blocks.push({ start: card.from + 1, text: flatText(node), node });
     } else {
       node.forEach((child, offset) => {
-        if (child.type.name === 'card_body') blocks.push({ start: card.from + 1 + offset + 1, text: flatText(child) });
+        if (child.type.name === 'card_body') blocks.push({ start: card.from + 1 + offset + 1, text: flatText(child), node: child });
       });
     }
   }
@@ -239,38 +289,53 @@ function enter(): void {
     deps?.notify('Put the cursor in a card first.');
     return;
   }
-  const m = wordModel(view.state.doc, card);
-  if (m.words.length === 0) {
+  if (wordModel(view.state.doc, card).words.length === 0) {
     deps?.notify('This card has no body text to cut.');
     return;
   }
   armingMode('hatMode');
-  // Open at the cursor when it is already in the body, else at the
-  // body's first word.
-  const sel = view.state.selection.from;
-  const inBody = m.blocks.some((b) => sel >= b.start && sel <= b.start + b.text.length);
-  const start = m.words[inBody ? wordIndexAt(m.words, sel) : 0]!;
   active = view;
   applied = new Set();
   window.addEventListener('keydown', onKeyDown, true);
   window.addEventListener('resize', onResize, { passive: true });
+  setWheelListening(settings.get('hatModeWheel') === 'window');
   display ??= new ModeKeyDisplay('pmd-keydisplay-hat', {
     onClose: () => leave(),
     closeLabel: 'Leave hat mode',
     onSettings: () => deps?.openSettings?.(),
     settingsLabel: 'Hat mode settings',
+    tally: tallyRows,
   });
   display.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
+  display.setTallyVisible(settings.get('dragFreeTally'));
   display.dock(scrollerOf(view) ?? view.dom.parentElement);
   display.show(true);
-  holdingStill(view, start.from, () => {
-    view.dispatch(withHatMeta(view.state.tr, { type: 'enter', card, windowStart: start.from }));
-  });
+  setTextEntry(view, false);
   if (!view.hasFocus()) view.focus();
   observeLayout(view);
-  render(view, hatStateOf(view.state), null);
-  keepWindowInView(view);
+  enterCard(view, card, view.state.selection.from, false);
   display.announce('Hat mode on. Type a letter to pick a word.');
+}
+
+/**
+ * Put the mode on a card, with the window at the word at or after
+ * `near` (the card's first word when `near` is outside its body).
+ * `moveCaret` also brings the text cursor there, which is what tells a
+ * later click in some other card apart from where the mode already is.
+ */
+function enterCard(view: EditorView, card: { from: number; to: number }, near: number, moveCaret: boolean): void {
+  const m = wordModel(view.state.doc, card);
+  if (m.words.length === 0) return;
+  const inBody = m.blocks.some((b) => near >= b.start && near <= b.start + b.text.length);
+  const start = m.words[inBody ? wordIndexAt(m.words, near) : 0]!;
+  holdingStill(view, start.from, () => {
+    let tr = view.state.tr;
+    if (moveCaret) tr = tr.setSelection(TextSelection.near(view.state.doc.resolve(start.from), 1));
+    view.dispatch(withHatMeta(tr, { type: 'enter', card, windowStart: start.from }));
+  });
+  applied = new Set();
+  render(view, hatStateOf(view.state), null);
+  anchorWindow(view);
 }
 
 function leave(): void {
@@ -292,10 +357,13 @@ function teardown(view: EditorView): void {
   active = null;
   window.removeEventListener('keydown', onKeyDown, true);
   window.removeEventListener('resize', onResize);
+  setWheelListening(false);
+  stopGlide();
   layoutObserver?.disconnect();
   layoutObserver = null;
   clearDrawing();
   view.dom.classList.remove('pmd-mode-span-on');
+  if (!view.isDestroyed) setTextEntry(view, true);
   display?.show(false);
   model = null;
   hatsCache = null;
@@ -501,22 +569,106 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
   syncDisplay(view, st);
 }
 
-function keepWindowInView(view: EditorView): void {
+/** Where the page is gliding to. The position is kept as a fraction,
+ *  since a scroll position read back from the element is rounded. */
+let glide: { scroller: HTMLElement; pos: number; target: number; raf: number; last: number } | null = null;
+
+function stopGlide(): void {
+  if (!glide) return;
+  cancelAnimationFrame(glide.raf);
+  glide = null;
+}
+
+/** Glide a scroller to `target`. Called again while a glide is under
+ *  way, it only changes where the glide is heading, so a run of window
+ *  moves reads as one motion. */
+function glideTo(scroller: HTMLElement, target: number): void {
+  const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+  const to = Math.max(0, Math.min(max, target));
+  if (motionReduced()) {
+    stopGlide();
+    scroller.scrollTop = to;
+    return;
+  }
+  if (glide && glide.scroller === scroller) {
+    glide.target = to;
+    return;
+  }
+  stopGlide();
+  const g = { scroller, pos: scroller.scrollTop, target: to, raf: 0, last: performance.now() };
+  const step = (now: number): void => {
+    const dt = Math.min(64, now - g.last);
+    g.last = now;
+    g.pos += (g.target - g.pos) * (1 - Math.exp(-dt / GLIDE_MS));
+    if (Math.abs(g.target - g.pos) < 0.5) {
+      scroller.scrollTop = g.target;
+      if (glide === g) glide = null;
+      return;
+    }
+    scroller.scrollTop = g.pos;
+    g.raf = requestAnimationFrame(step);
+  };
+  g.raf = requestAnimationFrame(step);
+  glide = g;
+}
+
+/** Bring the page to where the window's first line sits `WINDOW_AT` of
+ *  the way down the pane. */
+function anchorWindow(view: EditorView): void {
   const st = hatStateOf(view.state);
-  const { hats } = currentHats(view, st);
-  const first = hats[0];
-  const last = hats[hats.length - 1];
+  const first = currentHats(view, st).hats[0];
   const scroller = scrollerOf(view);
-  if (!first || !last || !scroller) return;
+  if (!first || !scroller) return;
   const a = charRectAfter(view, first.from);
-  const z = charRectAfter(view, last.from);
-  if (!a || !z) return;
+  if (!a) return;
   const r = scroller.getBoundingClientRect();
-  let dy = 0;
-  if (a.top < r.top + CLEAR_TOP) dy = a.top - (r.top + CLEAR_TOP);
-  else if (z.bottom > r.bottom - CLEAR_BOTTOM) dy = Math.min(z.bottom - (r.bottom - CLEAR_BOTTOM), a.top - (r.top + CLEAR_TOP));
-  if (Math.abs(dy) < 1) return;
-  scroller.scrollBy({ top: dy, behavior: motionReduced() ? 'auto' : 'smooth' });
+  const dy = a.top - (r.top + r.height * WINDOW_AT);
+  // Measured from where the page is now, which mid-glide is not where
+  // it was last told to be.
+  const base = glide && glide.scroller === scroller ? glide.pos : scroller.scrollTop;
+  if (Math.abs(dy) < 1 && !glide) return;
+  glideTo(scroller, base + dy);
+}
+
+// ─── The wheel ────────────────────────────────────────────────────
+
+const wheelReader = new WheelReader();
+let wheelListening = false;
+let lastWheelMove = -Infinity;
+
+/** The wheel listener has to be able to stop the page scrolling, so it
+ *  cannot be passive; it exists only while the wheel is the labels'. */
+function setWheelListening(on: boolean): void {
+  if (wheelListening === on) return;
+  wheelListening = on;
+  if (on) window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+  else window.removeEventListener('wheel', onWheel, { capture: true });
+}
+
+function onWheel(e: WheelEvent): void {
+  const view = active;
+  if (!view || !(e.target instanceof Node) || !view.dom.contains(e.target)) return;
+  const st = hatStateOf(view.state);
+  if (!st.active) return;
+  // Every stream is read as steps here, a trackpad's too: with the
+  // window held in place there is nothing for it to scroll.
+  const steps = wheelReader.read(
+    {
+      deltaY: e.deltaY,
+      deltaX: e.deltaX,
+      deltaMode: e.deltaMode,
+      wheelDeltaY: (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY,
+      ctrlKey: e.ctrlKey || e.metaKey,
+      timeStamp: e.timeStamp,
+    },
+    { mode: 'on', stepSize: settings.get('hoverSelectWheelStep') },
+  );
+  if (steps === null) return;
+  consume(e);
+  if (steps === 0 || e.timeStamp - lastWheelMove < WHEEL_GAP_MS) return;
+  lastWheelMove = e.timeStamp;
+  tallyNotches('hat', 1);
+  move(view, st, steps > 0 ? 'next' : 'prev');
 }
 
 // ─── Keys ─────────────────────────────────────────────────────────
@@ -534,13 +686,6 @@ function consume(e: Event): void {
 
 const sameKey = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** Which format, if any, the user has bound to this key. Hat mode has
- *  no format keys of its own: it uses the ribbon's. */
-function formatFor(chord: string): number {
-  const overrides = settings.get('ribbonKeyOverrides');
-  return FORMATS.findIndex((f) => allKeysFor(f.id, overrides).some((k) => sameKey(k, chord)));
-}
-
 function letterOf(e: KeyboardEvent): string {
   if (/^[a-z0-9]$/i.test(e.key)) return e.key.toLowerCase();
   // A layout that does not produce Latin letters: the key's position.
@@ -548,18 +693,50 @@ function letterOf(e: KeyboardEvent): string {
   return '';
 }
 
+/** While the letters of a word are being marked, every letter key is a
+ *  letter of that word, K and L included. */
+function markingLetters(st: HatModeState): boolean {
+  return st.phase === 'letters' && !st.lettersDone;
+}
+
+/** Which format a key is, and whether by the user's own ribbon binding
+ *  (which must keep working when nothing is picked) or by the mode's
+ *  key for it. */
+function formatFor(e: KeyboardEvent, st: HatModeState): { index: number; own: boolean } | null {
+  const chord = ribbonKeyStringFor(e);
+  const overrides = settings.get('ribbonKeyOverrides');
+  const bound = FORMATS.findIndex((f) => allKeysFor(f.id, overrides).some((k) => sameKey(k, chord)));
+  if (bound >= 0) return { index: bound, own: false };
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null;
+  if (e.key === ' ' || e.code === 'Space') return { index: 3, own: true };
+  if (e.key === ';' || (e.code === 'Semicolon' && !/^[a-z]$/i.test(e.key))) return { index: 2, own: true };
+  if (markingLetters(st)) return null;
+  const c = letterOf(e);
+  if (c === 'k') return { index: 0, own: true };
+  if (c === 'l') return { index: 1, own: true };
+  return null;
+}
+
 function onKeyDown(e: KeyboardEvent): void {
   const view = active;
   if (!view || e.isComposing || keysBelongElsewhere(view)) return;
   const st = hatStateOf(view.state);
   if (!st.active) return;
-  const format = formatFor(ribbonKeyStringFor(e));
-  if (format >= 0) {
-    // With nothing picked, the key formats whatever selection there
-    // is, through the ribbon as always.
-    if (st.phase === 'window' || (st.phase === 'committed' && !st.lastSpan)) return;
+  const format = formatFor(e, st);
+  if (format) {
+    const nothingPicked = st.phase === 'window' || (st.phase === 'committed' && !st.lastSpan);
+    // With nothing picked, the user's own format key formats whatever
+    // selection there is, through the ribbon as always.
+    if (nothingPicked && !format.own) return;
     consume(e);
-    if (!e.repeat) onFormat(view, st, format);
+    if (e.repeat) return;
+    tallyKey('hat');
+    if (nothingPicked) {
+      refuse();
+      display?.flash('Pick a word first: type the letter over it.');
+      return;
+    }
+    onFormat(view, st, format.index);
     return;
   }
   // Undo, save, copy and every other chord keep working.
@@ -578,10 +755,6 @@ function onKeyDown(e: KeyboardEvent): void {
       consume(e);
       if (!e.repeat) onEnter(view, st);
       return;
-    case ' ':
-      consume(e);
-      move(view, st, e.shiftKey ? 'prev' : 'next');
-      return;
     case 'ArrowDown':
       consume(e);
       move(view, st, 'nextParagraph');
@@ -594,15 +767,48 @@ function onKeyDown(e: KeyboardEvent): void {
       consume(e);
       move(view, st, 'home');
       return;
+    case ',':
+    case '<':
+      consume(e);
+      move(view, st, 'prev');
+      return;
+    case '.':
+    case '>':
+      consume(e);
+      move(view, st, 'next');
+      return;
   }
   if (e.key.length !== 1) return;
   // Every remaining printing key is swallowed: letters are hats here,
   // never text.
   consume(e);
   if (e.repeat) return;
+  tallyKey('hat');
   const c = letterOf(e);
-  if (c) onChar(view, st, c, e.shiftKey);
-  else refuse();
+  if (!c) {
+    refuse();
+    return;
+  }
+  if (!markingLetters(st)) {
+    if (st.phase === 'letters') {
+      refuse();
+      display?.flash('The letters are marked: press a format, or Backspace to mark more.');
+      return;
+    }
+    if (c === 'i') {
+      anchorWindow(view);
+      return;
+    }
+    if (c === 'o') {
+      windowToView(view, st);
+      return;
+    }
+    if (c === 'p') {
+      windowToLastFormat(view, st);
+      return;
+    }
+  }
+  onChar(view, st, c, e.shiftKey);
 }
 
 function refuse(): void {
@@ -663,6 +869,12 @@ function onEscape(view: EditorView, st: HatModeState): void {
 
 function onBackspace(view: EditorView, st: HatModeState): void {
   if (st.phase === 'letters') {
+    // From finished back to marking; from marking, one mark at a time,
+    // then back out to the whole word.
+    if (st.lettersDone) {
+      view.dispatch(withHatMeta(view.state.tr, { type: 'letters', letters: st.letters }));
+      return;
+    }
     const next = st.letters.history.length > 0 ? unmarkLast(st.letters) : null;
     view.dispatch(withHatMeta(view.state.tr, { type: 'letters', letters: next }));
     return;
@@ -680,13 +892,26 @@ function dropSpan(view: EditorView, caret: number): void {
 }
 
 function onEnter(view: EditorView, st: HatModeState): void {
+  if (st.phase === 'letters') {
+    // Enter ends the marking, which frees K and L to be format keys
+    // again.
+    if (st.lettersDone || st.letters.history.length === 0) {
+      refuse();
+      return;
+    }
+    view.dispatch(withHatMeta(view.state.tr, { type: 'letters', letters: st.letters, done: true }));
+    display?.announce('Letters marked. Press a format.');
+    return;
+  }
   if (st.phase !== 'span' || !st.first || !st.far || st.first.from !== st.far.from) {
     refuse();
     return;
   }
   view.dispatch(withHatMeta(view.state.tr, { type: 'letters', letters: NO_LETTERS }));
-  display?.announce('Inside the word. Type its letters to mark them.');
+  display?.announce('Inside the word. Type its letters to mark them, then Enter.');
 }
+
+// ─── Moving the window ────────────────────────────────────────────
 
 function move(view: EditorView, st: HatModeState, kind: 'next' | 'prev' | 'nextParagraph' | 'prevParagraph' | 'home'): void {
   if (!st.card || st.phase === 'letters') {
@@ -695,14 +920,135 @@ function move(view: EditorView, st: HatModeState, kind: 'next' | 'prev' | 'nextP
   }
   const m = wordModel(view.state.doc, st.card);
   const { hats, startIndex, alphabet } = currentHats(view, st);
-  const target = moveWindow(m.blocks, m.words, startIndex, hats.length, kind, alphabet.length);
+  const target = moveWindow(m.blocks, m.words, startIndex, hats.length, kind, alphabet.length, settings.get('hatModeSentenceTrim'));
   if (target === null) {
-    refuse();
-    display?.announce(kind === 'next' || kind === 'nextParagraph' ? 'End of the card' : 'Start of the card');
+    // Past either end of the card, the labels carry on into the card
+    // beside it.
+    const dir = kind === 'next' || kind === 'nextParagraph' ? 1 : kind === 'home' ? 0 : -1;
+    const beside = dir === 0 ? null : neighbourCard(view.state.doc, st.card, dir);
+    if (!beside) {
+      refuse();
+      display?.announce(dir === 1 ? 'End of the last card' : 'Start of the first card');
+      return;
+    }
+    const words = wordModel(view.state.doc, beside).words;
+    const at = dir === 1 ? words[0]! : words[Math.max(0, words.length - alphabet.length)]!;
+    enterCard(view, beside, at.from, true);
+    display?.announce(dir === 1 ? 'Next card' : 'Previous card');
     return;
   }
   view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: m.words[target]!.from }));
-  keepWindowInView(view);
+  anchorWindow(view);
+}
+
+function isCuttable(node: PMNode): boolean {
+  return node.type.name === 'card' || (node.isTextblock && node.type.name === 'analytic');
+}
+
+/** The nearest card or analytic with body text after (`dir` 1) or
+ *  before the one the mode is on. */
+function neighbourCard(doc: PMNode, card: { from: number; to: number }, dir: 1 | -1): { from: number; to: number } | null {
+  let found: { from: number; to: number } | null = null;
+  const from = dir === 1 ? card.to : 0;
+  const to = dir === 1 ? doc.content.size : card.from;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (dir === 1 && found) return false;
+    if (!isCuttable(node)) return !node.isTextblock;
+    const range = { from: pos, to: pos + node.nodeSize };
+    if (range.from >= from && range.to <= to && wordModel(doc, range).words.length > 0) found = range;
+    return false;
+  });
+  return found;
+}
+
+/** O: put the labels on what is on screen, at the line where the
+ *  window is held. */
+function windowToView(view: EditorView, st: HatModeState): void {
+  const scroller = scrollerOf(view);
+  if (!scroller || !st.card || st.phase === 'letters') {
+    refuse();
+    return;
+  }
+  const r = scroller.getBoundingClientRect();
+  const d = view.dom.getBoundingClientRect();
+  const at = view.posAtCoords({ left: d.left + Math.min(80, d.width / 4), top: r.top + r.height * WINDOW_AT });
+  if (!at) {
+    refuse();
+    return;
+  }
+  const card = cardAround(view.state.doc, at.pos);
+  if (!card) {
+    refuse();
+    display?.flash('No card on that line.');
+    return;
+  }
+  if (card.from !== st.card.from) {
+    enterCard(view, card, at.pos, true);
+    return;
+  }
+  const m = wordModel(view.state.doc, card);
+  if (m.words.length === 0) return;
+  view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: m.words[wordIndexAt(m.words, at.pos)]!.from }));
+  anchorWindow(view);
+}
+
+function cardAround(doc: PMNode, pos: number): { from: number; to: number } | null {
+  const $pos = doc.resolve(Math.max(0, Math.min(doc.content.size, pos)));
+  for (let d = $pos.depth; d > 0; d--) {
+    if (isCuttable($pos.node(d))) return { from: $pos.before(d), to: $pos.after(d) };
+  }
+  return null;
+}
+
+/** The last run of formatted words in a card: where work on it left
+ *  off, when the mode has no memory of its own to go by. */
+function lastFormattedIn(m: WordModel): Word | null {
+  for (let i = m.words.length - 1; i >= 0; i--) {
+    const w = m.words[i]!;
+    const b = m.blocks.find((x) => w.from >= x.start && w.to <= x.start + x.text.length);
+    if (!b?.node) continue;
+    const f = flatFormat(b.node);
+    const has = (word: Word): boolean => {
+      for (let k = word.from - b.start; k < word.to - b.start; k++) if (f[k]) return true;
+      return false;
+    };
+    if (!has(w)) continue;
+    // Back to the first word of this run.
+    let first = i;
+    while (first > 0) {
+      const p = m.words[first - 1]!;
+      if (p.from < b.start || !has(p)) break;
+      first--;
+    }
+    return m.words[first]!;
+  }
+  return null;
+}
+
+/** P: put the labels back on the words last formatted, in whichever
+ *  card they are. */
+function windowToLastFormat(view: EditorView, st: HatModeState): void {
+  if (!st.card || st.phase === 'letters') {
+    refuse();
+    return;
+  }
+  const doc = view.state.doc;
+  if (st.lastFormat) {
+    const card = cardAround(doc, st.lastFormat.from);
+    if (card && card.from !== st.card.from) {
+      enterCard(view, card, st.lastFormat.from, true);
+      return;
+    }
+  }
+  const m = wordModel(doc, st.card);
+  const target = st.lastFormat ? m.words[wordIndexAt(m.words, st.lastFormat.from)] : lastFormattedIn(m);
+  if (!target) {
+    refuse();
+    display?.flash('Nothing in this card is formatted yet.');
+    return;
+  }
+  view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: target.from }));
+  anchorWindow(view);
 }
 
 /** Where the window goes after a span ending at `end` is formatted:
@@ -728,19 +1074,25 @@ function runCollapsed(view: EditorView, format: number, span: { from: number; to
   return true;
 }
 
+function refuseFormat(f: FormatInfo): void {
+  refuse();
+  display?.flash(refusalText(f));
+}
+
 function onFormat(view: EditorView, st: HatModeState, format: number): void {
   const f = FORMATS[format]!;
+  const before = view.state.doc;
   if (st.phase === 'span' && st.first && st.far) {
     const span = { from: Math.min(st.first.from, st.far.from), to: Math.max(st.first.to, st.far.to) };
-    const words = countWords(view.state.doc, span.from, span.to);
     if (!runCollapsed(view, format, span, advancedStart(view, st, span.to))) {
-      refuse();
+      refuseFormat(f);
       return;
     }
     applied = new Set([format]);
-    inkRange(view, span.from, span.to, f.tone);
-    keepWindowInView(view);
-    display?.announce(`${f.past} ${words} ${words === 1 ? 'word' : 'words'}`);
+    const report = reportFormat(view, before, span, f, false);
+    tallySpan('hat', report.words, Date.now());
+    anchorWindow(view);
+    display?.announce(report.text);
     return;
   }
   if (st.phase === 'committed' && st.lastSpan) {
@@ -748,16 +1100,14 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
     // back on it first; that step changes no text, so it is not an
     // undo step of its own.
     const span = st.lastSpan;
-    const doc = view.state.doc;
-    const sel = TextSelection.between(doc.resolve(span.from), doc.resolve(span.to));
+    const sel = TextSelection.between(before.resolve(span.from), before.resolve(span.to));
     view.dispatch(withHatMeta(view.state.tr.setSelection(sel), { type: 'commit', span, windowStart: st.windowStart }));
     if (!runCollapsed(view, format, span, st.windowStart)) {
-      refuse();
+      refuseFormat(f);
       return;
     }
     applied.add(format);
-    inkRange(view, span.from, span.to, f.tone);
-    display?.announce(f.past);
+    display?.announce(reportFormat(view, before, span, f, true).text);
     syncDisplay(view, hatStateOf(view.state));
     return;
   }
@@ -767,20 +1117,18 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
     const next = advancedStart(view, st, word.to);
     if (runs.length <= 1) {
       const span = runs[0] ?? { from: word.from, to: word.to };
-      const doc = view.state.doc;
       view.dispatch(
-        withHatMeta(view.state.tr.setSelection(TextSelection.create(doc, span.from, span.to)), {
+        withHatMeta(view.state.tr.setSelection(TextSelection.create(before, span.from, span.to)), {
           type: 'pick',
           first: word,
           far: word,
         }),
       );
       if (!runCollapsed(view, format, span, next)) {
-        refuse();
+        refuseFormat(f);
         return;
       }
       applied = new Set([format]);
-      inkRange(view, span.from, span.to, f.tone);
     } else {
       // Letters that are not next to each other: a multi-range
       // selection, the kind Ctrl/Cmd-click makes, which the format
@@ -788,47 +1136,52 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
       setManualShadowSelection(view, runs);
       deps?.buildCommand(f.id)(view.state, view.dispatch, view);
       setManualShadowSelection(view, [], Math.min(word.to, view.state.doc.content.size));
-      for (const r of runs) inkRange(view, r.from, r.to, f.tone);
       const now = hatStateOf(view.state);
       if (now.active) view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: next }));
     }
-    keepWindowInView(view);
+    reportFormat(view, before, word, f, false);
+    tallySpan('hat', 1, Date.now());
+    anchorWindow(view);
     display?.announce(`${f.past} part of a word`);
   }
 }
 
 // ─── The key display ──────────────────────────────────────────────
 
-function formatKeyLabel(id: HatFormatCommand): string {
-  return formatKeyForDisplay(primaryKeyFor(id, settings.get('ribbonKeyOverrides'))) || '—';
-}
-
 function syncDisplay(view: EditorView, st: HatModeState): void {
   if (!display) return;
   const hl = deps?.highlightCss?.() ?? null;
-  const pending = st.phase === 'span' || st.phase === 'letters';
+  const marking = markingLetters(st);
+  const pending = st.phase === 'span' || (st.phase === 'letters' && !marking);
   const again = st.phase === 'committed' && !!st.lastSpan;
   const formatCaps: KeyCapModel[] = FORMATS.map((f, i) => ({
-    key: formatKeyLabel(f.id),
+    // While letters are being marked, K and L are letters of the word.
+    key: marking && i < 2 ? '—' : f.key,
     action: f.name,
-    tone: f.tone,
-    state: again && applied.has(i) ? 'done' : pending || again ? 'normal' : 'dim',
-    swatch: f.tone === 'highlight' && (pending || again) ? hl : null,
+    tone: f.cap,
+    state: again && applied.has(i) ? 'done' : pending || again || (marking && i >= 2) ? 'normal' : 'dim',
+    swatch: f.cap === 'highlight' && (pending || again) ? hl : null,
   }));
   const oneWord = st.phase === 'span' && !!st.first && !!st.far && st.first.from === st.far.from;
+  const wheel = settings.get('hatModeWheel') === 'window';
   let caps: KeyCapModel[];
   let hint: string;
   if (st.phase === 'letters') {
     const tie = st.letters.tie;
-    caps = [
-      { key: 'a–z', action: 'Mark a letter', tone: 'precision' },
-      { key: '⇧ a–z', action: 'Through it' },
-      { key: tie ? `1–${Math.min(9, tie.candidates.length)}` : '1–9', action: 'Which one', state: tie ? 'lit' : 'dim' },
-      ...formatCaps,
-    ];
-    hint = tie
-      ? 'That letter appears more than once: a digit picks which, any other key keeps the first.'
-      : 'Type the letters to mark, then a format key. Backspace unmarks, Esc goes back to the whole word.';
+    caps = marking
+      ? [
+          { key: 'a–z', action: 'Mark a letter', tone: 'precision' },
+          { key: '⇧ a–z', action: 'Through it' },
+          { key: tie ? `1–${Math.min(9, tie.candidates.length)}` : '1–9', action: 'Which one', state: tie ? 'lit' : 'dim' },
+          { key: 'Enter', action: 'Done', state: st.letters.history.length > 0 ? 'normal' : 'dim' },
+          ...formatCaps.slice(2),
+        ]
+      : [...formatCaps, { key: '⌫', action: 'Mark more' }];
+    hint = !marking
+      ? 'Press a format for the marked letters. Backspace goes back to marking.'
+      : tie
+        ? 'That letter appears more than once: a digit picks which, any other key keeps the first.'
+        : 'Type the letters to mark, then Enter. Backspace unmarks, Esc goes back to the whole word.';
   } else if (st.phase === 'span') {
     caps = [
       { key: 'A–Z', action: oneWord ? 'End of a run' : 'Move the end', tone: 'precision' },
@@ -837,17 +1190,19 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
       { key: 'Esc', action: 'Drop' },
     ];
     hint = oneWord
-      ? 'A format key applies to this word. Another letter makes it a run; Space brings more words into reach.'
-      : 'A format key applies to the run. Another letter moves its end; Space brings more words into reach.';
+      ? 'K, L or ; formats this word and Space clears it. Another letter makes it a run.'
+      : 'K, L or ; formats the run and Space clears it. Another letter moves its end.';
   } else {
     caps = [
       { key: 'A–Z', action: 'Pick a word', tone: 'precision' },
-      { key: 'Space', action: 'Next words' },
+      { key: '<  >', action: 'Move labels' },
       ...formatCaps,
     ];
     hint = again
       ? 'Press another format to add it to the same words, or a letter for the next span.'
-      : 'Type the letter over a word to pick it. Shift-Space goes back; ↑ and ↓ move by paragraph.';
+      : wheel
+        ? 'Type the letter over a word to pick it. The wheel or < > moves the labels; P goes back to your last format.'
+        : 'Type the letter over a word to pick it. < > moves the labels; I shows them, O puts them here, P goes to your last format.';
   }
   display.update({ title: 'Hat mode', note: 'Typing off', caps, hint });
   void view;

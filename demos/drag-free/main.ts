@@ -28,6 +28,7 @@ import { configureHoverSelect, isHoverSelectArmed, setHoverSelectArmed } from '.
 import { hatModePlugin, hatStateOf } from '../../src/editor/hat-mode-plugin.js';
 import { configureHatMode, isHatModeActive, toggleHatMode } from '../../src/editor/hat-mode-ui.js';
 import { currentSlots } from '../../src/editor/hover-select-keys.js';
+import { chunkHeld } from '../../src/editor/precision-key.js';
 import '../../src/editor/style.css';
 import './demo.css';
 
@@ -92,25 +93,27 @@ document.body.appendChild(root);
 const editorHost = $<HTMLElement>('.demo-editor');
 const coach = $<HTMLElement>('.demo-coach');
 const tabs = $<HTMLElement>('.demo-tabs');
+// Emphasis is drawn as bold in a box, so it cannot be mistaken for
+// underline. The app's rule for the box hangs off the root element.
+document.documentElement.classList.add('pmd-emphasis-bold', 'pmd-emphasis-box');
 editorHost.style.setProperty('--pmd-emphasis-box-size', '1pt');
 document.documentElement.style.setProperty('--pmd-emphasis-box-size', '1pt');
 
 // ─── Settings for a browser ───────────────────────────────────────
 
 // Function keys are awkward in a browser (F11 is full screen, F5 is
-// reload), so the demo starts on the home row and gives the format
-// commands a second set of keys for hat mode. In the app the defaults
-// are F8 to F11 and F9, F10, F11.
+// reload), so the demo starts hover select on the home row. In the app
+// the default is F8 to F11. Hat mode's keys are the same in both.
 settings.set('hoverSelectPreset', 'homerow');
 settings.set('hoverSelectHomeRowStart', 'a');
 settings.set('hoverSelectKeyDisplay', true);
 settings.set('hoverSelectWheel', 'auto');
-settings.set('ribbonKeyOverrides', {
-  ...settings.get('ribbonKeyOverrides'),
-  applyUnderline: [',', 'F9'],
-  applyEmphasis: ['.', 'F10'],
-  applyHighlight: ['/', 'F11'],
-});
+settings.set('hoverSelectChunkKey', 'Space');
+settings.set('hoverSelectNudge', true);
+settings.set('hoverSelectDwell', false);
+settings.set('hoverSelectGrip', 'off');
+settings.set('hatModeWheel', 'window');
+settings.set('dragFreeTally', false);
 
 // ─── Watching what the user does ──────────────────────────────────
 
@@ -118,16 +121,18 @@ type Listener = (ev: DemoEvent) => void;
 type DemoEvent =
   | { type: 'hover-start' }
   | { type: 'hover-extend'; words: number }
-  | { type: 'hover-commit'; partial: boolean }
+  | { type: 'hover-commit'; partial: boolean; rested: boolean }
   | { type: 'hover-stack' }
+  | { type: 'hover-nudge' }
   | { type: 'hover-drop' }
-  | { type: 'wheel-step'; dir: number; precise: boolean }
+  | { type: 'wheel-step'; dir: number; precise: boolean; chunk: boolean }
   | { type: 'wheel-other-side' }
   | { type: 'hat-enter' }
   | { type: 'hat-leave' }
   | { type: 'hat-pick'; words: number }
-  | { type: 'hat-commit' }
-  | { type: 'hat-window' }
+  | { type: 'hat-commit'; clear: boolean }
+  | { type: 'hat-window'; wheel: boolean; back: boolean }
+  | { type: 'hat-card' }
   | { type: 'hat-letters' }
   | { type: 'hat-letters-commit' };
 const listeners = new Set<Listener>();
@@ -149,6 +154,18 @@ const endsOnWordEdges = (state: EditorState, from: number, to: number): boolean 
 
 let lastWheelAt = 0;
 window.addEventListener('wheel', () => (lastWheelAt = performance.now()), { capture: true, passive: true });
+// The last key pressed, and when: it tells a format applied by resting
+// from one applied by a key, and Space (clear) from the other formats.
+let lastKey = '';
+let lastKeyAt = 0;
+window.addEventListener(
+  'keydown',
+  (e) => {
+    lastKey = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    lastKeyAt = performance.now();
+  },
+  true,
+);
 
 const watcher = new Plugin({
   view() {
@@ -160,15 +177,21 @@ const watcher = new Plugin({
         if (h.phase === 'pending' && h0.phase === 'pending' && h.head !== h0.head) {
           const viaWheel = performance.now() - lastWheelAt < 120;
           if (viaWheel && h.anchor && h.head !== null && h0.head !== null) {
-            emit({ type: 'wheel-step', dir: Math.sign(h.head - h0.head), precise: Math.abs(h.head - h0.head) === 1 });
+            emit({ type: 'wheel-step', dir: Math.sign(h.head - h0.head), precise: Math.abs(h.head - h0.head) === 1, chunk: chunkHeld() });
             if (h.head < h.anchor.from) emit({ type: 'wheel-other-side' });
           }
           emit({ type: 'hover-extend', words: wordCount(view.state) });
         }
         if (h.phase === 'stacking' && h0.phase === 'pending' && h.lastSpan) {
-          emit({ type: 'hover-commit', partial: !endsOnWordEdges(view.state, h.lastSpan.from, h.lastSpan.to) });
+          emit({
+            type: 'hover-commit',
+            partial: !endsOnWordEdges(view.state, h.lastSpan.from, h.lastSpan.to),
+            rested: performance.now() - lastKeyAt > 250,
+          });
         }
-        if (h.phase === 'stacking' && h0.phase === 'stacking' && view.state.doc !== prev.doc) emit({ type: 'hover-stack' });
+        if (h.phase === 'stacking' && h0.phase === 'stacking' && view.state.doc !== prev.doc) {
+          emit(performance.now() - lastWheelAt < 120 ? { type: 'hover-nudge' } : { type: 'hover-stack' });
+        }
         if (h.phase === 'idle' && h0.phase === 'pending') emit({ type: 'hover-drop' });
 
         const t = hatStateOf(view.state);
@@ -178,9 +201,12 @@ const watcher = new Plugin({
         if (t.phase === 'span' && (t.first !== t0.first || t.far !== t0.far) && t.first && t.far) {
           emit({ type: 'hat-pick', words: wordCount(view.state) });
         }
-        if (t.phase === 'committed' && t0.phase === 'span') emit({ type: 'hat-commit' });
+        if (t.phase === 'committed' && t0.phase === 'span') emit({ type: 'hat-commit', clear: lastKey === ' ' });
+        if (t.active && t0.active && t.card && t0.card && t.card.from !== t0.card.from && view.state.doc === prev.doc) emit({ type: 'hat-card' });
         if (t.phase === 'committed' && t0.phase === 'letters') emit({ type: 'hat-letters-commit' });
-        if (t.active && t0.active && t.windowStart !== t0.windowStart && t.phase === t0.phase) emit({ type: 'hat-window' });
+        if (t.active && t0.active && t.windowStart !== t0.windowStart && t.phase === t0.phase) {
+          emit({ type: 'hat-window', wheel: performance.now() - lastWheelAt < 120, back: lastKey === 'p' });
+        }
         if (t.phase === 'letters' && t.letters.history.length > 0) emit({ type: 'hat-letters' });
         if (t0.phase === 'letters' && t.phase === 'window' && view.state.doc !== prev.doc) emit({ type: 'hat-letters-commit' });
       },
@@ -351,7 +377,7 @@ async function tap(key: string, opts: { shift?: boolean; label?: string; hold?: 
 
 async function holdKey(key: string, during: () => Promise<void>): Promise<void> {
   check();
-  ghostKey.textContent = `${key.toUpperCase()} held`;
+  ghostKey.textContent = `${key === ' ' ? 'Space' : key.toUpperCase()} held`;
   ghostKey.classList.add('is-on', 'is-held');
   view.dom.dispatchEvent(new KeyboardEvent('keydown', keyInit(key)));
   try {
@@ -370,7 +396,10 @@ async function roll(notches: number, gap = 230): Promise<void> {
     ghostKey.textContent = dir > 0 ? 'Wheel ↓' : 'Wheel ↑';
     ghostKey.classList.add('is-on');
     const target = document.elementFromPoint(gx, gy) ?? view.dom;
-    target.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 * dir, deltaMode: 0, clientX: gx, clientY: gy, bubbles: true, cancelable: true }));
+    // `wheelDeltaY` is how a notched wheel identifies itself; browsers
+    // take it from the init object though it is not in the typings.
+    const init = { deltaY: 100 * dir, wheelDeltaY: -120 * dir, deltaMode: 0, clientX: gx, clientY: gy, bubbles: true, cancelable: true };
+    target.dispatchEvent(new WheelEvent('wheel', init as WheelEventInit));
     await sleep(gap);
   }
   ghostKey.classList.remove('is-on');
@@ -430,7 +459,7 @@ const slotKey = (i: number): string => {
   const s = currentSlots()[i]!;
   return s.by === 'code' ? s.label.toLowerCase() : s.value;
 };
-const HAT_KEYS = `<kbd>,</kbd> underline, <kbd>.</kbd> emphasis, <kbd>/</kbd> highlight`;
+const HAT_KEYS = `<kbd>K</kbd> underline, <kbd>L</kbd> emphasis, <kbd>;</kbd> highlight`;
 
 function ensureHover(): void {
   if (isHatModeActive()) toggleHatMode();
@@ -513,6 +542,24 @@ const LESSONS: Lesson[] = [
         },
       },
       {
+        id: 'rest',
+        text: () =>
+          `Turn on <em>Rest to apply</em> below. Start a span with the key for the format you want, glide to the last word, and hold still: a small ring fills and the format applies with no second key press.`,
+        done: (ev) => ev.type === 'hover-commit' && ev.rested,
+        watch: async () => {
+          const was = settings.get('hoverSelectDwell');
+          settings.set('hoverSelectDwell', true);
+          try {
+            await glideTo('less likely', 650, 0.2, 1);
+            await tap(slotKey(1));
+            await glideTo('evidence suggests', 800, 0.8);
+            await sleep(1100);
+          } finally {
+            settings.set('hoverSelectDwell', was);
+          }
+        },
+      },
+      {
         id: 'drop',
         text: () => `Start a span, then press <kbd>Esc</kbd>. The span is dropped and the mode stays on. Esc never turns the mode off.`,
         done: (ev) => ev.type === 'hover-drop',
@@ -538,7 +585,7 @@ const LESSONS: Lesson[] = [
       },
     ],
     footer: () =>
-      `In CardMirror the mode is turned on with <kbd>F1</kbd>, and the four keys can be <kbd>F8</kbd>–<kbd>F11</kbd> (the default: underline, emphasis and highlight stay where they already are) or four home-row letters, as here. On the home row, letters stop typing while the mode is on.`,
+      `In CardMirror the mode is turned on with <kbd>F1</kbd>, and the four keys can be <kbd>F8</kbd>–<kbd>F11</kbd> (the default: underline, emphasis and highlight stay where they already are) or four home-row letters, as here. On the home row, letters stop typing while the mode is on. A format key that has nothing to do (highlight where nothing is underlined, with "Highlight underlined text only" on) says so and leaves the span open.`,
   },
   {
     id: 'wheel',
@@ -585,6 +632,22 @@ const LESSONS: Lesson[] = [
         },
       },
       {
+        id: 'chunk',
+        text: () =>
+          `Hold <kbd>Space</kbd> and roll: each notch now runs to the end of the phrase (the next comma, full stop, or edge of underlining). Let go to adjust by single words.`,
+        done: (ev) => ev.type === 'wheel-step' && ev.chunk,
+        watch: async () => {
+          await glideTo('It rested on', 700, 0.1);
+          await tap(slotKey(1));
+          await holdKey(' ', async () => {
+            await roll(3, 420);
+          });
+          await roll(-1);
+          await sleep(300);
+          await tap('Escape', { label: 'Esc' });
+        },
+      },
+      {
         id: 'apply',
         text: () => `Roll to the length you want and press a format key. With a thumb button that sends the highlight key, the whole thing is one hand: button, roll, button.`,
         done: (ev, seen) => ev.type === 'hover-commit' && seen.has('roll'),
@@ -596,6 +659,21 @@ const LESSONS: Lesson[] = [
           await tap(slotKey(3));
         },
       },
+      {
+        id: 'nudge',
+        text: () =>
+          `Right after a format is applied, and before you move the pointer, roll one notch. The end of the words you just formatted moves with it: forward if the span stopped a word short, back if it took one too many.`,
+        done: (ev) => ev.type === 'hover-nudge',
+        watch: async () => {
+          await glideTo('Each of those', 700, 0.1);
+          await tap(slotKey(3));
+          await roll(3);
+          await tap(slotKey(3));
+          await sleep(350);
+          await roll(2, 380);
+          await roll(-1, 380);
+        },
+      },
     ],
     footer: () =>
       `The wheel stops at the end of the card, so a fast spin cannot select half a file. A trackpad's two-finger scroll coasts after you let go, so by default only a wheel that clicks in notches moves the span, and a trackpad scrolls the page. <button type="button" class="demo-link" data-act="wheel-on">My wheel isn't moving the span</button>`,
@@ -605,8 +683,8 @@ const LESSONS: Lesson[] = [
     tab: '3 · Hat mode',
     title: 'Hat mode',
     intro: () =>
-      `No pointer at all. A stretch of words in one card gets a one-letter label each, a "hat". Type a hat to pick a word, a second hat to make it a run, then a format key.` +
-      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> next words · <kbd>Enter</kbd> inside a word</div>`,
+      `No pointer at all. A stretch of words in one card gets a one-letter label each, a "hat". The hats are the letters your left hand and right index finger reach; the rest of the right hand formats. Type a hat to pick a word, a second hat to make it a run, then a format key.` +
+      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> clear · <kbd>,</kbd> <kbd>.</kbd> or the wheel move the labels</div>`,
     enter: ensureHat,
     tasks: [
       {
@@ -625,37 +703,81 @@ const LESSONS: Lesson[] = [
         done: (ev) => ev.type === 'hat-pick' && ev.words >= 3,
         watch: async () => {
           await tap('d');
-          await tap('k');
           await tap('h');
+          await tap('g');
           await sleep(400);
           await tap('Escape', { label: 'Esc' });
         },
       },
       {
         id: 'format',
-        text: () => `Press ${HAT_KEYS}. The format is applied and the hats move on to the next words, following your work down the card.`,
-        done: (ev) => ev.type === 'hat-commit',
+        text: () => `Press ${HAT_KEYS}. The format is applied and the hats move on to the next words, following your work down the card. Another format key straight after adds to the same words.`,
+        done: (ev) => ev.type === 'hat-commit' && !ev.clear,
         watch: async () => {
           await tap('s');
           await tap('j');
-          await tap('/');
+          await tap(';');
           await sleep(400);
-          await tap(',');
+          await tap('k');
+        },
+      },
+      {
+        id: 'clear',
+        text: () => `Pick some formatted words again (<kbd>,</kbd> moves the labels back to them) and press <kbd>Space</kbd>: their underlining and emphasis are cleared.`,
+        done: (ev) => ev.type === 'hat-commit' && ev.clear,
+        watch: async () => {
+          await tap('a');
+          await tap('d');
+          await tap('k');
+          await sleep(300);
+          await tap(',', { label: '<' });
+          await tap('a');
+          await tap('d');
+          await tap(' ');
         },
       },
       {
         id: 'window',
-        text: () => `Press <kbd>Space</kbd> to move the hats to the next stretch of words (<kbd>Shift</kbd>+<kbd>Space</kbd> goes back).`,
+        text: () => `Move the labels with <kbd>.</kbd> (forward) and <kbd>,</kbd> (back), the keys marked &gt; and &lt;, or roll the wheel. The page follows, so the labels stay in the same place on screen.`,
         done: (ev) => ev.type === 'hat-window',
         watch: async () => {
-          await tap(' ');
-          await sleep(500);
-          await tap(' ', { shift: true, label: '⇧ Space' });
+          await tap('.', { label: '>' });
+          await sleep(400);
+          await tap('.', { label: '>' });
+          await sleep(400);
+          await tap(',', { label: '<' });
+        },
+      },
+      {
+        id: 'card',
+        text: () => `Keep moving forward past the end of the card: the labels carry on into the next card. Clicking in another card moves them there too.`,
+        done: (ev) => ev.type === 'hat-card',
+        watch: async () => {
+          for (let i = 0; i < 14; i++) {
+            const before = hatStateOf(view.state).card?.from;
+            await tap('.', { label: '>', hold: 90 });
+            if (hatStateOf(view.state).card?.from !== before) break;
+          }
+        },
+      },
+      {
+        id: 'back',
+        text: () => `Press <kbd>P</kbd>: the labels go back to the words you formatted last, in whichever card they are.`,
+        done: (ev) => ev.type === 'hat-card' || (ev.type === 'hat-window' && ev.back),
+        watch: async () => {
+          await tap('a');
+          await tap('s');
+          await tap('k');
+          await tap('.', { label: '>' });
+          await tap('.', { label: '>' });
+          await sleep(300);
+          await tap('p');
         },
       },
       {
         id: 'letters',
-        text: () => `Pick one word, press <kbd>Enter</kbd> to go inside it, type the letters you want (try the first letter, then <kbd>Shift</kbd> + a later letter for everything in between), and press a format key.`,
+        text: () =>
+          `Pick one word and press <kbd>Enter</kbd> to go inside it. Type the letters you want (try the first letter, then <kbd>Shift</kbd> + a later letter for everything in between), press <kbd>Enter</kbd> again to finish, then a format key.`,
         done: (ev) => ev.type === 'hat-letters-commit',
         watch: async () => {
           await tap('a');
@@ -666,7 +788,8 @@ const LESSONS: Lesson[] = [
           const through = word[Math.min(3, word.length - 1)]!.toLowerCase();
           await tap(through, { shift: true, label: `⇧ ${through.toUpperCase()}` });
           await sleep(400);
-          await tap('.');
+          await tap('Enter');
+          await tap('l');
         },
       },
       {
@@ -676,7 +799,7 @@ const LESSONS: Lesson[] = [
       },
     ],
     footer: () =>
-      `In CardMirror the format keys in hat mode are whatever you already use (<kbd>F9</kbd>, <kbd>F10</kbd>, <kbd>F11</kbd> by default); this page adds <kbd>,</kbd> <kbd>.</kbd> <kbd>/</kbd> because a browser keeps some function keys for itself. <button type="button" class="demo-link" data-act="hat-enter">Enter hat mode again</button>`,
+      `Your usual format keys (<kbd>F9</kbd>, <kbd>F10</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd> in CardMirror) work in hat mode as well. With the wheel set to scroll the page instead, <kbd>I</kbd> brings the view back to the labels and <kbd>O</kbd> puts the labels on what is on screen. <button type="button" class="demo-link" data-act="hat-enter">Enter hat mode again</button>`,
   },
 ];
 
@@ -753,6 +876,46 @@ function renderCoach(): void {
       options.appendChild(b);
     }
   }
+  const toggle = (text: string, isOn: () => boolean, flip: () => void, note = ''): void => {
+    const b = el('button', `demo-chip${isOn() ? ' is-on' : ''}`, text);
+    b.type = 'button';
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      flip();
+      if (note) toast(note);
+      renderCoach();
+    });
+    options.appendChild(b);
+  };
+  if (current.id !== 'hat') {
+    options.appendChild(el('span', 'demo-options-break'));
+    options.appendChild(el('span', '', 'Options: '));
+    toggle(
+      'Rest to apply',
+      () => settings.get('hoverSelectDwell'),
+      () => settings.set('hoverSelectDwell', !settings.get('hoverSelectDwell')),
+      'Rest to apply: with a span started and its end moved, holding still applies the format of the key that started it.',
+    );
+    toggle(
+      `Steadier outline: ${{ off: 'off', light: 'light', firm: 'firm' }[settings.get('hoverSelectGrip')]}`,
+      () => settings.get('hoverSelectGrip') !== 'off',
+      () => settings.set('hoverSelectGrip', ({ off: 'light', light: 'firm', firm: 'off' } as const)[settings.get('hoverSelectGrip')]),
+      'Steadier outline: the pointer has to go further into the next word before the outline moves to it.',
+    );
+  } else {
+    options.appendChild(el('span', '', 'Wheel: '));
+    toggle(
+      settings.get('hatModeWheel') === 'window' ? 'moves the labels' : 'scrolls the page',
+      () => settings.get('hatModeWheel') === 'window',
+      () => settings.set('hatModeWheel', settings.get('hatModeWheel') === 'window' ? 'scroll' : 'window'),
+    );
+  }
+  toggle(
+    'Tally',
+    () => settings.get('dragFreeTally'),
+    () => settings.set('dragFreeTally', !settings.get('dragFreeTally')),
+    'Tally: a # button on the key bar shows spans, keys per span and quick undos for this session.',
+  );
   const reset = el('button', 'demo-chip', 'Reset the text');
   reset.type = 'button';
   reset.addEventListener('click', () => {

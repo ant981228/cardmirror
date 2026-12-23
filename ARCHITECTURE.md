@@ -645,8 +645,20 @@ edit, a class that changes line spacing) calls `geometryChanged()`.
 
 Both modes explain themselves through one component,
 `mode-key-display.ts`: a bar of key caps showing each key and what it
-will do now, which also holds the way out of the mode and the polite
-live region for screen readers.
+will do now, which also holds the way out of the mode, the polite live
+region for screen readers, a line for short messages (why a key did
+nothing) and the optional session tally.
+
+Both end in an ordinary selection and a ribbon format command, and
+both read what that command did from the documents before and after it
+(`mark-diff.ts`, `format-report.ts`) instead of assuming it formatted
+the whole span. The same comparison lets hover select move the end of
+a span after formatting it: the earlier marks are put back and the
+commands run again on the moved span.
+
+While a mode has typing off on letter keys, `typing-surface.ts` marks
+the editor's element not editable on macOS, which is the only way to
+keep the system's accented-letter menu from opening over the text.
 
 ## 16. Tournament reliability
 

@@ -3,7 +3,10 @@
  * button. While the mode is armed the pointer only hovers. A format
  * key starts a span at the word under the pointer, the pointer glides
  * (or the wheel rolls) to the last word, and a second format key
- * applies that format from one to the other.
+ * applies that format from one to the other. Around that: a held
+ * chunk key moves the far end a phrase at a time, a rest of the pointer
+ * can stand in for the second press, and a wheel notch straight after
+ * a format moves the end of the span that was just formatted.
  *
  * This module is the mode's one controller for the whole window. It
  * tracks the pointer, reads the four slot keys and the wheel, draws
@@ -22,6 +25,7 @@
  * (`mode-overlay.ts`), moved by compositor animations. The selection
  * itself changes only when the far end reaches another word.
  */
+import type { Node as PMNode } from 'prosemirror-model';
 import { TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { settings } from './settings.js';
@@ -33,19 +37,28 @@ import {
   WHEEL_HOLD_PX,
   WheelReader,
   anchorAt,
+  chunkHeadFor,
+  chunkModel,
   countWords,
   headForPointer,
+  headOnAnchor,
   isTypingKey,
   movedBeyond,
   spanFor,
   typingLocked,
+  restsOnBoundary,
   wheelStep,
+  type ChunkModel,
   type FormatSlot,
+  type StepUnit,
 } from './hover-select-core.js';
 import { currentSlots, keyLike, releasesSlot } from './hover-select-keys.js';
 import { slotOf } from './hover-select-core.js';
 import { hoverStateOf, setHoverViewHooks, withHoverMeta, type HoverSelectState } from './hover-select-plugin.js';
+import { formatDirection, refusalText, reportFormat } from './format-report.js';
+import { blocksAround, changedRanges, markDiff, restoreMarks } from './mark-diff.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
+import { tallyKey, tallyNotches, tallyNudge, tallyRows, tallySpan } from './mode-stats.js';
 import {
   SpanPainter,
   dropOverlay,
@@ -60,6 +73,9 @@ import {
   type OverlayLayer,
 } from './mode-overlay.js';
 import {
+  chunkHeld,
+  chunkKeyDown,
+  chunkKeyUp,
   onPrecisionChange,
   precisionHeld,
   precisionKeyDown,
@@ -67,7 +83,20 @@ import {
   releasePrecision,
   resetPrecisionLatch,
 } from './precision-key.js';
-import { besideAtom, pointedUnit, stepBounds, textBlocksIn, unitAt, type TextBlock, type Unit } from './text-units.js';
+import {
+  FMT_EMPHASIS,
+  FMT_HIGHLIGHT,
+  FMT_UNDERLINE,
+  besideAtom,
+  pointedUnit,
+  stepBounds,
+  textBlocksIn,
+  unitAt,
+  type TextBlock,
+  type Unit,
+} from './text-units.js';
+import { setTextEntry } from './typing-surface.js';
+import { formatKeyForDisplay } from './ribbon-commands.js';
 import { edgeAutoscrollDelta, startDragSelection } from './word-selection-plugin.js';
 import { getSimilarSelectionState } from './similar-selection-plugin.js';
 
@@ -82,21 +111,45 @@ export interface HoverSelectDeps {
   openSettings?: () => void;
 }
 
-const FORMAT: Record<FormatSlot, { id: HoverFormatCommand; name: string; past: string; tone: 'underline' | 'emphasis' | 'highlight' }> = {
-  1: { id: 'applyUnderline', name: 'Underline', past: 'Underlined', tone: 'underline' },
-  2: { id: 'applyEmphasis', name: 'Emphasis', past: 'Emphasized', tone: 'emphasis' },
-  3: { id: 'applyHighlight', name: 'Highlight', past: 'Highlighted', tone: 'highlight' },
+const FORMAT: Record<
+  FormatSlot,
+  { id: HoverFormatCommand; name: string; past: string; tone: 'underline' | 'emphasis' | 'highlight'; bit: number }
+> = {
+  1: { id: 'applyUnderline', name: 'Underline', past: 'Underlined', tone: 'underline', bit: FMT_UNDERLINE },
+  2: { id: 'applyEmphasis', name: 'Emphasis', past: 'Emphasized', tone: 'emphasis', bit: FMT_EMPHASIS },
+  3: { id: 'applyHighlight', name: 'Highlight', past: 'Highlighted', tone: 'highlight', bit: FMT_HIGHLIGHT },
 };
 
-/** How long the lens takes to settle on a new word, and the span to
- *  reach one. Short enough that neither ever trails the pointer by a
- *  visible distance; long enough to read as motion, not a jump. */
+/** How long the lens takes to settle on a new word. Short enough that
+ *  it never trails the pointer by a visible distance; long enough to
+ *  read as motion, not a jump. */
 const LENS_MS = 85;
-const SPAN_MS = 70;
 /** The pointer counts as over a word this far outside its box, so the
  *  gaps between words and lines are not dead zones. */
 const SLOP_X = 14;
 const SLOP_Y = 7;
+/** With nothing pending, the pointer has left a line this far outside
+ *  the word it was over. */
+const LINE_SLOP_IDLE = 3;
+/** The line a pending span's far end is on is taller to the pointer by
+ *  this share of its height, above and below: the next word wanted is
+ *  usually on the same line. The lines beside it keep most of their
+ *  own height, so they stay easy to reach. */
+const LINE_HOLD = 0.4;
+/** How far into the next word the pointer goes before the word
+ *  changes, as a share of the line's height, for each strength of the
+ *  "Steadier word outline" setting. */
+const GRIP = { off: 0, light: 0.22, firm: 0.45 } as const;
+/** Added to that while a pending span's far end rests where spans tend
+ *  to end. */
+const BOUNDARY_GRIP = 0.35;
+/** A hold never takes more than this share of the next word. */
+const GRIP_MAX_SHARE = 1 / 3;
+/** A dwell survives the pointer drifting this far. */
+const DWELL_MOVE_PX = 5;
+/** The dwell ring appears only after this long, so a glide that merely
+ *  slows does not flash one. */
+const DWELL_GRACE_MS = 140;
 /** Edge autoscroll runs only while the pointer moved toward that edge
  *  this recently: a pointer parked near an edge must not run the page
  *  away. */
@@ -149,14 +202,19 @@ export function setHoverSelectArmed(on: boolean): void {
       closeLabel: 'Turn hover select off',
       onSettings: () => deps?.openSettings?.(),
       settingsLabel: 'Hover select settings',
+      tally: tallyRows,
     });
     display.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
+    display.setTallyVisible(settings.get('dragFreeTally'));
     display.show(true);
     display.announce('Hover select on');
+    syncTextEntry();
     schedule();
   } else {
     dropSpan(false);
+    endStacking();
     armed = false;
+    syncTextEntry();
     removeListeners();
     hideLens(true);
     for (const v of views) {
@@ -175,7 +233,10 @@ registerArmedMode('hoverSelect', () => setHoverSelectArmed(false));
 setHoverViewHooks({
   attach(view) {
     views.add(view);
-    if (armed) view.dom.classList.add('pmd-hover-armed');
+    if (armed) {
+      view.dom.classList.add('pmd-hover-armed');
+      syncTextEntry();
+    }
   },
   update(view, prev) {
     onViewUpdate(view, prev);
@@ -192,6 +253,8 @@ setHoverViewHooks({
         spanView = null;
         clearSpanBoxes();
         endStackTimer();
+        cancelDwell();
+        stack = null;
       }
       if (lens?.layer.view === view) hideLens(true);
       if (hit?.view === view) hit = null;
@@ -206,13 +269,18 @@ onPrecisionChange(() => {
   if (!armed) return;
   for (const v of views) v.dom.classList.toggle('pmd-hover-precise', precisionHeld());
   hit = null;
+  // The far end is placed again under the new unit without waiting for
+  // the pointer to move.
   schedule();
 });
 
 settings.subscribe(() => {
   if (!armed) return;
   display?.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
+  display?.setTallyVisible(settings.get('dragFreeTally'));
+  if (!settings.get('hoverSelectDwell')) cancelDwell();
   signature = '';
+  syncTextEntry();
   syncDisplay();
 });
 
@@ -384,11 +452,13 @@ function neighbourWord(doc: EditorState['doc'], u: { from: number; to: number },
  * Returns undefined when the walk cannot answer (the pointer is on
  * another line, or too far along this one).
  */
-function walkFrom(view: EditorView, doc: EditorState['doc'], h: Hit): Hit | undefined {
-  if (ptr.y < h.rect.top - SLOP_Y || ptr.y > h.rect.bottom + SLOP_Y) return undefined;
+function walkFrom(view: EditorView, doc: EditorState['doc'], h: Hit, lineHold: boolean, grip: number): Hit | undefined {
+  const slopY = lineHold ? Math.max(SLOP_Y, LINE_HOLD * (h.rect.bottom - h.rect.top)) : LINE_SLOP_IDLE;
+  if (ptr.y < h.rect.top - slopY || ptr.y > h.rect.bottom + slopY) return undefined;
   if (ptr.x >= h.rect.left && ptr.x <= h.rect.right) return h.beyond ? { ...h, beyond: false } : h;
   const dir: 1 | -1 = ptr.x > h.rect.right ? 1 : -1;
   let cur: { from: number; to: number; rect: Rect } = h;
+  let holding = grip > 0;
   const lineMid = (h.rect.top + h.rect.bottom) / 2;
   for (let i = 0; i < 14; i++) {
     const n = neighbourWord(doc, cur, dir);
@@ -398,7 +468,18 @@ function walkFrom(view: EditorView, doc: EditorState['doc'], h: Hit): Hit | unde
     if (!n || !r || lineMid < r.top || lineMid > r.bottom) {
       return { view, doc, scroll: scrollStamp, layout: layoutStamp, precise: false, from: cur.from, to: cur.to, rect: cur.rect, beyond: true };
     }
-    const here = dir === 1 ? ptr.x < (cur.rect.right + r.left) / 2 : ptr.x > (cur.rect.left + r.right) / 2;
+    // Two neighbours meet at the middle of the gap between them. The
+    // word the pointer was resting on holds a little further, into the
+    // next word, when a hold is asked for.
+    let edge = dir === 1 ? (cur.rect.right + r.left) / 2 : (cur.rect.left + r.right) / 2;
+    // The hold is spent on the first word reached, not on a comma or a
+    // full stop passed on the way to it.
+    if (holding && n.cls === 'word') {
+      holding = false;
+      const g = Math.min(grip, (r.right - r.left) * GRIP_MAX_SHARE);
+      edge = dir === 1 ? Math.max(edge, r.left + g) : Math.min(edge, r.right - g);
+    }
+    const here = dir === 1 ? ptr.x < edge : ptr.x > edge;
     if (here) {
       return { view, doc, scroll: scrollStamp, layout: layoutStamp, precise: false, from: cur.from, to: cur.to, rect: cur.rect, beyond: false };
     }
@@ -476,7 +557,7 @@ function hitTest(view: EditorView, doc: EditorState['doc'], precise: boolean): H
  *  Null when the pointer is not on a line of text. A pointer that has
  *  not left the word it was last over, with nothing scrolled or edited
  *  since, is answered from memory with no DOM read at all. */
-function resolveHit(view: EditorView): Hit | null {
+function resolveHit(view: EditorView, pending = false): Hit | null {
   const precise = precisionHeld();
   const doc = view.state.doc;
   const h = hit;
@@ -489,7 +570,8 @@ function resolveHit(view: EditorView): Hit | null {
     h.scroll === scrollStamp &&
     h.layout === layoutStamp
   ) {
-    const walked = walkFrom(view, doc, h);
+    const hold = GRIP[settings.get('hoverSelectGrip')] + (pending && headSticky ? BOUNDARY_GRIP : 0);
+    const walked = walkFrom(view, doc, h, pending, hold * (h.rect.bottom - h.rect.top));
     if (walked !== undefined) return (hit = walked);
   }
   return (hit = hitTest(view, doc, precise));
@@ -508,6 +590,7 @@ function frame(now: number): void {
   if (sv && st && st.phase === 'pending') {
     hideLens(false);
     followPointer(sv, st, under);
+    updateDwell(sv, st);
     if (edgeScroll(sv, under, now)) schedule();
   } else {
     const target = under && under.editable ? resolveHit(under) : null;
@@ -528,6 +611,9 @@ function frame(now: number): void {
  */
 let live: { view: EditorView; head: number } | null = null;
 let flushTimer = 0;
+/** The far end rests where a span is likely to end, so it holds a
+ *  little longer (`BOUNDARY_GRIP`). */
+let headSticky = false;
 /** The pointer has rested this long: bring the selection level. */
 const FLUSH_REST_MS = 70;
 
@@ -545,15 +631,21 @@ function followPointer(view: EditorView, st: HoverSelectState, under: EditorView
   // A span cannot cross panes: outside its own, the far end stays put.
   if (under !== view || !ptr.has || press) return;
   const precise = precisionHeld();
+  const byChunk = !precise && chunkHeld();
   let head: number | null = null;
   let wordRect: Rect | null = null;
   if (!precise && !a.exact) {
-    const h = resolveHit(view);
+    const h = resolveHit(view, true);
     if (h) {
-      if (h.from >= a.to) head = h.to;
-      else if (h.to <= a.from) head = h.from;
-      else head = a.point;
-      if (head !== a.point) wordRect = h.rect;
+      const range = byChunk ? stepRange(view.state.doc, a.point) : null;
+      if (range) {
+        head = chunkHeadFor(chunksOf(range), a, h.from, h.to);
+      } else {
+        if (h.from >= a.to) head = h.to;
+        else if (h.to <= a.from) head = h.from;
+        else head = a.point;
+        if (head !== a.point) wordRect = h.rect;
+      }
     }
   }
   if (head === null) {
@@ -571,6 +663,11 @@ function followPointer(view: EditorView, st: HoverSelectState, under: EditorView
   }
   if (head === currentHead(view, st)) return;
   live = { view, head };
+  headSticky = false;
+  if (!precise && settings.get('hoverSelectStickyEnds')) {
+    const range = stepRange(view.state.doc, a.point);
+    headSticky = !!range && restsOnBoundary(chunksOf(range), a, head);
+  }
   const want = spanFor(a, head);
   const from = Math.min(want.anchor, want.head);
   const to = Math.max(want.anchor, want.head);
@@ -723,19 +820,19 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
   if (st.phase === 'pending') {
     spanView = view;
     view.dom.classList.add('pmd-mode-span-on');
-    setWheelListening(true);
     const ahead = live && live.view === view;
     if (!ahead && (was.phase !== 'pending' || docChanged || !view.state.selection.eq(prev.selection))) {
       drawSelectionSpan(view, was.phase === 'pending' && !docChanged);
     }
   } else if (was.phase === 'pending') {
     view.dom.classList.remove('pmd-mode-span-on');
-    setWheelListening(false);
     clearSpanBoxes();
     window.clearTimeout(flushTimer);
     live = null;
     wheelHold = null;
     press = null;
+    headSticky = false;
+    cancelDwell();
     resetPrecisionLatch();
     reader.reset();
     if (st.phase === 'idle' && spanView === view) spanView = null;
@@ -744,8 +841,95 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
   } else if (was.phase === 'stacking' && st.phase === 'idle') {
     if (spanView === view) spanView = null;
     endStackTimer();
+    stack = null;
   }
+  syncWheelListening();
   syncDisplay();
+}
+
+/** The wheel is the mode's while a span is pending, and for the moment
+ *  after a format in which a notch still moves that span's end. */
+function syncWheelListening(): void {
+  const sv = spanView;
+  const phase = sv ? hoverStateOf(sv.state).phase : 'idle';
+  setWheelListening(phase === 'pending' || (phase === 'stacking' && !!stack && settings.get('hoverSelectNudge')));
+}
+
+/** With a slot on a letter key, typing is off for as long as the mode
+ *  is armed; the editors then stop taking text entry at all (see
+ *  `typing-surface.ts`). */
+function syncTextEntry(): void {
+  const lock = armed && typingLocked(currentSlots(), false);
+  for (const v of views) setTextEntry(v, !lock);
+}
+
+// ─── Resting to apply ─────────────────────────────────────────────
+
+/** The format key that started the pending span: what a dwell applies. */
+let startSlot: FormatSlot | null = null;
+let dwell: { view: EditorView; head: number; x: number; y: number; timer: number; el: HTMLDivElement } | null = null;
+
+function cancelDwell(): void {
+  if (!dwell) return;
+  window.clearTimeout(dwell.timer);
+  dwell.el.remove();
+  dwell = null;
+}
+
+/** Start, keep or cancel the dwell for the far end as it is now. A
+ *  dwell runs only once the far end has left the first word, so a
+ *  pointer parked where the span began never applies anything. */
+function updateDwell(view: EditorView, st: HoverSelectState): void {
+  if (!settings.get('hoverSelectDwell') || startSlot === null || press || !st.anchor || st.phase !== 'pending') {
+    cancelDwell();
+    return;
+  }
+  const head = currentHead(view, st);
+  if (head === null || headOnAnchor(st.anchor, head)) {
+    cancelDwell();
+    return;
+  }
+  if (dwell && dwell.view === view && dwell.head === head && !movedBeyond(ptr.x, ptr.y, dwell.x, dwell.y, DWELL_MOVE_PX)) return;
+  cancelDwell();
+  const ms = Math.max(300, settings.get('hoverSelectDwellSeconds') * 1000);
+  const layer = overlayFor(view);
+  const f = layer.frame();
+  const forward = head > st.anchor.to;
+  const el = layer.make('pmd-hover-dwell');
+  const fill = document.createElement('i');
+  el.appendChild(fill);
+  let c: { left: number; top: number } | null = null;
+  try {
+    c = view.coordsAtPos(head, forward ? -1 : 1);
+  } catch {
+    c = null;
+  }
+  if (c) {
+    const size = 12;
+    const x = c.left + (forward ? 3 : -3 - size);
+    placeBox(el, { left: (x - f.left) / f.scale, top: (c.top - 6 - f.top) / f.scale, width: size / f.scale, height: size / f.scale });
+  }
+  if (!motionReduced()) {
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, delay: DWELL_GRACE_MS, fill: 'backwards' });
+    fill.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], {
+      duration: Math.max(1, ms - DWELL_GRACE_MS),
+      delay: DWELL_GRACE_MS,
+      fill: 'both',
+      easing: 'linear',
+    });
+  }
+  dwell = { view, head, x: ptr.x, y: ptr.y, el, timer: window.setTimeout(fireDwell, ms) };
+}
+
+function fireDwell(): void {
+  const d = dwell;
+  cancelDwell();
+  const slot = startSlot;
+  if (!d || !armed || spanView !== d.view || slot === null) return;
+  flushHead();
+  const st = hoverStateOf(d.view.state);
+  if (st.phase !== 'pending' || st.head !== d.head) return;
+  commit(d.view, slot);
 }
 
 // ─── Keys ─────────────────────────────────────────────────────────
@@ -776,6 +960,7 @@ function onKeyDown(e: KeyboardEvent): void {
     consume(e);
     // Auto-repeat of a held key is not a second press.
     if (e.repeat) return;
+    tallyKey('hover');
     precisionKeyDown();
     display?.press(0);
     return;
@@ -783,12 +968,26 @@ function onKeyDown(e: KeyboardEvent): void {
   if (slot > 0) {
     consume(e);
     if (e.repeat) return;
+    tallyKey('hover');
     display?.press(slot);
     onFormatKey(slot as FormatSlot);
     return;
   }
   const sv = spanView;
   const phase = sv ? hoverStateOf(sv.state).phase : 'idle';
+  // The chunk key means something only while a span is pending; held
+  // past the end of one, its repeats are still swallowed so they do
+  // not type.
+  const chunkKey = settings.get('hoverSelectChunkKey');
+  if (chunkKey !== '' && k.chord === chunkKey && (phase === 'pending' || (e.repeat && chunkKeyIsDown))) {
+    consume(e);
+    if (e.repeat) return;
+    chunkKeyIsDown = true;
+    tallyKey('hover');
+    chunkKeyDown();
+    display?.press(4);
+    return;
+  }
   if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && phase !== 'idle') {
     consume(e);
     if (phase === 'pending') dropSpan(true);
@@ -802,10 +1001,18 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
+let chunkKeyIsDown = false;
+
 function onKeyUp(e: KeyboardEvent): void {
   if (!armed) return;
+  const latches = settings.get('precisionKeyLatches');
   const slot = currentSlots()[SLOT_PRECISION];
-  if (slot && releasesSlot(e, slot) && !settings.get('precisionKeyLatches')) precisionKeyUp();
+  if (slot && releasesSlot(e, slot) && !latches) precisionKeyUp();
+  const chunkKey = settings.get('hoverSelectChunkKey');
+  if (chunkKeyIsDown && releasesSlot(e, { by: 'chord', value: chunkKey, label: '', printing: false })) {
+    chunkKeyIsDown = false;
+    if (!latches) chunkKeyUp();
+  }
 }
 
 function isModifierKey(e: KeyboardEvent): boolean {
@@ -835,7 +1042,7 @@ function onFormatKey(slot: FormatSlot): void {
     display?.refuse();
     return;
   }
-  start(under, target.from);
+  start(under, target.from, slot);
 }
 
 function hasSelection(view: EditorView): boolean {
@@ -844,7 +1051,7 @@ function hasSelection(view: EditorView): boolean {
   return !!shadow && shadow.matches.length > 0;
 }
 
-function start(view: EditorView, pos: number): void {
+function start(view: EditorView, pos: number, slot: FormatSlot): void {
   const doc = view.state.doc;
   const anchor = anchorAt(doc, pos, precisionHeld());
   if (!anchor) {
@@ -856,6 +1063,8 @@ function start(view: EditorView, pos: number): void {
   const sel = TextSelection.between(doc.resolve(want.anchor), doc.resolve(want.head));
   endStacking();
   spanView = view;
+  startSlot = slot;
+  headSticky = false;
   hideLens(false);
   view.dispatch(
     withHoverMeta(view.state.tr.setSelection(sel), {
@@ -871,8 +1080,15 @@ function start(view: EditorView, pos: number): void {
 
 /** Run a format command on the current selection and collapse the
  *  selection to the span's trailing edge in the same transaction, so
- *  the commit is one undo step and the result is visible at once. */
-function runAndCollapse(view: EditorView, slot: FormatSlot, span: { from: number; to: number }): boolean {
+ *  the commit is one undo step and the result is visible at once.
+ *  `ends` are the span's anchor and far end, kept so the wheel can
+ *  still move the end. */
+function runAndCollapse(
+  view: EditorView,
+  slot: FormatSlot,
+  span: { from: number; to: number },
+  ends?: { anchor: NonNullable<HoverSelectState['anchor']>; head: number },
+): boolean {
   let captured: Transaction | null = null;
   const ok = deps?.buildCommand(FORMAT[slot].id)(view.state, (t) => {
     captured = t;
@@ -881,11 +1097,19 @@ function runAndCollapse(view: EditorView, slot: FormatSlot, span: { from: number
   if (!ok || !tr) return false;
   const end = Math.min(tr.doc.content.size, tr.mapping.map(span.to, -1));
   tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
-  view.dispatch(withHoverMeta(tr, { type: 'commit', span }));
+  view.dispatch(withHoverMeta(tr, { type: 'commit', span, ends }));
   return true;
 }
 
+/** A format key that did nothing to the span: say why, and leave the
+ *  span open so another format can still be applied to it. */
+function explainRefusal(slot: FormatSlot): void {
+  display?.refuse();
+  display?.flash(`${refusalText(FORMAT[slot])} The span is still open.`);
+}
+
 function commit(view: EditorView, slot: FormatSlot): void {
+  cancelDwell();
   const sel = view.state.selection;
   const span = { from: sel.from, to: sel.to };
   if (sel.empty) {
@@ -893,16 +1117,20 @@ function commit(view: EditorView, slot: FormatSlot): void {
     display?.refuse();
     return;
   }
-  const words = countWords(view.state.doc, span.from, span.to);
-  if (!runAndCollapse(view, slot, span)) {
-    dropSpan(true);
-    display?.refuse();
+  const st = hoverStateOf(view.state);
+  const ends = st.anchor && st.head !== null ? { anchor: st.anchor, head: st.head } : undefined;
+  const before = view.state.doc;
+  if (!runAndCollapse(view, slot, span, ends)) {
+    explainRefusal(slot);
     return;
   }
-  inkRange(view, span.from, span.to, FORMAT[slot].tone);
+  const report = reportFormat(view, before, span, FORMAT[slot], false);
+  announce(report.text);
+  stack = { view, before, after: view.state.doc, slots: [slot], dirs: new Map([[slot, report.dir]]) };
   stackApplied = new Set([slot]);
+  tallySpan('hover', report.words, Date.now());
   beginStackTimer();
-  announce(`${FORMAT[slot].past} ${words} ${words === 1 ? 'word' : 'words'}`);
+  syncWheelListening();
 }
 
 function restack(view: EditorView, span: { from: number; to: number }, slot: FormatSlot): void {
@@ -912,13 +1140,23 @@ function restack(view: EditorView, span: { from: number; to: number }, slot: For
   // plugin does not read it as the user selecting something else.
   view.dispatch(withHoverMeta(view.state.tr.setSelection(sel), { type: 'commit', span }));
   if (!runAndCollapse(view, slot, span)) {
-    endStacking();
+    display?.refuse();
+    display?.flash(refusalText(FORMAT[slot]));
+    beginStackTimer();
     return;
   }
-  inkRange(view, span.from, span.to, FORMAT[slot].tone);
+  const report = reportFormat(view, doc, span, FORMAT[slot], true);
+  announce(report.text);
+  if (stack && stack.view === view && stack.after === doc) {
+    stack.after = view.state.doc;
+    if (!stack.slots.includes(slot)) stack.slots.push(slot);
+    stack.dirs.set(slot, report.dir);
+  } else {
+    stack = null;
+  }
   stackApplied.add(slot);
   beginStackTimer();
-  announce(FORMAT[slot].past);
+  syncWheelListening();
 }
 
 function beginStackTimer(): void {
@@ -941,6 +1179,7 @@ function endStackTimer(): void {
 function endStacking(): void {
   endStackTimer();
   stackApplied = new Set();
+  stack = null;
   const sv = spanView;
   if (sv && hoverStateOf(sv.state).phase === 'stacking') {
     sv.dispatch(withHoverMeta(sv.state.tr, { type: 'idle' }));
@@ -970,18 +1209,38 @@ function dropSpan(restore: boolean): void {
 
 // ─── The wheel ────────────────────────────────────────────────────
 
-let blocksCache: { doc: EditorState['doc']; from: number; to: number; blocks: TextBlock[] } | null = null;
+interface StepRange {
+  doc: PMNode;
+  from: number;
+  to: number;
+  blocks: TextBlock[];
+  chunks: ChunkModel | null;
+}
+let blocksCache: StepRange | null = null;
 
-function onWheel(e: WheelEvent): void {
-  const sv = spanView;
-  if (!armed || !sv) return;
-  flushHead();
-  const st = hoverStateOf(sv.state);
-  if (st.phase !== 'pending' || !st.anchor || st.head === null) return;
-  // Over the navigation pane, the ribbon or a scrollbar the wheel
-  // scrolls as usual.
-  if (!(e.target instanceof Node) || !sv.dom.contains(e.target)) return;
-  const steps = reader.read(
+/** The card (or lone textblock) around `pos` as a stepping range, kept
+ *  until the document changes. */
+function stepRange(doc: PMNode, pos: number): StepRange | null {
+  const bounds = stepBounds(doc, pos);
+  if (!bounds) return null;
+  if (!blocksCache || blocksCache.doc !== doc || blocksCache.from !== bounds.from || blocksCache.to !== bounds.to) {
+    blocksCache = { doc, ...bounds, blocks: textBlocksIn(doc, bounds.from, bounds.to), chunks: null };
+  }
+  return blocksCache;
+}
+
+function chunksOf(range: StepRange): ChunkModel {
+  return (range.chunks ??= chunkModel(range.blocks));
+}
+
+function stepUnit(): StepUnit {
+  return precisionHeld() ? 'char' : chunkHeld() ? 'chunk' : 'word';
+}
+
+/** Read a wheel event as far-end steps, or null when it should scroll
+ *  the page. */
+function readWheel(e: WheelEvent): number | null {
+  return reader.read(
     {
       deltaY: e.deltaY,
       deltaX: e.deltaX,
@@ -992,33 +1251,153 @@ function onWheel(e: WheelEvent): void {
     },
     { mode: settings.get('hoverSelectWheel'), stepSize: settings.get('hoverSelectWheelStep') },
   );
+}
+
+/** Move a far end `steps` units from `head`. Null when it cannot move
+ *  at all. */
+function stepHead(range: StepRange, anchor: NonNullable<HoverSelectState['anchor']>, head: number, steps: number, unit: StepUnit): number | null {
+  const dir = steps > 0 ? 1 : -1;
+  const model = unit === 'chunk' ? chunksOf(range) : undefined;
+  let at = head;
+  for (let i = 0; i < Math.abs(steps); i++) {
+    const r = wheelStep(range.blocks, anchor, at, dir, unit, range, model);
+    if (!r.moved) break;
+    at = r.head;
+  }
+  return at === head ? null : at;
+}
+
+function onWheel(e: WheelEvent): void {
+  const sv = spanView;
+  if (!armed || !sv) return;
+  flushHead();
+  const st = hoverStateOf(sv.state);
+  // Over the navigation pane, the ribbon or a scrollbar the wheel
+  // scrolls as usual.
+  if (!(e.target instanceof Node) || !sv.dom.contains(e.target)) return;
+  if (st.phase === 'stacking') {
+    nudge(e, sv, st);
+    return;
+  }
+  if (st.phase !== 'pending' || !st.anchor || st.head === null) return;
+  const steps = readWheel(e);
   if (steps === null) return;
   consume(e);
   if (steps === 0) return;
-  const doc = sv.state.doc;
-  const bounds = stepBounds(doc, st.anchor.point);
-  if (!bounds) return;
-  if (!blocksCache || blocksCache.doc !== doc || blocksCache.from !== bounds.from || blocksCache.to !== bounds.to) {
-    blocksCache = { doc, ...bounds, blocks: textBlocksIn(doc, bounds.from, bounds.to) };
-  }
-  const dir = steps > 0 ? 1 : -1;
-  let head = st.head;
-  let stopped = false;
-  for (let i = 0; i < Math.abs(steps); i++) {
-    const r = wheelStep(blocksCache.blocks, st.anchor, head, dir, precisionHeld(), bounds);
-    if (!r.moved) {
-      stopped = true;
-      break;
-    }
-    head = r.head;
-  }
-  if (stopped && head === st.head) {
+  const range = stepRange(sv.state.doc, st.anchor.point);
+  if (!range) return;
+  const head = stepHead(range, st.anchor, st.head, steps, stepUnit());
+  if (head === null) {
     display?.refuse();
     return;
   }
+  tallyNotches('hover', steps);
   wheelHold = { x: ptr.x, y: ptr.y };
+  headSticky = false;
   setHead(sv, st, head);
   keepInView(sv, head);
+  updateDwell(sv, hoverStateOf(sv.state));
+}
+
+// ─── Moving the end of a span already formatted ───────────────────
+
+/**
+ * What it takes to move the end of the span just formatted: the
+ * document before the first format, the document as the formats left
+ * it, and the formats in the order they were applied.
+ *
+ * A nudge does not edit the result. It puts the marks back as they
+ * were before the first format and applies the same formats to the
+ * moved span, so the outcome is the one the user would have had by
+ * ending the span there in the first place: toggles, the
+ * underlined-only highlight filter and gap bridging all decide again
+ * on the new span.
+ */
+let stack: {
+  view: EditorView;
+  before: PMNode;
+  after: PMNode;
+  slots: FormatSlot[];
+  /** Whether each format added its mark (1) or took it off (-1). */
+  dirs: Map<FormatSlot, number>;
+} | null = null;
+
+function nudge(e: WheelEvent, view: EditorView, st: HoverSelectState): void {
+  const s = stack;
+  if (!settings.get('hoverSelectNudge') || !s || s.view !== view || !st.anchor || st.head === null || !st.lastSpan) return;
+  // Anything else that changed the document since (a co-editor, an
+  // undo) leaves nothing safe to put back.
+  if (view.state.doc !== s.after) return;
+  const steps = readWheel(e);
+  if (steps === null) return;
+  consume(e);
+  if (steps === 0) return;
+  const doc = view.state.doc;
+  const range = stepRange(doc, st.anchor.point);
+  const head = range ? stepHead(range, st.anchor, st.head, steps, precisionHeld() ? 'char' : 'word') : null;
+  if (head === null) {
+    display?.refuse();
+    return;
+  }
+  const want = spanFor(st.anchor, head);
+  const span = { from: Math.min(want.anchor, want.head), to: Math.max(want.anchor, want.head) };
+  if (span.to <= span.from) {
+    display?.refuse();
+    return;
+  }
+  const reach = blocksAround(doc, Math.min(span.from, st.lastSpan.from), Math.max(span.to, st.lastSpan.to));
+  const undo = view.state.tr;
+  if (!restoreMarks(undo, s.before, reach.from, reach.to)) {
+    display?.refuse();
+    return;
+  }
+  // Rehearse on a copy of the state first: a format that would now go
+  // the other way (taking underline off where it had put it on) means
+  // the moved span is not the same request, and nothing is changed.
+  let trial = view.state.apply(undo);
+  trial = trial.apply(trial.tr.setSelection(TextSelection.between(trial.doc.resolve(span.from), trial.doc.resolve(span.to))));
+  const todo: FormatSlot[] = [];
+  for (const slot of s.slots) {
+    let made: Transaction | null = null;
+    const ok = deps?.buildCommand(FORMAT[slot].id)(trial, (t) => {
+      made = t;
+    }, view);
+    const tr = made as Transaction | null;
+    if (!ok || !tr) continue;
+    const was = s.dirs.get(slot) ?? 0;
+    const now = formatDirection(trial.doc, tr.doc, span, FORMAT[slot].bit);
+    if (was !== 0 && now !== 0 && was !== now) {
+      display?.refuse();
+      display?.flash('The end cannot move there: the formatting next to it would flip.');
+      return;
+    }
+    trial = trial.apply(tr);
+    todo.push(slot);
+  }
+  if (todo.length === 0) {
+    display?.refuse();
+    return;
+  }
+  const ends = { anchor: st.anchor, head };
+  const previous = s.after;
+  view.dispatch(withHoverMeta(undo, { type: 'commit', span, ends }));
+  for (const slot of todo) {
+    // Each format collapses the selection when it is done; the next one
+    // needs the span selected again.
+    const sel = TextSelection.between(view.state.doc.resolve(span.from), view.state.doc.resolve(span.to));
+    view.dispatch(withHoverMeta(view.state.tr.setSelection(sel), { type: 'commit', span }));
+    runAndCollapse(view, slot, span);
+  }
+  s.after = view.state.doc;
+  const changed = changedRanges(markDiff(previous, s.after, reach.from, reach.to) ?? []);
+  const tone = FORMAT[todo[todo.length - 1]!].tone;
+  for (const r of changed) inkRange(view, r.from, r.to, tone);
+  const words = countWords(view.state.doc, span.from, span.to);
+  announce(`The span is now ${words} ${words === 1 ? 'word' : 'words'}`);
+  tallyNotches('hover', steps);
+  tallyNudge('hover', Date.now());
+  beginStackTimer();
+  keepInView(view, head);
 }
 
 /** The page cannot scroll under the wheel while a span is pending, so
@@ -1136,16 +1515,20 @@ function syncDisplay(): void {
   const locked = typingLocked(slots, false);
   const focused = focusedView();
   const selected = phase === 'idle' && !!focused && hasSelection(focused);
-  const sig = `${phase}|${precise}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${settings.get('precisionKeyLatches')}`;
+  const byChunk = chunkHeld();
+  const chunkKey = settings.get('hoverSelectChunkKey');
+  const latches = settings.get('precisionKeyLatches');
+  const nudges = phase === 'stacking' && !!stack && settings.get('hoverSelectNudge');
+  const dwells = settings.get('hoverSelectDwell');
+  const sig = `${phase}|${precise}|${byChunk}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${latches}|${chunkKey}|${nudges}|${dwells}`;
   if (sig === signature) return;
   signature = sig;
-
 
   const hl = deps?.highlightCss?.() ?? null;
   const caps: KeyCapModel[] = [
     {
       key: slots[0]!.label,
-      action: settings.get('precisionKeyLatches') ? (precise ? 'Letters: on' : 'Letters') : 'Hold: letters',
+      action: latches ? (precise ? 'Letters: on' : 'Letters') : 'Hold: letters',
       state: precise ? 'lit' : 'normal',
       tone: 'precision',
     },
@@ -1162,17 +1545,33 @@ function syncDisplay(): void {
       swatch: formats && s === 3 ? hl : null,
     });
   }
+  // The chunk key is the fifth cap, and only while it means something.
+  if (phase === 'pending' && chunkKey !== '') {
+    caps.push({
+      key: formatKeyForDisplay(chunkKey),
+      action: latches ? (byChunk ? 'Phrases: on' : 'Phrases') : 'Hold: phrases',
+      state: byChunk ? 'lit' : 'normal',
+      tone: 'precision',
+    });
+  }
   const wheelOn = settings.get('hoverSelectWheel') !== 'off';
+  let chip: string | undefined;
+  if (phase === 'pending' && wheelOn) chip = precise ? 'Wheel: 1 letter' : byChunk ? 'Wheel: 1 phrase' : 'Wheel: 1 word';
+  else if (nudges && wheelOn) chip = 'Wheel: moves the end';
   display.update({
     title: 'Hover select',
     note: locked || phase === 'pending' ? 'Typing off' : '',
     caps,
-    chip: phase === 'pending' && wheelOn ? (precise ? 'Wheel: 1 letter' : 'Wheel: 1 word') : undefined,
+    chip,
     hint:
       phase === 'pending'
-        ? 'Glide or roll to the last word, then press a format. Esc drops the span.'
+        ? dwells
+          ? 'Glide or roll to the last word, then press a format or rest there. Esc drops the span.'
+          : 'Glide or roll to the last word, then press a format. Esc drops the span.'
         : phase === 'stacking'
-          ? 'Press another format to add it to the same words.'
+          ? nudges && wheelOn
+            ? 'Press another format to add it, or roll the wheel to move the end of these words.'
+            : 'Press another format to add it to the same words.'
           : selected
             ? 'A format key applies to the selection.'
             : overText

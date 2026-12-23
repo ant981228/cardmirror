@@ -21,8 +21,20 @@ see `DETAILED_CHANGELOG.md`.
   bottom of the pane shows what each key will do.
 - **Roll the wheel to extend.** In hover select, once a span is started,
   each notch of the mouse wheel moves its end one word, so the pointer
-  can stay parked on the first word. A mouse button that sends the
-  highlight key makes it one-handed: button, roll, button.
+  can stay parked on the first word. Gliding and rolling mix freely. A
+  mouse button that sends the highlight key makes it one-handed:
+  button, roll, button.
+- **A phrase per notch.** Hold Space while a span is open and the end
+  moves by phrases: to the next comma or full stop, or to the edge of
+  underlining or highlighting. Let go to adjust by single words.
+- **Fix a span after the fact.** Straight after hover select applies a
+  format, one wheel notch moves the end of those words, forward if the
+  span stopped a word short, back if it took one too many.
+- **Rest to apply, and a steadier pointer.** Three options in Settings →
+  Accessibility: resting the pointer at the end of a span can stand in
+  for the second key press; an end resting before punctuation or at
+  the edge of formatting holds on a little; and the word outline can
+  be made steadier for a hand that shakes.
 - **A precision key for exact ends.** Held, it makes the end of a
   selection exact to the letter instead of a whole word. It is the
   first hover select key (F8 by default), and it also works during an
@@ -30,9 +42,17 @@ see `DETAILED_CHANGELOG.md`.
 - **Hat mode: cut a card from the keyboard alone.** Toggle Hat Mode
   (Shift-F1) on a card puts a one-letter label on each word of a
   stretch of it. Type a label to pick a word, a second to make it a
-  run, then your usual format key. The labels move on down the card as
-  you work. Enter goes inside a single word, where typing its letters
-  marks them, for partial-word marks like *prolif*eration.
+  run, then K, L or ; to underline, emphasize or highlight, or Space
+  to clear. The labels are the letters your left hand and right index
+  finger reach, so the rest of the right hand stays on the format
+  keys. The labels move on down the card as you work and on into the
+  next card, and the page follows them; the wheel moves them too.
+  Enter goes inside a single word, where typing its letters marks
+  them, for partial-word marks like *prolif*eration.
+- **A tally for the new modes.** An option keeps a count, for the
+  session only, of spans formatted, keys per span and quick undos in
+  hover select and hat mode, so two ways of working can be compared on
+  your own cards.
 
 ## 1.21.1 — 2026-12-16
 

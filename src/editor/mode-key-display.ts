@@ -50,9 +50,14 @@ export interface KeyDisplayActions {
   /** Open the mode's settings. Omitted, there is no settings button. */
   onSettings?: () => void;
   settingsLabel?: string;
+  /** Rows for the tally panel, read each time it is shown. Omitted,
+   *  there is no tally button. */
+  tally?: () => { label: string; hover: string; hat: string }[];
 }
 
 const PRESS_MS = 150;
+/** How long a flashed message replaces the hint line. */
+const FLASH_MS = 2400;
 
 export class ModeKeyDisplay {
   private readonly root: HTMLDivElement;
@@ -68,6 +73,11 @@ export class ModeKeyDisplay {
   private host: HTMLElement | null = null;
   private observer: ResizeObserver | null = null;
   private visible = false;
+  private hint = '';
+  private flashTimer = 0;
+  private tallyBtn: HTMLButtonElement | null = null;
+  private tallyPanel: HTMLDivElement | null = null;
+  private readonly tallyRows: KeyDisplayActions['tally'];
 
   constructor(extraClass: string, actions: KeyDisplayActions) {
     this.root = document.createElement('div');
@@ -89,7 +99,8 @@ export class ModeKeyDisplay {
     this.chipEl.className = 'pmd-keydisplay-chip';
     const buttons = document.createElement('div');
     buttons.className = 'pmd-keydisplay-buttons';
-    const button = (text: string, label: string, run: () => void): void => {
+    this.tallyRows = actions.tally;
+    const button = (text: string, label: string, run: () => void): HTMLButtonElement => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = text;
@@ -99,7 +110,12 @@ export class ModeKeyDisplay {
       b.addEventListener('mousedown', (e) => e.preventDefault());
       b.addEventListener('click', run);
       buttons.appendChild(b);
+      return b;
     };
+    if (actions.tally) {
+      this.tallyBtn = button('#', 'Show the tally for this session', () => this.toggleTally());
+      this.tallyBtn.hidden = true;
+    }
     if (actions.onSettings) button('⚙', actions.settingsLabel ?? 'Settings', actions.onSettings);
     button('✕', actions.closeLabel, actions.onClose);
     row.append(name, this.capsEl, this.chipEl, buttons);
@@ -186,8 +202,68 @@ export class ModeKeyDisplay {
     });
     this.chipEl.textContent = model.chip ?? '';
     this.chipEl.hidden = !model.chip;
-    this.hintEl.textContent = model.hint ?? '';
-    this.hintEl.hidden = !model.hint;
+    this.hint = model.hint ?? '';
+    if (this.flashTimer === 0) this.showHint();
+    if (this.tallyPanel && !this.tallyPanel.hidden) this.fillTally();
+  }
+
+  private showHint(): void {
+    this.hintEl.classList.remove('is-flash');
+    this.hintEl.textContent = this.hint;
+    this.hintEl.hidden = !this.hint;
+  }
+
+  /** Put a short message where the hint is, for a moment: why a key
+   *  did nothing, or what a format actually touched. It is also
+   *  announced. */
+  flash(text: string): void {
+    window.clearTimeout(this.flashTimer);
+    this.hintEl.textContent = text;
+    this.hintEl.hidden = false;
+    this.hintEl.classList.add('is-flash');
+    this.flashTimer = window.setTimeout(() => {
+      this.flashTimer = 0;
+      this.showHint();
+    }, FLASH_MS);
+    this.announce(text);
+  }
+
+  /** Show or hide the tally button (the "Keep a tally" setting). */
+  setTallyVisible(on: boolean): void {
+    if (!this.tallyBtn) return;
+    this.tallyBtn.hidden = !on;
+    if (!on && this.tallyPanel) this.tallyPanel.hidden = true;
+  }
+
+  private toggleTally(): void {
+    if (!this.tallyPanel) {
+      this.tallyPanel = document.createElement('div');
+      this.tallyPanel.className = 'pmd-keydisplay-tally';
+      this.tallyPanel.hidden = true;
+      this.root.insertBefore(this.tallyPanel, this.root.firstChild);
+    }
+    this.tallyPanel.hidden = !this.tallyPanel.hidden;
+    if (!this.tallyPanel.hidden) this.fillTally();
+  }
+
+  private fillTally(): void {
+    const panel = this.tallyPanel;
+    if (!panel || !this.tallyRows) return;
+    const table = document.createElement('table');
+    const head = table.createTHead().insertRow();
+    for (const t of ['This session', 'Hover select', 'Hat mode']) {
+      const th = document.createElement('th');
+      th.textContent = t;
+      head.appendChild(th);
+    }
+    const body = table.createTBody();
+    for (const r of this.tallyRows()) {
+      const row = body.insertRow();
+      row.insertCell().textContent = r.label;
+      row.insertCell().textContent = r.hover;
+      row.insertCell().textContent = r.hat;
+    }
+    panel.replaceChildren(table);
   }
 
   /** Show or hide the caps, leaving the mode's name and buttons. */
@@ -236,6 +312,7 @@ export class ModeKeyDisplay {
   }
 
   destroy(): void {
+    window.clearTimeout(this.flashTimer);
     this.observer?.disconnect();
     for (const t of this.pressTimers) window.clearTimeout(t);
     this.root.remove();

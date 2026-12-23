@@ -1145,6 +1145,30 @@ export interface Settings {
   /** Hat mode: end the window at a sentence end when enough words
    *  remain. */
   hatModeSentenceTrim: boolean;
+  /** Hat mode: what the wheel does. `window` moves the labelled
+   *  stretch and the page follows it; `scroll` scrolls the page. */
+  hatModeWheel: 'window' | 'scroll';
+  /** Hover select: the key that, held while a span is pending, moves
+   *  its far end a phrase at a time. Ribbon key-string format; '' =
+   *  none. */
+  hoverSelectChunkKey: string;
+  /** Hover select: how far into the next word the pointer has to go
+   *  before the outlined word changes. */
+  hoverSelectGrip: 'off' | 'light' | 'firm';
+  /** Hover select: a far end resting where a span is likely to end
+   *  (punctuation, the edge of formatting) holds on a little longer. */
+  hoverSelectStickyEnds: boolean;
+  /** Hover select: a wheel notch straight after a format moves the end
+   *  of the span just formatted. */
+  hoverSelectNudge: boolean;
+  /** Hover select: resting the pointer on the far end applies the
+   *  format of the key that started the span. */
+  hoverSelectDwell: boolean;
+  /** Seconds the pointer has to rest for a dwell to apply. */
+  hoverSelectDwellSeconds: number;
+  /** Keep a session tally of how the drag-free modes are used
+   *  (mode-stats.ts). In memory only. */
+  dragFreeTally: boolean;
   /** When true, tint every run of card body text that falls AFTER a
    *  reading-position marker red, a visual record of what you didn't reach
    *  in a round. Bounded per-card; display-only (a decoration, never a doc
@@ -2095,6 +2119,14 @@ const DEFAULTS: Settings = {
   hatModeOrder: 'homerow',
   hatModeAutoAdvance: true,
   hatModeSentenceTrim: true,
+  hatModeWheel: 'window',
+  hoverSelectChunkKey: 'Space',
+  hoverSelectGrip: 'off',
+  hoverSelectStickyEnds: true,
+  hoverSelectNudge: true,
+  hoverSelectDwell: false,
+  hoverSelectDwellSeconds: 0.7,
+  dragFreeTally: false,
   markUnreadAfterMarker: false,
   defaultZoomPct: 100,
   chromeScalePct: 100,
@@ -2421,7 +2453,10 @@ export interface SettingMeta {
     | 'arrangeSpeechSide'
     | 'hoverSelectKeys'
     | 'hoverSelectWheel'
+    | 'hoverSelectChunkKey'
+    | 'hoverSelectGrip'
     | 'hatModeOrder'
+    | 'hatModeWheel'
     | 'pickupChord'
     | 'homeTips'
     | 'password'
@@ -3427,6 +3462,69 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['stacking', 'underline and highlight', 'hover select'],
   },
   {
+    key: 'hoverSelectChunkKey',
+    label: 'Chunk key',
+    description:
+      'Held while a span is pending, this key makes its far end move a phrase at a time instead of a word at a time: each wheel notch runs to the next comma, sentence end or edge of underlining, emphasis or highlighting, and under the pointer the end lands on the end of the phrase being pointed at. Where a stretch has none of those, a step stops in front of a joining word (and, that, because) or after ten words. Rolling back still goes by phrase; let go of the key to adjust by single words. Space by default, which types nothing while a span is pending. Click the button and press a key to change it; Backspace sets none.',
+    kind: 'hoverSelectChunkKey',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['chunk', 'phrase', 'clause', 'sentence', 'wheel', 'hover select', 'granularity'],
+  },
+  {
+    key: 'hoverSelectNudge',
+    label: 'Wheel adjusts a span just formatted',
+    description:
+      'Straight after hover select applies a format, and before the pointer moves, a wheel notch moves the end of that span one word and the format follows: one notch forward fixes a span that ended a word short, one back fixes a word too many. The time allowed is the same as for adding a second format. While it lasts, the wheel does not scroll the page. On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['nudge', 'fix span', 'wheel', 'hover select', 'adjust'],
+  },
+  {
+    key: 'hoverSelectStickyEnds',
+    label: 'Ends hold at likely places',
+    description:
+      'While a span is pending and its far end rests where spans usually end (before a comma or full stop, or at the edge of underlining, emphasis or highlighting), the pointer has to go a little further into the next word before the end moves on. It never applies with the precision key held. On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['sticky', 'boundaries', 'snap', 'hover select', 'punctuation'],
+  },
+  {
+    key: 'hoverSelectGrip',
+    label: 'Steadier word outline',
+    description:
+      'How far the pointer has to go into the next word before hover select moves to it. Off changes word at the middle of the gap between two words. Light and Firm make the current word hold on a little longer, for a hand that shakes or a pointer that drifts as the other hand reaches for a key. A word is never made unreachable: the hold is at most a third of the next word.',
+    kind: 'hoverSelectGrip',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['steady', 'shaky', 'tremor', 'jitter', 'hysteresis', 'hover select', 'drift'],
+  },
+  {
+    key: 'hoverSelectDwell',
+    label: 'Resting the pointer applies the format',
+    description:
+      'With a span pending and its far end moved off the first word, holding the pointer still (or leaving the wheel alone) fills a small ring at the end of the span and then applies the format of the key that started it, so the second key press is not needed. Moving on before the ring fills cancels it. It never starts a span. Off by default: it trades a key press for a hand held still, and it can apply while you are only reading.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['dwell', 'rest', 'hover select', 'one key', 'auto apply'],
+  },
+  {
+    key: 'hoverSelectDwellSeconds',
+    label: 'Seconds of rest before it applies',
+    description:
+      'How long the pointer has to rest for the setting above. 0.3 to 2, default 0.7.',
+    kind: 'number',
+    min: 0.3,
+    max: 2,
+    step: 0.1,
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['dwell time', 'hover select'],
+  },
+  {
     key: 'precisionKeyInDrags',
     label: 'Precision key works during mouse drags',
     description:
@@ -3450,7 +3548,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hatModeOrder',
     label: 'Hat mode: order of the letters',
     description:
-      'Hat mode puts a one-letter label on each word of a stretch of a card. Home row first hands out the easiest keys (A S D F J K L and their neighbours) to the first words, which are usually the next ones you want. Alphabetical hands them out A to Z.',
+      'Hat mode puts a one-letter label on each word of a stretch of a card, using the 21 letters the four fingers of the left hand and the right index finger reach (K, L and ; apply the formats, and I, O and P move the labels). Home row first hands out the easiest keys (A S D F J, then G H, then the rows above and below) to the first words, which are usually the next ones you want. Alphabetical hands the same letters out in A to Z order.',
     kind: 'hatModeOrder',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -3460,7 +3558,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hatModeAutoAdvance',
     label: 'Hat mode: move on after each format',
     description:
-      'After you format a span in hat mode, the labels move to start at the word after it, so they follow your work from the front of the card to the back. Off, the labels stay where they are until you move them with Space. On by default.',
+      'After you format a span in hat mode, the labels move to start at the word after it, so they follow your work from the front of the card to the back. Off, the labels stay where they are until you move them. On by default.',
     kind: 'toggle',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -3475,6 +3573,26 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'accessibility',
     section: 'Selecting without dragging',
     aliases: ['hat mode', 'window size', 'sentence'],
+  },
+  {
+    key: 'hatModeWheel',
+    label: 'Hat mode: the wheel',
+    description:
+      'Moves the labels: each notch moves the labelled stretch forward or back, as the < and > keys do, and the page follows so the labels stay about a third of the way down the pane. The page cannot then be scrolled by the wheel while hat mode is on. Scrolls the page: the wheel scrolls as usual and the labels stay where they are; I brings them back into view and O moves them to what is on screen.',
+    kind: 'hatModeWheel',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hat mode', 'wheel', 'scroll', 'window'],
+  },
+  {
+    key: 'dragFreeTally',
+    label: 'Keep a tally of spans and keys',
+    description:
+      'While on, hover select and hat mode count, for this session only: spans formatted, keys and wheel notches per span, ends moved after formatting, and formats undone within two seconds. A # button on the key display shows the numbers, so two ways of working can be compared on your own cards. Nothing is saved or sent; the count is gone when the window closes. Off by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['tally', 'readout', 'statistics', 'keys per span', 'measure', 'hover select', 'hat mode'],
   },
   {
     key: 'voiceInputDeviceId',
@@ -5513,6 +5631,16 @@ function sanitize(s: Settings): Settings {
     hatModeOrder: s.hatModeOrder === 'alphabetical' ? 'alphabetical' : 'homerow',
     hatModeAutoAdvance: s.hatModeAutoAdvance !== false,
     hatModeSentenceTrim: s.hatModeSentenceTrim !== false,
+    hatModeWheel: s.hatModeWheel === 'scroll' ? 'scroll' : 'window',
+    hoverSelectChunkKey: typeof s.hoverSelectChunkKey === 'string' ? s.hoverSelectChunkKey : 'Space',
+    hoverSelectGrip: s.hoverSelectGrip === 'light' || s.hoverSelectGrip === 'firm' ? s.hoverSelectGrip : 'off',
+    hoverSelectStickyEnds: s.hoverSelectStickyEnds !== false,
+    hoverSelectNudge: s.hoverSelectNudge !== false,
+    hoverSelectDwell: !!s.hoverSelectDwell,
+    hoverSelectDwellSeconds: Number.isFinite(s.hoverSelectDwellSeconds)
+      ? clamp(Math.round(s.hoverSelectDwellSeconds * 10) / 10, 0.3, 2)
+      : 0.7,
+    dragFreeTally: !!s.dragFreeTally,
     markUnreadAfterMarker: !!s.markUnreadAfterMarker,
     // A legacy persisted `zoomPct` is deliberately ignored — live body
     // zoom is transient; documents open at this default.
