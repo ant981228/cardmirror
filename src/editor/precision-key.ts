@@ -1,8 +1,10 @@
 /**
  * The precision key: held, it makes whichever end of a selection is
- * being placed exact to the character instead of a whole word. It is
- * the first of the four hover-select keys, and it also works during an
- * ordinary mouse drag when no mode is armed.
+ * being placed exact to the character instead of a whole word. In
+ * hover select it is the first of the mode's four keys. An ordinary
+ * mouse drag, with no mode armed, has a precision key of its own
+ * (`dragPrecisionKey`, none by default): hover select's may be a
+ * letter, which must not change what a drag does just by being held.
  *
  * The chunk key is its opposite and lives here too: held while a hover
  * span is pending, it makes the far end move a phrase at a time. The
@@ -14,8 +16,8 @@
  * a key held while the window loses focus never arrives.
  */
 import { settings } from './settings.js';
-import { currentSlots, releasesSlot, slotOfEvent } from './hover-select-keys.js';
-import { SLOT_PRECISION } from './hover-select-core.js';
+import { keyLike, releasesSlot } from './hover-select-keys.js';
+import type { SlotKey } from './hover-select-core.js';
 
 let held = false;
 let latched = false;
@@ -102,17 +104,19 @@ let dragDepth = 0;
 let removeDragListeners: (() => void) | null = null;
 
 /**
- * Listen for the precision key for the length of one mouse-drag
- * selection. Outside a drag the key keeps its ordinary meaning (it may
- * be a letter), so the listeners exist only between these two calls.
- * `onChange` runs when the key goes down or up, so the drag can
- * re-place its end without waiting for the pointer to move.
+ * Listen for the drag precision key for the length of one mouse-drag
+ * selection. Outside a drag the key keeps its ordinary meaning, so the
+ * listeners exist only between these two calls, and not at all when no
+ * key is set. `onChange` runs when the key goes down or up, so the
+ * drag can re-place its end without waiting for the pointer to move.
  */
 export function beginDragPrecision(onChange: () => void): void {
-  if (!settings.get('precisionKeyInDrags')) return;
+  const key = settings.get('dragPrecisionKey');
+  if (key === '') return;
   if (dragDepth++ > 0) return;
+  const slot: SlotKey = { by: 'chord', value: key, label: '', printing: false };
   const onDown = (e: KeyboardEvent): void => {
-    if (slotOfEvent(e) !== SLOT_PRECISION) return;
+    if (keyLike(e).chord !== key) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.repeat) return;
@@ -120,8 +124,7 @@ export function beginDragPrecision(onChange: () => void): void {
     onChange();
   };
   const onUp = (e: KeyboardEvent): void => {
-    const slot = currentSlots()[SLOT_PRECISION];
-    if (!slot || !releasesSlot(e, slot)) return;
+    if (!releasesSlot(e, slot)) return;
     precisionKeyUp();
     onChange();
   };

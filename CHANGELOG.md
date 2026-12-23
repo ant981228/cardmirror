@@ -37,9 +37,10 @@ see `DETAILED_CHANGELOG.md`.
   the edge of formatting holds on a little; and the word outline can
   be made steadier for a hand that shakes.
 - **A precision key for exact ends.** Held, it makes the end of a
-  selection exact to the letter instead of a whole word. It is the
-  first hover select key (A by default), and it also works during an
-  ordinary click-and-drag with no mode on.
+  span exact to the letter instead of a whole word. In hover select it
+  is the first of the four keys (A by default). Ordinary
+  click-and-drag selecting can have one too: choose a key for it under
+  Settings → Accessibility → Precision key for mouse drags.
 - **Hat mode: cut a card from the keyboard alone.** Toggle Hat Mode
   (Shift-F1) on a card puts a one-letter label on each word of a
   stretch of it. Type a label to pick a word, a second to make it a

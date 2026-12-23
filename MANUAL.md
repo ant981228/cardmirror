@@ -899,9 +899,11 @@ Mouse selection mirrors Word too:
   first word it snaps up to selecting whole words (and back to characters
   if you drag back inside that first word), again matching Word. To
   select exactly what you drag over instead, turn off **Dragging selects
-  whole words** in Settings → General. For one drag, hold the precision key
-  (the first of the [hover select keys](#hover-select), A by default)
-  and the drag is exact to the letter for as long as you hold it.
+  whole words** in Settings → General. For one drag at a time, give
+  yourself a precision key (Settings → Accessibility → **Precision key
+  for mouse drags**; there is none until you set one): held during a
+  drag, it makes that drag exact to the letter for as long as you hold
+  it.
 - **Shift-click** extends the current selection to where you click, using
   whatever unit you last selected by: Shift-click after a double-click
   extends by word, after a triple-click by paragraph.
@@ -3940,9 +3942,9 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
 - **Resting the pointer applies the format** — a rest at the end of a
   span stands in for the second key press. Off by default. **Seconds
   of rest before it applies**: 0.3 to 2, default 0.7.
-- **Precision key works during mouse drags** — hold the first hover
-  select key during an ordinary drag to make it exact to the letter.
-  On by default.
+- **Precision key for mouse drags** — a key or chord of your choice
+  that, held during an ordinary click-and-drag, makes it exact to the
+  letter. None by default.
 - **Precision key stays on after one press** — makes the precision key
   a toggle for one span instead of a key to hold. Off by default.
 - **Hat mode: order of the letters** — home row first (the easiest keys
@@ -4102,11 +4104,16 @@ Alt (undo, save, copy, Alt-F11 and the rest) always work.
 the letter for as long as you hold it. Hold it when you start a span
 to start in the middle of a word; hold it as you glide to end in the
 middle of one; let go and the end snaps back to whole words, so what
-you see is always what a press would format. The same key works
-during an ordinary click-and-drag with no mode on: hold it and the
-drag is exact to the letter until you let go. If holding a key is a
+you see is always what a press would format. If holding a key is a
 problem, **Precision key stays on after one press** makes it a toggle
 that turns itself off after each span.
+
+This key belongs to hover select and does nothing when the mode is
+off, so with the home row an A held during an ordinary click-and-drag
+is just an A. Ordinary drags can have a precision key of their own:
+set **Precision key for mouse drags** (there is none by default) to a
+key or chord that does not type, and holding it during a drag makes
+that drag exact to the letter until you let go.
 
 **With the mouse wheel.** Once a span is started you can leave the
 pointer parked on the first word and roll the wheel: each notch moves
@@ -4484,7 +4491,7 @@ The same page sets the keys held to
 | Mod-Alt-Up / Mod-Alt-Down | Move container (card / section) up / down |
 | F1 | Toggle hover select ([format without dragging](#selecting-and-formatting-without-dragging)) |
 | Shift-F1 | Toggle hat mode on the card at the cursor |
-| A (held) | Precision key: an exact end during a mouse drag, or in hover select. It is the first hover select key, so F8 if you put them on the F row |
+| A (held, hover select on) | Precision key: ends exact to the letter. It is the first hover select key, so F8 if you put them on the F row. Ordinary mouse drags have their own, unset by default |
 
 ### Moving and selecting
 On macOS, use **Alt/Option** in place of **Ctrl**. Add **Shift** to any of

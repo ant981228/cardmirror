@@ -1122,9 +1122,11 @@ export interface Settings {
   hoverSelectArmOnOpen: boolean;
   /** Show the on-screen key caps while hover select or hat mode is on. */
   hoverSelectKeyDisplay: boolean;
-  /** The precision key also forces character granularity during an
-   *  ordinary mouse drag, with no mode armed. */
-  precisionKeyInDrags: boolean;
+  /** A key that, held during an ordinary mouse drag, forces character
+   *  granularity for that drag. It is separate from hover select's
+   *  precision key, which may be a letter. Ribbon key-string format;
+   *  '' = none. */
+  dragPrecisionKey: string;
   /** A press of the precision key latches it for one span, for a hand
    *  that cannot hold a key. */
   precisionKeyLatches: boolean;
@@ -2111,7 +2113,7 @@ const DEFAULTS: Settings = {
   hoverSelectCustomKeys: ['F8', 'F9', 'F10', 'F11'],
   hoverSelectArmOnOpen: false,
   hoverSelectKeyDisplay: true,
-  precisionKeyInDrags: true,
+  dragPrecisionKey: '',
   precisionKeyLatches: false,
   hoverSelectWheel: 'auto',
   hoverSelectWheelStep: 100,
@@ -2454,6 +2456,7 @@ export interface SettingMeta {
     | 'hoverSelectKeys'
     | 'hoverSelectWheel'
     | 'hoverSelectChunkKey'
+    | 'dragPrecisionKey'
     | 'hoverSelectGrip'
     | 'hatModeOrder'
     | 'hatModeWheel'
@@ -3525,11 +3528,11 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['dwell time', 'hover select'],
   },
   {
-    key: 'precisionKeyInDrags',
-    label: 'Precision key works during mouse drags',
+    key: 'dragPrecisionKey',
+    label: 'Precision key for mouse drags',
     description:
-      'The first hover select key, held during an ordinary click-and-drag, makes the drag exact to the letter for as long as it is held, even with hover select off. It is the momentary form of turning off "Dragging selects whole words". On by default.',
-    kind: 'toggle',
+      'A key of its own for ordinary click-and-drag selecting, when hover select is off: held during a drag, it makes that drag exact to the letter for as long as it is held. It is the momentary form of turning off "Dragging selects whole words". None by default. Click the button and press a key or a chord to set it; Backspace sets none. Pick a key that does not type, such as a function key, or a chord: while you drag, the key does nothing else.',
+    kind: 'dragPrecisionKey',
     category: 'accessibility',
     section: 'Selecting without dragging',
     aliases: ['precision key', 'character selection', 'drag selection', 'whole words'],
@@ -3538,7 +3541,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'precisionKeyLatches',
     label: 'Precision key stays on after one press',
     description:
-      'For a hand that cannot hold a key: one press of the precision key turns letter-exact ends on, another press turns them off, and they turn off by themselves after each span. Off by default, so the key works only while held.',
+      'For a hand that cannot hold a key: one press of a precision key (hover select\'s, or the one for mouse drags) turns letter-exact ends on, another press turns them off, and they turn off by themselves after each span or drag. The chunk key works the same way. Off by default, so the keys work only while held.',
     kind: 'toggle',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -5621,7 +5624,7 @@ function sanitize(s: Settings): Settings {
         : ['F8', 'F9', 'F10', 'F11'],
     hoverSelectArmOnOpen: !!s.hoverSelectArmOnOpen,
     hoverSelectKeyDisplay: s.hoverSelectKeyDisplay !== false,
-    precisionKeyInDrags: s.precisionKeyInDrags !== false,
+    dragPrecisionKey: typeof s.dragPrecisionKey === 'string' ? s.dragPrecisionKey : '',
     precisionKeyLatches: !!s.precisionKeyLatches,
     hoverSelectWheel: s.hoverSelectWheel === 'on' || s.hoverSelectWheel === 'off' ? s.hoverSelectWheel : 'auto',
     hoverSelectWheelStep: Number.isFinite(s.hoverSelectWheelStep) ? clamp(Math.round(s.hoverSelectWheelStep), 40, 200) : 100,

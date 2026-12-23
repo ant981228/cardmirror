@@ -1221,9 +1221,9 @@ class SettingsModal {
         ]),
       );
       return row;
-    } else if (meta.kind === 'hoverSelectChunkKey') {
+    } else if (meta.kind === 'hoverSelectChunkKey' || meta.kind === 'dragPrecisionKey') {
       row.appendChild(text);
-      row.appendChild(buildChunkKeyEditor());
+      row.appendChild(buildSingleKeyEditor(meta.kind));
       return row;
     } else if (meta.kind === 'hatModeWheel') {
       row.appendChild(text);
@@ -5586,13 +5586,14 @@ function buildChoiceEditor<
   return wrap;
 }
 
-/** The chunk key: a button that takes the next key pressed. */
-function buildChunkKeyEditor(): HTMLElement {
+/** A setting that is one key or chord: a button that takes the next
+ *  key pressed. */
+function buildSingleKeyEditor(key: 'hoverSelectChunkKey' | 'dragPrecisionKey'): HTMLElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'pmd-settings-btn';
   function refresh(): void {
-    const cur = settings.get('hoverSelectChunkKey');
+    const cur = settings.get(key);
     btn.textContent = cur ? formatKeyForDisplay(cur) : 'None';
   }
   btn.addEventListener('click', () => {
@@ -5603,7 +5604,7 @@ function buildChunkKeyEditor(): HTMLElement {
       e.stopPropagation();
       document.removeEventListener('keydown', onKey, true);
       if (e.key !== 'Escape') {
-        settings.set('hoverSelectChunkKey', e.key === 'Backspace' || e.key === 'Delete' ? '' : ribbonKeyStringFor(e));
+        settings.set(key, e.key === 'Backspace' || e.key === 'Delete' ? '' : ribbonKeyStringFor(e));
       }
       refresh();
     };

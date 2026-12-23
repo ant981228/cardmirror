@@ -63,9 +63,11 @@ selection through the mechanism Ctrl/Cmd-click uses.
 **The precision key** (`precision-key.ts`) is one module-level flag read
 at the moment an end is placed. In `word-selection-plugin.ts` it is
 treated like the "Dragging selects whole words" setting being off, for
-as long as it is held, so it works on an ordinary drag too; its
-listeners exist only for the length of that drag, since the key may be
-a letter.
+as long as it is held. Hover select sets it from the first of its four
+keys while the mode is armed. An ordinary drag has a key of its own
+(`dragPrecisionKey`, unset by default), listened for only for the
+length of the drag: hover select's key is A by default, and a letter
+held during an unrelated drag must not change what the drag selects.
 
 **Drawing and frame cost.** Everything that follows the pointer is a
 box on a per-view overlay layer (`mode-overlay.ts`), a child of the
