@@ -16484,6 +16484,427 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
 }
 .pmd-morph-adv input { margin: 0; }
 
+/* ─── Armed modes: hover select and hat mode ───────────────────────
+   Marks that follow the pointer or label words are boxes on a layer of
+   their own (mode-overlay.ts), never part of the document's DOM. Each
+   box is placed with a transform and animated on transform and opacity
+   only, so the compositor moves it without the main thread. Geometry
+   properties (width, height) are written once per move, not per frame. */
+.pmd-mode-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 0;
+  pointer-events: none;
+  z-index: 5;
+  contain: layout style;
+}
+.pmd-mode-layer > div {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+.pmd-pane-editor {
+  position: relative;
+}
+
+/* The lens: the word a key press would pick. */
+.pmd-hover-lens {
+  border-radius: 4px;
+  background: var(--pmd-c-mode-lens-fill);
+  box-shadow: inset 0 0 0 1.5px var(--pmd-c-mode-lens-ring);
+  opacity: 0;
+  transition: opacity 110ms ease-out;
+}
+.pmd-hover-lens.is-on {
+  opacity: 1;
+}
+/* With the precision key held the lens is a caret at a letter edge. */
+.pmd-hover-lens.is-caret {
+  border-radius: 1px;
+  background: var(--pmd-c-mode-accent);
+  box-shadow: none;
+}
+
+/* The pending span, one bar per line. It stands in for the native
+   selection highlight, which cannot be animated. */
+.pmd-mode-span {
+  border-radius: 3px;
+  background: var(--pmd-c-mode-span);
+}
+/* Outweighs the editor's own `::selection` rule, which is keyed on an id. */
+:is(#editor, .pmd-pane-editor) .ProseMirror.pmd-mode-span-on ::selection,
+:is(#editor, .pmd-pane-editor) .ProseMirror.pmd-mode-span-on::selection {
+  background: transparent;
+}
+
+/* A brief mark of the format just applied, over the words it went on. */
+.pmd-mode-ink {
+  border-radius: 3px;
+  animation: pmd-mode-ink 380ms ease-out forwards;
+}
+/* Highlight arrives as a brief shine that settles into its color:
+   tinting it with the accent would show a third color for a moment. */
+.pmd-mode-ink.is-highlight {
+  background: var(--pmd-c-mode-shine);
+  animation-duration: 260ms;
+}
+.pmd-mode-ink.is-emphasis {
+  box-shadow: inset 0 0 0 2px var(--pmd-c-mode-lens-ring);
+}
+.pmd-mode-ink.is-underline::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--pmd-c-mode-accent);
+  transform-origin: 0 50%;
+  animation: pmd-mode-ink-sweep 160ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+@keyframes pmd-mode-ink {
+  0% { opacity: 1; }
+  45% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes pmd-mode-ink-sweep {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.ProseMirror.pmd-hover-armed {
+  cursor: var(--pmd-hover-cursor, text);
+}
+.ProseMirror.pmd-hover-armed.pmd-hover-precise {
+  cursor: var(--pmd-hover-cursor-precise, text);
+}
+
+/* Hat mode. The card being worked on is outlined and its lines open
+   up to make room for the hats; that one reflow happens on entering
+   the mode and never again while the window moves. */
+.ProseMirror .pmd-hatmode-card {
+  outline: 2px solid var(--pmd-c-mode-lens-ring);
+  outline-offset: 6px;
+  border-radius: 4px;
+}
+.ProseMirror .pmd-hatmode-card .pmd-card-body,
+.ProseMirror .pmd-analytic.pmd-hatmode-card {
+  line-height: 2.15;
+  /* The hats over a paragraph's first line need the same room above
+     it that the open line spacing gives every other line. */
+  padding-top: 0.4em;
+}
+.pmd-hatlabel {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  /* A share of the box, not pixels: the box is sized against the
+     editor's zoom and the corners have to follow it. */
+  border-radius: 28%;
+  font-family: var(--pmd-ui-font);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--pmd-c-mode-hat-text);
+  background: var(--pmd-c-mode-hat-bg);
+  box-shadow: 0 1px 2px var(--pmd-c-mode-panel-shadow);
+}
+.pmd-hatlabel.is-first,
+.pmd-hatlabel.is-far {
+  background: var(--pmd-c-mode-hat-picked);
+  color: var(--pmd-c-text-on-accent);
+}
+.pmd-hatlabel.is-digit {
+  border-radius: 50%;
+  background: var(--pmd-c-mode-hat-picked);
+  color: var(--pmd-c-text-on-accent);
+}
+.pmd-hatmode-rail {
+  border-radius: 2px;
+  background: var(--pmd-c-mode-lens-ring);
+}
+.pmd-hatmode-wordbox {
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1.5px var(--pmd-c-mode-lens-ring);
+  background: var(--pmd-c-mode-lens-fill);
+}
+.pmd-hatmode-mark {
+  border-radius: 2px;
+  background: var(--pmd-c-mode-span);
+  box-shadow: inset 0 -2px 0 var(--pmd-c-mode-accent);
+}
+
+/* The on-screen key display. Opaque on purpose: a blurred backdrop
+   would be redrawn on every frame the text scrolls beneath it. */
+.pmd-keydisplay {
+  position: fixed;
+  z-index: 210;
+  transform: translate(-50%, 0);
+  pointer-events: none;
+  user-select: none;
+  font-family: var(--pmd-ui-font);
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-mode-panel);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 14px;
+  padding: 9px 10px 8px 14px;
+  box-sizing: border-box;
+  width: max-content;
+  box-shadow: 0 8px 28px var(--pmd-c-mode-panel-shadow);
+}
+.pmd-keydisplay[hidden] {
+  display: none;
+}
+.pmd-keydisplay-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+}
+.pmd-keydisplay-name {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pmd-keydisplay-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--pmd-c-mode-accent);
+  white-space: nowrap;
+  transform-origin: 0 50%;
+}
+.pmd-keydisplay-note {
+  font-size: 11px;
+  color: var(--pmd-c-warning);
+  white-space: nowrap;
+}
+.pmd-keydisplay-note:empty {
+  display: none;
+}
+.pmd-keydisplay-buttons {
+  align-self: center;
+  display: flex;
+  gap: 2px;
+  pointer-events: auto;
+}
+.pmd-keydisplay-buttons button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--pmd-c-text-muted);
+  font: 12px/1 var(--pmd-ui-font);
+  cursor: pointer;
+}
+.pmd-keydisplay-buttons button:hover {
+  background: var(--pmd-c-button-hover);
+  color: var(--pmd-c-text);
+}
+/* Caps turned off in Settings: the mode's name and its buttons stay. */
+.pmd-keydisplay.is-compact {
+  padding: 5px 8px 5px 12px;
+  border-radius: 999px;
+}
+.pmd-keydisplay.is-compact .pmd-keydisplay-caps,
+.pmd-keydisplay.is-compact .pmd-keydisplay-chip,
+.pmd-keydisplay.is-compact .pmd-keydisplay-hint {
+  display: none;
+}
+.pmd-keydisplay.is-compact .pmd-keydisplay-name {
+  flex-direction: row;
+  gap: 8px;
+}
+.pmd-keydisplay-caps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 4px;
+  min-width: 0;
+}
+.pmd-keycap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 68px;
+  padding: 0 3px;
+  transition: opacity 120ms ease-out;
+}
+.pmd-keycap-key {
+  display: grid;
+  place-items: center;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 9px;
+  box-sizing: border-box;
+  font: 700 12.5px/1 var(--pmd-ui-font);
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 7px;
+  box-shadow: 0 2.5px 0 var(--pmd-c-mode-cap-edge);
+  transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
+}
+.pmd-keycap.is-pressed .pmd-keycap-key {
+  transform: translateY(2.5px);
+  box-shadow: 0 0 0 var(--pmd-c-mode-cap-edge);
+  transition-duration: 0ms;
+}
+.pmd-keycap-action {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--pmd-c-text-secondary);
+  white-space: nowrap;
+}
+.pmd-keycap[data-state="lit"] .pmd-keycap-key {
+  background: var(--pmd-c-mode-accent);
+  border-color: var(--pmd-c-mode-accent);
+  color: var(--pmd-c-text-on-accent);
+}
+.pmd-keycap[data-state="dim"] {
+  opacity: 0.42;
+}
+.pmd-keycap[data-state="done"] .pmd-keycap-action::before {
+  content: "\2713  ";
+  color: var(--pmd-c-success);
+  font-weight: 700;
+}
+.pmd-keycap[data-tone="underline"] .pmd-keycap-action {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  color: var(--pmd-c-text);
+}
+.pmd-keycap[data-tone="emphasis"] .pmd-keycap-action {
+  font-weight: 700;
+  color: var(--pmd-c-text);
+}
+.pmd-keycap[data-tone="highlight"] .pmd-keycap-action {
+  color: var(--pmd-c-text);
+}
+.pmd-keycap.has-swatch .pmd-keycap-action {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--pmd-keycap-swatch);
+  color: var(--pmd-c-mode-on-swatch);
+}
+.pmd-keydisplay-chip {
+  align-self: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--pmd-c-mode-accent);
+  background: var(--pmd-c-accent-soft);
+}
+.pmd-keydisplay-chip[hidden] {
+  display: none;
+}
+.pmd-keydisplay-hint {
+  margin-top: 6px;
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--pmd-c-text-muted);
+}
+.pmd-keydisplay-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Settings: the hover-select keys editor. */
+.pmd-hoverkeys-editor {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pmd-hoverkeys-start {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-hoverkeys-start[hidden],
+.pmd-hoverkeys-custom[hidden] {
+  display: none;
+}
+.pmd-hoverkeys-custom {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.pmd-hoverkeys-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-hoverkeys-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.8rem;
+  color: var(--pmd-c-text-secondary);
+}
+.pmd-hoverkeys-cap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.pmd-hoverkeys-cap kbd {
+  min-width: 1.6rem;
+  padding: 0.1rem 0.4rem;
+  text-align: center;
+  font: 600 0.78rem var(--pmd-ui-font);
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 5px;
+  box-shadow: 0 1.5px 0 var(--pmd-c-mode-cap-edge);
+}
+.pmd-hoverkeys-note {
+  color: var(--pmd-c-warning);
+}
+
+:root[data-motion="reduce"] .pmd-hover-lens,
+:root[data-motion="reduce"] .pmd-keycap,
+:root[data-motion="reduce"] .pmd-keycap-key {
+  transition: none;
+}
+:root[data-motion="reduce"] .pmd-mode-ink {
+  animation: none;
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pmd-hover-lens,
+  .pmd-keycap,
+  .pmd-keycap-key {
+    transition: none;
+  }
+  .pmd-mode-ink {
+    animation: none;
+    display: none;
+  }
+}
+
 /* ─── Recover Previous Version (collab-recover-ui.ts) ─────────────── */
 .pmd-recover-dialog {
   max-width: 34rem;
@@ -18607,425 +19028,4 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
   opacity: 1;
   color: var(--pmd-c-text-faint);
   border-color: var(--pmd-c-divider);
-}
-
-/* ─── Armed modes: hover select and hat mode ───────────────────────
-   Marks that follow the pointer or label words are boxes on a layer of
-   their own (mode-overlay.ts), never part of the document's DOM. Each
-   box is placed with a transform and animated on transform and opacity
-   only, so the compositor moves it without the main thread. Geometry
-   properties (width, height) are written once per move, not per frame. */
-.pmd-mode-layer {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 0;
-  pointer-events: none;
-  z-index: 5;
-  contain: layout style;
-}
-.pmd-mode-layer > div {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-.pmd-pane-editor {
-  position: relative;
-}
-
-/* The lens: the word a key press would pick. */
-.pmd-hover-lens {
-  border-radius: 4px;
-  background: var(--pmd-c-mode-lens-fill);
-  box-shadow: inset 0 0 0 1.5px var(--pmd-c-mode-lens-ring);
-  opacity: 0;
-  transition: opacity 110ms ease-out;
-}
-.pmd-hover-lens.is-on {
-  opacity: 1;
-}
-/* With the precision key held the lens is a caret at a letter edge. */
-.pmd-hover-lens.is-caret {
-  border-radius: 1px;
-  background: var(--pmd-c-mode-accent);
-  box-shadow: none;
-}
-
-/* The pending span, one bar per line. It stands in for the native
-   selection highlight, which cannot be animated. */
-.pmd-mode-span {
-  border-radius: 3px;
-  background: var(--pmd-c-mode-span);
-}
-/* Outweighs the editor's own `::selection` rule, which is keyed on an id. */
-:is(#editor, .pmd-pane-editor) .ProseMirror.pmd-mode-span-on ::selection,
-:is(#editor, .pmd-pane-editor) .ProseMirror.pmd-mode-span-on::selection {
-  background: transparent;
-}
-
-/* A brief mark of the format just applied, over the words it went on. */
-.pmd-mode-ink {
-  border-radius: 3px;
-  animation: pmd-mode-ink 380ms ease-out forwards;
-}
-/* Highlight arrives as a brief shine that settles into its color:
-   tinting it with the accent would show a third color for a moment. */
-.pmd-mode-ink.is-highlight {
-  background: var(--pmd-c-mode-shine);
-  animation-duration: 260ms;
-}
-.pmd-mode-ink.is-emphasis {
-  box-shadow: inset 0 0 0 2px var(--pmd-c-mode-lens-ring);
-}
-.pmd-mode-ink.is-underline::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--pmd-c-mode-accent);
-  transform-origin: 0 50%;
-  animation: pmd-mode-ink-sweep 160ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
-}
-@keyframes pmd-mode-ink {
-  0% { opacity: 1; }
-  45% { opacity: 1; }
-  100% { opacity: 0; }
-}
-@keyframes pmd-mode-ink-sweep {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
-}
-
-.ProseMirror.pmd-hover-armed {
-  cursor: var(--pmd-hover-cursor, text);
-}
-.ProseMirror.pmd-hover-armed.pmd-hover-precise {
-  cursor: var(--pmd-hover-cursor-precise, text);
-}
-
-/* Hat mode. The card being worked on is outlined and its lines open
-   up to make room for the hats; that one reflow happens on entering
-   the mode and never again while the window moves. */
-.ProseMirror .pmd-hatmode-card {
-  outline: 2px solid var(--pmd-c-mode-lens-ring);
-  outline-offset: 6px;
-  border-radius: 4px;
-}
-.ProseMirror .pmd-hatmode-card .pmd-card-body,
-.ProseMirror .pmd-analytic.pmd-hatmode-card {
-  line-height: 2.15;
-  /* The hats over a paragraph's first line need the same room above
-     it that the open line spacing gives every other line. */
-  padding-top: 0.4em;
-}
-.pmd-hatlabel {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  /* A share of the box, not pixels: the box is sized against the
-     editor's zoom and the corners have to follow it. */
-  border-radius: 28%;
-  font-family: var(--pmd-ui-font);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0;
-  color: var(--pmd-c-mode-hat-text);
-  background: var(--pmd-c-mode-hat-bg);
-  box-shadow: 0 1px 2px var(--pmd-c-mode-panel-shadow);
-}
-.pmd-hatlabel.is-first,
-.pmd-hatlabel.is-far {
-  background: var(--pmd-c-mode-hat-picked);
-  color: var(--pmd-c-text-on-accent);
-}
-.pmd-hatlabel.is-digit {
-  border-radius: 50%;
-  background: var(--pmd-c-mode-hat-picked);
-  color: var(--pmd-c-text-on-accent);
-}
-.pmd-hatmode-rail {
-  border-radius: 2px;
-  background: var(--pmd-c-mode-lens-ring);
-}
-.pmd-hatmode-wordbox {
-  border-radius: 5px;
-  box-shadow: inset 0 0 0 1.5px var(--pmd-c-mode-lens-ring);
-  background: var(--pmd-c-mode-lens-fill);
-}
-.pmd-hatmode-mark {
-  border-radius: 2px;
-  background: var(--pmd-c-mode-span);
-  box-shadow: inset 0 -2px 0 var(--pmd-c-mode-accent);
-}
-
-/* The on-screen key display. Opaque on purpose: a blurred backdrop
-   would be redrawn on every frame the text scrolls beneath it. */
-.pmd-keydisplay {
-  position: fixed;
-  z-index: 210;
-  transform: translate(-50%, 0);
-  pointer-events: none;
-  user-select: none;
-  font-family: var(--pmd-ui-font);
-  color: var(--pmd-c-text);
-  background: var(--pmd-c-mode-panel);
-  border: 1px solid var(--pmd-c-border-soft);
-  border-radius: 14px;
-  padding: 9px 10px 8px 14px;
-  box-sizing: border-box;
-  width: max-content;
-  box-shadow: 0 8px 28px var(--pmd-c-mode-panel-shadow);
-}
-.pmd-keydisplay[hidden] {
-  display: none;
-}
-.pmd-keydisplay-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 12px;
-}
-.pmd-keydisplay-name {
-  align-self: center;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.pmd-keydisplay-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--pmd-c-mode-accent);
-  white-space: nowrap;
-  transform-origin: 0 50%;
-}
-.pmd-keydisplay-note {
-  font-size: 11px;
-  color: var(--pmd-c-warning);
-  white-space: nowrap;
-}
-.pmd-keydisplay-note:empty {
-  display: none;
-}
-.pmd-keydisplay-buttons {
-  align-self: center;
-  display: flex;
-  gap: 2px;
-  pointer-events: auto;
-}
-.pmd-keydisplay-buttons button {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--pmd-c-text-muted);
-  font: 12px/1 var(--pmd-ui-font);
-  cursor: pointer;
-}
-.pmd-keydisplay-buttons button:hover {
-  background: var(--pmd-c-button-hover);
-  color: var(--pmd-c-text);
-}
-/* Caps turned off in Settings: the mode's name and its buttons stay. */
-.pmd-keydisplay.is-compact {
-  padding: 5px 8px 5px 12px;
-  border-radius: 999px;
-}
-.pmd-keydisplay.is-compact .pmd-keydisplay-caps,
-.pmd-keydisplay.is-compact .pmd-keydisplay-chip,
-.pmd-keydisplay.is-compact .pmd-keydisplay-hint {
-  display: none;
-}
-.pmd-keydisplay.is-compact .pmd-keydisplay-name {
-  flex-direction: row;
-  gap: 8px;
-}
-.pmd-keydisplay-caps {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 4px;
-  min-width: 0;
-}
-.pmd-keycap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 68px;
-  padding: 0 3px;
-  transition: opacity 120ms ease-out;
-}
-.pmd-keycap-key {
-  display: grid;
-  place-items: center;
-  min-width: 34px;
-  height: 28px;
-  padding: 0 9px;
-  box-sizing: border-box;
-  font: 700 12.5px/1 var(--pmd-ui-font);
-  color: var(--pmd-c-text);
-  background: var(--pmd-c-bg);
-  border: 1px solid var(--pmd-c-border);
-  border-radius: 7px;
-  box-shadow: 0 2.5px 0 var(--pmd-c-mode-cap-edge);
-  transition: transform 70ms ease-out, box-shadow 70ms ease-out, background-color 120ms ease-out, color 120ms ease-out;
-}
-.pmd-keycap.is-pressed .pmd-keycap-key {
-  transform: translateY(2.5px);
-  box-shadow: 0 0 0 var(--pmd-c-mode-cap-edge);
-  transition-duration: 0ms;
-}
-.pmd-keycap-action {
-  font-size: 11.5px;
-  line-height: 1.2;
-  color: var(--pmd-c-text-secondary);
-  white-space: nowrap;
-}
-.pmd-keycap[data-state="lit"] .pmd-keycap-key {
-  background: var(--pmd-c-mode-accent);
-  border-color: var(--pmd-c-mode-accent);
-  color: var(--pmd-c-text-on-accent);
-}
-.pmd-keycap[data-state="dim"] {
-  opacity: 0.42;
-}
-.pmd-keycap[data-state="done"] .pmd-keycap-action::before {
-  content: "\2713  ";
-  color: var(--pmd-c-success);
-  font-weight: 700;
-}
-.pmd-keycap[data-tone="underline"] .pmd-keycap-action {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  color: var(--pmd-c-text);
-}
-.pmd-keycap[data-tone="emphasis"] .pmd-keycap-action {
-  font-weight: 700;
-  color: var(--pmd-c-text);
-}
-.pmd-keycap[data-tone="highlight"] .pmd-keycap-action {
-  color: var(--pmd-c-text);
-}
-.pmd-keycap.has-swatch .pmd-keycap-action {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--pmd-keycap-swatch);
-  color: var(--pmd-c-mode-on-swatch);
-}
-.pmd-keydisplay-chip {
-  align-self: center;
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  white-space: nowrap;
-  color: var(--pmd-c-mode-accent);
-  background: var(--pmd-c-accent-soft);
-}
-.pmd-keydisplay-chip[hidden] {
-  display: none;
-}
-.pmd-keydisplay-hint {
-  margin-top: 6px;
-  font-size: 11.5px;
-  text-align: center;
-  color: var(--pmd-c-text-muted);
-}
-.pmd-keydisplay-live {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Settings: the hover-select keys editor. */
-.pmd-hoverkeys-editor {
-  align-items: flex-start;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.pmd-hoverkeys-start {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.85rem;
-  color: var(--pmd-c-text-secondary);
-}
-.pmd-hoverkeys-start[hidden],
-.pmd-hoverkeys-custom[hidden] {
-  display: none;
-}
-.pmd-hoverkeys-custom {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-.pmd-hoverkeys-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.8rem;
-  color: var(--pmd-c-text-secondary);
-}
-.pmd-hoverkeys-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  font-size: 0.8rem;
-  color: var(--pmd-c-text-secondary);
-}
-.pmd-hoverkeys-cap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.pmd-hoverkeys-cap kbd {
-  min-width: 1.6rem;
-  padding: 0.1rem 0.4rem;
-  text-align: center;
-  font: 600 0.78rem var(--pmd-ui-font);
-  color: var(--pmd-c-text);
-  background: var(--pmd-c-bg);
-  border: 1px solid var(--pmd-c-border);
-  border-radius: 5px;
-  box-shadow: 0 1.5px 0 var(--pmd-c-mode-cap-edge);
-}
-.pmd-hoverkeys-note {
-  color: var(--pmd-c-warning);
-}
-
-:root[data-motion="reduce"] .pmd-hover-lens,
-:root[data-motion="reduce"] .pmd-keycap,
-:root[data-motion="reduce"] .pmd-keycap-key {
-  transition: none;
-}
-:root[data-motion="reduce"] .pmd-mode-ink {
-  animation: none;
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pmd-hover-lens,
-  .pmd-keycap,
-  .pmd-keycap-key {
-    transition: none;
-  }
-  .pmd-mode-ink {
-    animation: none;
-    display: none;
-  }
 }
