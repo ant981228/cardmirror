@@ -4013,16 +4013,10 @@ everyone, apply direct formatting in the document itself).
 
 ### Selecting and formatting without dragging
 
-Cutting a card is hundreds of small selections: press, drag to the end
-of a phrase, let go, press a format key, again. The press-and-drag is
-the part that hurts a sore hand, and the part that is slow and fiddly on
-a trackpad. These modes take it away. In all of them no mouse or
-trackpad button is ever held down while anything moves, and underline,
-emphasis and highlight are applied by the same commands as always, so
-what ends up in the document is exactly what a drag and a format key
-would have put there.
+These modes enable you to cut cards without having to click and drag. In all of them no mouse or
+trackpad button is ever held down while anything moves. 
 
-There are three ways to work, and they mix:
+There are three interfaces:
 
 | | What your pointer does | What your keys do | Best for |
 |---|---|---|---|
@@ -4030,9 +4024,7 @@ There are three ways to work, and they mix:
 | **The wheel** (inside hover select) | Stays parked on the first word. | One press to start, one to apply. The wheel sets the length. | A hand for which even gliding to the far end is too much. One-handed use with a mouse button that sends a key. |
 | **Hat mode** | Nothing. | Everything: letters pick words, three keys format. | No pointing at all. Fast runs of short marks. |
 
-Nothing here changes what any key does while the modes are off, and
-your formatting keys (F9, F10, F11 and the rest) keep working inside
-them.
+Everything works the same while your modes are off. 
 
 #### Turning the modes on and off
 
@@ -4073,7 +4065,7 @@ keys and what each will do right now. The pointer now only hovers:
 
 So a single word is point, press, press; a run is point, press, glide,
 press. Any point inside a word is enough at both ends, so the pointing
-is coarse. The second press decides the format, so you can change your
+is coarse. The second press decides which format is applied, so you can change your
 mind halfway and there is no separate "start" key. To put two formats
 on the same words (underline and highlight is the usual pair), press
 the second format key right after the first without moving the
@@ -4084,15 +4076,6 @@ it was, and so does **Q**, which is there so the hand does not have to
 reach. (Q does this only while a span is open; the rest of the time it
 is an ordinary key.) Neither turns the mode off: only the key that
 turned it on does, or the × on the bar.
-
-While the bar is showing, the document gets extra room at its end, so
-its last lines can always be scrolled up clear of the bar (and of the
-Send and Receive pills, when the bar sits above them).
-
-On the bar, the letter on each format key is drawn in its format: the
-underline key underlined, the emphasis key in a box, the highlight key
-on your current highlight color. That is how to tell the three apart
-while all of them read "Start".
 
 **The four keys** sit in a row for four fingers, always in this
 order: precision, underline, emphasis, highlight. Choose them under
