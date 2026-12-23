@@ -52,6 +52,7 @@ import {
   applyNumberingSeparator,
   MAX_CITE_PROMPT_PRESETS,
 } from './settings.js';
+import { HOME_ROW_STARTS, resolveSlots } from './hover-select-core.js';
 import { buildAppThemePicker } from './app-theme-picker.js';
 import { CATEGORY_TABS, visibleCategoryTabs, type SettingsTarget } from './settings-categories.js';
 import { compileSettingsQuery } from './settings-search.js';
@@ -1195,6 +1196,29 @@ class SettingsModal {
     } else if (meta.kind === 'arrangeSpeechSide') {
       row.appendChild(text);
       row.appendChild(buildArrangeSpeechSideEditor());
+      return row;
+    } else if (meta.kind === 'hoverSelectKeys') {
+      row.appendChild(text);
+      row.appendChild(buildHoverSelectKeysEditor());
+      return row;
+    } else if (meta.kind === 'hoverSelectWheel') {
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('hoverSelectWheel', [
+          { value: 'auto', label: 'Auto' },
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ]),
+      );
+      return row;
+    } else if (meta.kind === 'hatModeOrder') {
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('hatModeOrder', [
+          { value: 'homerow', label: 'Home row first' },
+          { value: 'alphabetical', label: 'Alphabetical' },
+        ]),
+      );
       return row;
     } else if (meta.kind === 'homeTips') {
       row.appendChild(text);
@@ -4530,7 +4554,10 @@ function buildNumberEditor(key: keyof Settings, min = 0, max = Infinity, step = 
   input.step = String(step);
   input.value = String(settings.get(key));
   input.addEventListener('change', () => {
-    const v = Math.min(max, Math.max(min, Math.round(parseFloat(input.value))));
+    // Whole numbers unless the setting steps in fractions.
+    const typed = parseFloat(input.value);
+    const rounded = step < 1 ? Math.round(typed / step) * step : Math.round(typed);
+    const v = Math.min(max, Math.max(min, rounded));
     if (!Number.isFinite(v)) {
       input.value = String(settings.get(key));
       return;
@@ -5498,6 +5525,158 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
     const cur = settings.get('arrangeSpeechSide');
     for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
+    }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** A row of buttons for a setting with a few named values. */
+function buildChoiceEditor<K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset'>(
+  key: K,
+  options: { value: Settings[K]; label: string }[],
+): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-theme-editor';
+  for (const o of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-theme-editor-btn';
+    btn.textContent = o.label;
+    btn.dataset['value'] = o.value;
+    btn.addEventListener('click', () => settings.set(key, o.value));
+    wrap.appendChild(btn);
+  }
+  function refresh(): void {
+    const cur = settings.get(key);
+    for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
+      btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
+    }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** The hover-select keys: a preset, where the preset starts, and for
+ *  the custom preset one key per slot. Under it, the four keys the
+ *  current choice means, so the effect of a change is visible. */
+function buildHoverSelectKeysEditor(): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-hoverkeys-editor';
+  wrap.appendChild(
+    buildChoiceEditor('hoverSelectPreset', [
+      { value: 'frow', label: 'F row' },
+      { value: 'homerow', label: 'Home row' },
+      { value: 'custom', label: 'Custom' },
+    ]),
+  );
+
+  const startRow = document.createElement('label');
+  startRow.className = 'pmd-hoverkeys-start';
+  const startText = document.createElement('span');
+  const startSelect = document.createElement('select');
+  startSelect.className = 'pmd-settings-select';
+  startRow.append(startText, startSelect);
+  startSelect.addEventListener('change', () => {
+    if (settings.get('hoverSelectPreset') === 'homerow') settings.set('hoverSelectHomeRowStart', startSelect.value);
+    else settings.set('hoverSelectFRowStart', Number(startSelect.value));
+  });
+
+  const SLOT_NAMES = ['Precision', 'Underline', 'Emphasis', 'Highlight'];
+  const customRow = document.createElement('div');
+  customRow.className = 'pmd-hoverkeys-custom';
+  const captureButtons: HTMLButtonElement[] = [];
+  SLOT_NAMES.forEach((name, i) => {
+    const cell = document.createElement('div');
+    cell.className = 'pmd-hoverkeys-slot';
+    const label = document.createElement('span');
+    label.textContent = name;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-settings-btn';
+    btn.addEventListener('click', () => {
+      btn.textContent = 'Press a key…';
+      const onKey = (e: KeyboardEvent): void => {
+        if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
+        e.preventDefault();
+        e.stopPropagation();
+        document.removeEventListener('keydown', onKey, true);
+        if (e.key !== 'Escape') {
+          const keys = [...settings.get('hoverSelectCustomKeys')];
+          const chord = e.key === 'Backspace' || e.key === 'Delete' ? '' : ribbonKeyStringFor(e);
+          // One key cannot be two slots: taking it here frees it there.
+          for (let j = 0; j < keys.length; j++) if (j !== i && chord !== '' && keys[j] === chord) keys[j] = '';
+          keys[i] = chord;
+          settings.set('hoverSelectCustomKeys', keys);
+        }
+        refresh();
+      };
+      document.addEventListener('keydown', onKey, true);
+    });
+    captureButtons.push(btn);
+    cell.append(label, btn);
+    customRow.appendChild(cell);
+  });
+
+  const summary = document.createElement('div');
+  summary.className = 'pmd-hoverkeys-summary';
+
+  wrap.append(startRow, customRow, summary);
+
+  function refresh(): void {
+    const preset = settings.get('hoverSelectPreset');
+    startRow.hidden = preset === 'custom';
+    customRow.hidden = preset !== 'custom';
+    startSelect.replaceChildren();
+    if (preset === 'homerow') {
+      startText.textContent = 'First key';
+      for (const k of HOME_ROW_STARTS) {
+        const o = document.createElement('option');
+        o.value = k;
+        o.textContent = k.toUpperCase();
+        startSelect.appendChild(o);
+      }
+      startSelect.value = settings.get('hoverSelectHomeRowStart');
+    } else {
+      startText.textContent = 'First key';
+      for (let n = 2; n <= 9; n++) {
+        const o = document.createElement('option');
+        o.value = String(n);
+        o.textContent = `F${n}`;
+        startSelect.appendChild(o);
+      }
+      startSelect.value = String(settings.get('hoverSelectFRowStart'));
+    }
+    const custom = settings.get('hoverSelectCustomKeys');
+    captureButtons.forEach((btn, i) => {
+      btn.textContent = custom[i] ? formatKeyForDisplay(custom[i]!) : 'Not set';
+    });
+    const slots = resolveSlots({
+      preset,
+      fRowStart: settings.get('hoverSelectFRowStart'),
+      homeRowStart: settings.get('hoverSelectHomeRowStart'),
+      custom,
+    });
+    summary.replaceChildren();
+    slots.forEach((slot, i) => {
+      const cap = document.createElement('span');
+      cap.className = 'pmd-hoverkeys-cap';
+      const k = document.createElement('kbd');
+      k.textContent = slot.label;
+      const what = document.createElement('span');
+      what.textContent = SLOT_NAMES[i]!;
+      cap.append(k, what);
+      summary.appendChild(cap);
+    });
+    if (slots.some((x) => x.printing)) {
+      const note = document.createElement('span');
+      note.className = 'pmd-hoverkeys-note';
+      note.textContent = 'Typing is off while hover select is on.';
+      summary.appendChild(note);
     }
   }
   refresh();

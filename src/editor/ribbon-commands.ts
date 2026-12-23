@@ -4860,6 +4860,8 @@ export type RibbonCommandId =
   // Arm/disarm Morph mode (the Sensel control-surface interpreter).
   // No default key — bind via Settings, or run from the command bar.
   | 'toggleMorphMode'
+  | 'toggleHoverSelect'
+  | 'toggleHatMode'
   // Open an earlier state of a co-edited document as its own unsaved
   // copy, from the session-history file. No default key.
   | 'recoverPreviousVersion'
@@ -5132,6 +5134,8 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'switchWindow',
   'openJournalsFolder',
   'toggleMorphMode',
+  'toggleHoverSelect',
+  'toggleHatMode',
   'recoverPreviousVersion',
   'cycleTheme',
   'cycleTimerPreset',
@@ -5368,6 +5372,8 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   switchWindow: 'Switch Window',
   openJournalsFolder: 'Open Crash-Recovery Journals Folder',
   toggleMorphMode: 'Toggle Morph Mode',
+  toggleHoverSelect: 'Toggle Hover Select',
+  toggleHatMode: 'Toggle Hat Mode',
   recoverPreviousVersion: 'Recover Previous Version',
   cycleTheme: 'Cycle Theme (Light → Dark → System)',
   cycleTimerPreset: 'Cycle Timer Preset (College → High School → Pomodoro)',
@@ -5427,6 +5433,8 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   switchWindow: ['alt tab', 'go to window', 'jump to window', 'other window', 'window switcher', 'next window'],
   openJournalsFolder: ['crash', 'recovery', 'journal', 'restore', 'lost work', 'autosave folder'],
   toggleMorphMode: ['morph', 'sensel', 'control surface', 'jog wheel', 'overlay'],
+  toggleHoverSelect: ['hover select', 'drag free', 'select without dragging', 'no drag', 'glide', 'point and press', 'rsi', 'trackpad', 'accessibility'],
+  toggleHatMode: ['hat mode', 'label mode', 'keyboard selection', 'select by letter', 'hints', 'vimium', 'cutting mode', 'accessibility'],
   recoverPreviousVersion: ['history', 'version', 'restore', 'rollback', 'vandalism', 'session history'],
   collabStartSession: ['collaborate', 'coedit', 'co-edit', 'share session', 'live edit'],
   collabJoinSession: ['join session', 'rejoin session', 'resume session', 'recent sessions', 'share code', 'coedit'],
@@ -5865,6 +5873,8 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   switchWindow: 'Mod-Tab',
   openJournalsFolder: '',
   toggleMorphMode: '',
+  toggleHoverSelect: 'F1',
+  toggleHatMode: 'Shift-F1',
   recoverPreviousVersion: '',
   cycleTheme: '',
   cycleTimerPreset: '',
@@ -6157,6 +6167,10 @@ export interface RibbonContext {
   openJournalsFolder: () => void;
   /** Arm/disarm Morph mode (Sensel control-surface interpreter). */
   toggleMorphMode: () => void;
+  /** Arm or disarm hover select (hover-select-ui.ts). */
+  toggleHoverSelect: () => void;
+  /** Enter or leave hat mode on the card at the cursor (hat-mode-ui.ts). */
+  toggleHatMode: () => void;
   /** Open an earlier state of a co-edited doc as its own unsaved copy. */
   recoverPreviousVersion: () => void;
   /** Pick a canon file and a copy and open a Downfile window on them. */
@@ -6300,6 +6314,8 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   switchWindow: () => {},
   openJournalsFolder: () => {},
   toggleMorphMode: () => {},
+  toggleHoverSelect: () => {},
+  toggleHatMode: () => {},
   recoverPreviousVersion: () => {},
   openDownfile: () => {},
   cycleTheme: () => {},
@@ -7274,6 +7290,18 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.toggleMorphMode();
+        return true;
+      };
+    case 'toggleHoverSelect':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.toggleHoverSelect();
+        return true;
+      };
+    case 'toggleHatMode':
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.toggleHatMode();
         return true;
       };
     case 'recoverPreviousVersion':

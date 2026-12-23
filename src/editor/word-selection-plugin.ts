@@ -55,6 +55,7 @@ import type { EditorView } from 'prosemirror-view';
 import type { Node as PMNode, ResolvedPos } from 'prosemirror-model';
 import { classifyChar } from './word-break.js';
 import { settings } from './settings.js';
+import { beginDragPrecision, endDragPrecision, precisionHeld } from './precision-key.js';
 import {
   similarSelectionKey,
   setManualShadowSelection,
@@ -69,7 +70,7 @@ const IS_MAC =
 
 type Granularity = 'character' | 'word' | 'paragraph';
 
-interface SelectionAnchor {
+export interface SelectionAnchor {
   /** The original click position in the doc. Doesn't move during
    *  the gesture. For single-click this IS the anchor; for double-
    *  click it's the click location and `unit` is the unit it
@@ -266,6 +267,25 @@ export function createPointAnchor(view: EditorView, clickPos: number): Selection
     fixed: false,
     fingerprint: nextFingerprint++,
   };
+}
+
+/** Fresh double-click (fixed word-granularity) anchor on the unit at
+ *  `pos`, or null where there is no unit. */
+export function createWordAnchor(view: EditorView, pos: number): SelectionAnchor | null {
+  const unit = queryUnitAtDocPos(view, pos);
+  if (!unit) return null;
+  return { point: pos, unit, W0: unit, granularity: 'word', fixed: true, fingerprint: nextFingerprint++ };
+}
+
+/** Begin an ordinary drag selection as if the primary button had just
+ *  gone down at `clickPos`: caret there, dynamic-granularity anchor,
+ *  drag listeners installed. For a mode that held a press back until
+ *  it proved to be a drag. */
+export function startDragSelection(view: EditorView, clickPos: number): void {
+  const anchor = createPointAnchor(view, clickPos);
+  currentAnchor = anchor;
+  dispatchSelection(view, clickPos, clickPos, anchor);
+  installDragListeners(view, anchor);
 }
 
 /** The range a Ctrl/Cmd gesture adds to the discontinuous selection: pointer
@@ -492,7 +512,13 @@ function installDragListeners(view: EditorView, anchor: SelectionAnchor): void {
     rafId = 0;
     window.removeEventListener('mousemove', onMove, true);
     window.removeEventListener('mouseup', onUp, true);
+    endDragPrecision();
   };
+  // The precision key changes where the active end belongs without the
+  // pointer moving, so its press and release re-place the end.
+  beginDragPrecision(() => {
+    if (havePointer) extendToPointer();
+  });
   // Capture phase so we beat node-level handlers that might call
   // stopPropagation on mouseup.
   window.addEventListener('mousemove', onMove, true);
@@ -531,7 +557,7 @@ export function extendActiveEndTo(
     // anchor unit and the unit at the active end (bare unit, no
     // trailing-space absorption — only the initiating click
     // absorbs). Anchor unit always stays fully selected.
-    const activeUnit = bareUnitAtDocPos(view, activePos) ?? {
+    const activeUnit = (precisionHeld() ? null : bareUnitAtDocPos(view, activePos)) ?? {
       from: activePos,
       to: activePos,
     };
@@ -554,8 +580,9 @@ export function extendActiveEndTo(
   }
 
   // Dynamic granularity (single-click anchors).
-  if (!settings.get('dragSelectsWholeWords')) {
-    // Word snap turned off: exact anchor.point..activePos throughout.
+  if (!settings.get('dragSelectsWholeWords') || precisionHeld()) {
+    // Word snap off, by the setting or for as long as the precision
+    // key is held: exact anchor.point..activePos throughout.
     // Same state reset as the inside-W0 path below, so nothing left
     // over from word mode (a setting flipped mid-gesture) lingers.
     anchor.granularity = 'character';
@@ -744,7 +771,7 @@ function localCharIndex(view: EditorView, pos: number): {
  *  immediately-following space unit; space/tab units don't reach
  *  back). Returns doc-position range. Null when the position
  *  isn't inside a textblock with content. */
-function queryUnitAtDocPos(
+export function queryUnitAtDocPos(
   view: EditorView,
   pos: number,
 ): { from: number; to: number } | null {
@@ -796,7 +823,7 @@ function textblockRangeAt(
  *  absorption. Used for drag-extension by units AFTER the
  *  initiating click — only the initial unit absorbs per the
  *  spec ("absorption is asymmetric"). */
-function bareUnitAtDocPos(
+export function bareUnitAtDocPos(
   view: EditorView,
   pos: number,
 ): { from: number; to: number } | null {

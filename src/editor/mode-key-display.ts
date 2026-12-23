@@ -1,0 +1,194 @@
+/**
+ * The on-screen key display for the armed modes: a row of key caps,
+ * each showing a physical key and what it will do if pressed now. It
+ * is how the modes explain themselves to someone who has never used
+ * them, and it can be hidden once the keys are in the fingers.
+ *
+ * The display never takes focus and ignores the pointer. It owns the
+ * polite live region through which the modes announce state changes to
+ * screen readers.
+ *
+ * It is rebuilt only when its content changes: a model identical to
+ * the one on screen costs a string comparison and no DOM work, so the
+ * modes can call `update` freely.
+ */
+import { motionReduced } from './mode-overlay.js';
+
+export interface KeyCapModel {
+  /** The physical key, as printed on it. */
+  key: string;
+  /** What pressing it does now. */
+  action: string;
+  /** `lit` for a held or active key, `dim` for one that would do
+   *  nothing now, `done` for a format just applied. */
+  state?: 'normal' | 'lit' | 'dim' | 'done';
+  /** A CSS color shown as a swatch on the cap (the highlight color). */
+  swatch?: string | null;
+  /** Which family of format the cap stands for; styles its accent. */
+  tone?: 'precision' | 'underline' | 'emphasis' | 'highlight' | 'plain';
+}
+
+export interface KeyDisplayModel {
+  /** Short mode name shown at the left of the row. */
+  title: string;
+  caps: KeyCapModel[];
+  /** An extra chip after the caps, such as "Wheel: 1 word". */
+  chip?: string;
+  /** A line under the caps: what to do next. */
+  hint?: string;
+}
+
+const PRESS_MS = 150;
+
+export class ModeKeyDisplay {
+  private readonly root: HTMLDivElement;
+  private readonly titleEl: HTMLSpanElement;
+  private readonly capsEl: HTMLDivElement;
+  private readonly chipEl: HTMLSpanElement;
+  private readonly hintEl: HTMLDivElement;
+  private readonly live: HTMLDivElement;
+  private capEls: HTMLDivElement[] = [];
+  private signature = '';
+  private pressTimers: (number | undefined)[] = [];
+  private host: HTMLElement | null = null;
+  private observer: ResizeObserver | null = null;
+  private visible = false;
+
+  constructor(extraClass = '') {
+    this.root = document.createElement('div');
+    this.root.className = `pmd-keydisplay ${extraClass}`.trim();
+    this.root.setAttribute('aria-hidden', 'true');
+    this.root.hidden = true;
+    const row = document.createElement('div');
+    row.className = 'pmd-keydisplay-row';
+    this.titleEl = document.createElement('span');
+    this.titleEl.className = 'pmd-keydisplay-title';
+    this.capsEl = document.createElement('div');
+    this.capsEl.className = 'pmd-keydisplay-caps';
+    this.chipEl = document.createElement('span');
+    this.chipEl.className = 'pmd-keydisplay-chip';
+    row.append(this.titleEl, this.capsEl, this.chipEl);
+    this.hintEl = document.createElement('div');
+    this.hintEl.className = 'pmd-keydisplay-hint';
+    this.root.append(row, this.hintEl);
+    this.live = document.createElement('div');
+    this.live.className = 'pmd-keydisplay-live';
+    this.live.setAttribute('aria-live', 'polite');
+    this.live.setAttribute('role', 'status');
+    document.body.append(this.root, this.live);
+  }
+
+  /** Dock the display at the bottom of `host` (a pane's scroll area).
+   *  It follows the host's size and position. */
+  dock(host: HTMLElement | null): void {
+    if (host === this.host) return;
+    this.observer?.disconnect();
+    this.observer = null;
+    this.host = host;
+    if (!host) return;
+    if (typeof ResizeObserver !== 'undefined') {
+      this.observer = new ResizeObserver(() => this.reposition());
+      this.observer.observe(host);
+    }
+    this.reposition();
+  }
+
+  private reposition(): void {
+    if (!this.host || !this.visible) return;
+    const r = this.host.getBoundingClientRect();
+    this.root.style.left = `${Math.round(r.left + r.width / 2)}px`;
+    this.root.style.bottom = `${Math.max(0, Math.round(window.innerHeight - r.bottom)) + 14}px`;
+    this.root.style.maxWidth = `${Math.max(240, Math.round(r.width - 24))}px`;
+  }
+
+  show(on: boolean): void {
+    if (this.visible === on) return;
+    this.visible = on;
+    this.root.hidden = !on;
+    if (on) {
+      this.reposition();
+      if (!motionReduced()) {
+        this.root.animate(
+          [
+            { opacity: 0, transform: 'translate(-50%, 8px)' },
+            { opacity: 1, transform: 'translate(-50%, 0)' },
+          ],
+          { duration: 160, easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)' },
+        );
+      }
+    }
+  }
+
+  update(model: KeyDisplayModel): void {
+    const sig = JSON.stringify(model);
+    if (sig === this.signature) return;
+    this.signature = sig;
+    this.titleEl.textContent = model.title;
+    while (this.capEls.length > model.caps.length) this.capEls.pop()!.remove();
+    model.caps.forEach((cap, i) => {
+      let el = this.capEls[i];
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'pmd-keycap';
+        const key = document.createElement('kbd');
+        key.className = 'pmd-keycap-key';
+        const action = document.createElement('span');
+        action.className = 'pmd-keycap-action';
+        el.append(key, action);
+        this.capsEl.appendChild(el);
+        this.capEls[i] = el;
+      }
+      const key = el.firstElementChild as HTMLElement;
+      const action = el.lastElementChild as HTMLElement;
+      if (key.textContent !== cap.key) key.textContent = cap.key;
+      if (action.textContent !== cap.action) action.textContent = cap.action;
+      el.dataset.state = cap.state ?? 'normal';
+      el.dataset.tone = cap.tone ?? 'plain';
+      if (cap.swatch) el.style.setProperty('--pmd-keycap-swatch', cap.swatch);
+      else el.style.removeProperty('--pmd-keycap-swatch');
+      el.classList.toggle('has-swatch', !!cap.swatch);
+    });
+    this.chipEl.textContent = model.chip ?? '';
+    this.chipEl.hidden = !model.chip;
+    this.hintEl.textContent = model.hint ?? '';
+    this.hintEl.hidden = !model.hint;
+  }
+
+  /** Show cap `index` as pressed for a moment. */
+  press(index: number): void {
+    const el = this.capEls[index];
+    if (!el) return;
+    el.classList.add('is-pressed');
+    window.clearTimeout(this.pressTimers[index]);
+    this.pressTimers[index] = window.setTimeout(() => el.classList.remove('is-pressed'), PRESS_MS);
+  }
+
+  /** A short shake: the key just pressed did nothing here. */
+  refuse(): void {
+    if (motionReduced()) return;
+    this.root.animate(
+      [
+        { transform: 'translate(-50%, 0)' },
+        { transform: 'translate(calc(-50% - 5px), 0)' },
+        { transform: 'translate(calc(-50% + 4px), 0)' },
+        { transform: 'translate(-50%, 0)' },
+      ],
+      { duration: 180, easing: 'ease-out' },
+    );
+  }
+
+  /** Say something to a screen reader, politely. */
+  announce(text: string): void {
+    // Changing the text is what triggers the announcement; the same
+    // text twice in a row needs clearing first.
+    this.live.textContent = '';
+    this.live.textContent = text;
+  }
+
+  destroy(): void {
+    this.observer?.disconnect();
+    for (const t of this.pressTimers) window.clearTimeout(t);
+    this.root.remove();
+    this.live.remove();
+  }
+}

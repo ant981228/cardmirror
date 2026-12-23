@@ -310,6 +310,9 @@ import { footnotePopoverPlugin } from './footnote-popover.js';
 import { readModeCopyPlugin } from './read-mode-copy.js';
 import { wordSelectionKeymap } from './word-selection-keymap.js';
 import { morphModePlugin, toggleMorphMode } from './morph-mode.js';
+import { hoverSelectPlugin } from './hover-select-plugin.js';
+import { highlightRgbFor } from './color-palette.js';
+import { configureHoverSelect, setHoverSelectArmed, toggleHoverSelect } from './hover-select-ui.js';
 import { highlightFrequencyPlugin } from './highlight-frequency-plugin.js';
 import { editorDragSurface } from './drag-editor-surface.js';
 import { dragController } from './drag-controller.js';
@@ -2469,6 +2472,10 @@ const ribbonContext: RibbonContext = {
   toggleMorphMode: () => {
     toggleMorphMode();
   },
+  toggleHoverSelect: () => {
+    toggleHoverSelect();
+  },
+  toggleHatMode: () => {},
   recoverPreviousVersion: () => {
     // Mode-aware opener: three-pane mounts the recovered copy into a
     // slot of THIS window (the same funnel as File -> Open, so the slot
@@ -5925,6 +5932,19 @@ function makeNewDocBody(): PMNode {
   return isMobileLayout() ? makeMobileStarterDoc() : makeStarterDoc();
 }
 
+
+configureHoverSelect({
+  buildCommand: (id) => getRibbonCommand(id, ribbonContext),
+  highlightCss: () => {
+    const name = settings.get('lastHighlightColor');
+    if (name === null) return null;
+    return '#' + (highlightRgbFor(name) ?? 'ffff00');
+  },
+  openSettings: () => ribbonContext.openSettings(),
+  notify: (text) => showToast(text),
+});
+if (settings.get('hoverSelectArmOnOpen')) setHoverSelectArmed(true);
+
 /**
  * Build the editor's plugin list. Extracted so that `mountView` and
  * the live keybinding-override subscriber both produce the same set —
@@ -6052,6 +6072,10 @@ export function buildEditorPlugins(
         else setZoom(liveZoomPct + deltaPct);
       },
     }),
+    // Hover select's span state. Its keys are read by a window-level
+    // listener (the pointer decides the pane, not the focus), so this
+    // plugin's place among the keymaps does not matter.
+    hoverSelectPlugin(),
     keymap(buildMacroKeymap(settings.get('keyboardMacros'))),
     keymap(
       buildRibbonKeymap(settings.get('ribbonKeyOverrides'), ribbonContext, recordCommandRun),

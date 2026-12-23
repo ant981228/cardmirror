@@ -1105,6 +1105,46 @@ export interface Settings {
    *  (word-selection-plugin.ts). Off = character-precise throughout;
    *  double- and triple-click drags are unaffected. On by default. */
   dragSelectsWholeWords: boolean;
+  /** Hover select (hover-select-ui.ts): which four keys are the mode's
+   *  slots (precision, underline, emphasis, highlight). `frow` is four
+   *  consecutive F keys from `hoverSelectFRowStart`; `homerow` four
+   *  adjacent home-row keys from `hoverSelectHomeRowStart`, matched by
+   *  physical position; `custom` the four key strings in
+   *  `hoverSelectCustomKeys`. */
+  hoverSelectPreset: 'frow' | 'homerow' | 'custom';
+  /** First F key of the F-row preset, 2 to 9. */
+  hoverSelectFRowStart: number;
+  /** First key of the home-row preset, as its US-layout letter. */
+  hoverSelectHomeRowStart: string;
+  /** Custom slot keys in ribbon key-string format; '' = unbound. */
+  hoverSelectCustomKeys: string[];
+  /** Arm hover select when the app starts. */
+  hoverSelectArmOnOpen: boolean;
+  /** Show the on-screen key caps while hover select or hat mode is on. */
+  hoverSelectKeyDisplay: boolean;
+  /** The precision key also forces character granularity during an
+   *  ordinary mouse drag, with no mode armed. */
+  precisionKeyInDrags: boolean;
+  /** A press of the precision key latches it for one span, for a hand
+   *  that cannot hold a key. */
+  precisionKeyLatches: boolean;
+  /** Whether the wheel moves a pending span's far end. `auto` extends
+   *  only for a stream that looks like a notched wheel. */
+  hoverSelectWheel: 'auto' | 'on' | 'off';
+  /** Wheel delta units per word step, for a wheel that does not report
+   *  whole notches. */
+  hoverSelectWheelStep: number;
+  /** Seconds a second format key still applies to the span just
+   *  formatted. 0 turns stacking off. */
+  hoverSelectStackSeconds: number;
+  /** Hat mode (hat-mode-ui.ts): the order hat letters are handed out. */
+  hatModeOrder: 'homerow' | 'alphabetical';
+  /** Hat mode: move the window to just after a span once it is
+   *  formatted. */
+  hatModeAutoAdvance: boolean;
+  /** Hat mode: end the window at a sentence end when enough words
+   *  remain. */
+  hatModeSentenceTrim: boolean;
   /** When true, tint every run of card body text that falls AFTER a
    *  reading-position marker red, a visual record of what you didn't reach
    *  in a round. Bounded per-card; display-only (a decoration, never a doc
@@ -2041,6 +2081,20 @@ const DEFAULTS: Settings = {
   readModeCopyVisible: true,
   repeatWithModY: false,
   dragSelectsWholeWords: true,
+  hoverSelectPreset: 'frow',
+  hoverSelectFRowStart: 8,
+  hoverSelectHomeRowStart: 'a',
+  hoverSelectCustomKeys: ['F8', 'F9', 'F10', 'F11'],
+  hoverSelectArmOnOpen: false,
+  hoverSelectKeyDisplay: true,
+  precisionKeyInDrags: true,
+  precisionKeyLatches: false,
+  hoverSelectWheel: 'auto',
+  hoverSelectWheelStep: 100,
+  hoverSelectStackSeconds: 1.5,
+  hatModeOrder: 'homerow',
+  hatModeAutoAdvance: true,
+  hatModeSentenceTrim: true,
   markUnreadAfterMarker: false,
   defaultZoomPct: 100,
   chromeScalePct: 100,
@@ -2365,6 +2419,9 @@ export interface SettingMeta {
     | 'enterAfterStyle'
     | 'wordCountOrder'
     | 'arrangeSpeechSide'
+    | 'hoverSelectKeys'
+    | 'hoverSelectWheel'
+    | 'hatModeOrder'
     | 'pickupChord'
     | 'homeTips'
     | 'password'
@@ -3302,6 +3359,122 @@ export const SETTING_METADATA: SettingMeta[] = [
     kind: 'uiFont',
     category: 'accessibility',
     aliases: ['ui font', 'app font'],
+  },
+  {
+    key: 'hoverSelectPreset',
+    label: 'Hover select keys',
+    description:
+      'The four keys hover select uses, in a row for four fingers: the first makes an end exact to the letter while held, the next three start a span and then apply underline, emphasis or highlight. The F row puts them on four function keys in a row (starting at F8 keeps underline, emphasis and highlight on F9, F10 and F11); on a laptop that is a reach, and on a Mac those keys are media keys unless the system is set to use them as standard function keys. The home row uses four neighbouring letter keys instead, with no reach; while hover select is on, those and every other letter stop typing. Custom binds each key separately. While hover select is on, the four keys do not run their usual commands.',
+    kind: 'hoverSelectKeys',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hover select', 'drag free', 'no drag', 'rsi', 'repetitive strain', 'trackpad', 'select without dragging', 'home row', 'precision key'],
+  },
+  {
+    key: 'hoverSelectArmOnOpen',
+    label: 'Turn hover select on when CardMirror starts',
+    description:
+      'Hover select is off until you turn it on with its command (F1 by default, or "Toggle Hover Select" in the command bar). On, it is already on every time the app starts. Off by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hover select', 'arm', 'always on'],
+  },
+  {
+    key: 'hoverSelectKeyDisplay',
+    label: 'Show the keys on screen',
+    description:
+      'While hover select or hat mode is on, a row of key caps at the bottom of the pane shows each key and what it will do if pressed now. Turn it off once the keys are in your fingers. On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['key display', 'key caps', 'on-screen keys', 'hover select', 'hat mode'],
+  },
+  {
+    key: 'hoverSelectWheel',
+    label: 'Mouse wheel moves the end of a span',
+    description:
+      'In hover select, once a span is started, each notch of the wheel moves its far end one word (one letter with the precision key held), so the pointer can stay parked on the first word. Auto does this only for a wheel that clicks in notches and lets a trackpad scroll the page as usual; a mouse on a Mac can look like a trackpad to it, in which case choose On. On always does it, more slowly for a trackpad. Off never does. The wheel stops at the end of the card.',
+    kind: 'hoverSelectWheel',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['scroll to extend', 'wheel', 'scroll wheel', 'hover select'],
+  },
+  {
+    key: 'hoverSelectWheelStep',
+    label: 'Wheel distance per word',
+    description:
+      'For a wheel or trackpad that scrolls smoothly instead of in notches: how far it has to roll to move the end of a span one word. Smaller is more sensitive. 40 to 200, default 100. A wheel with ordinary notches always moves one word per notch, whatever this is set to.',
+    kind: 'number',
+    min: 40,
+    max: 200,
+    step: 10,
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['wheel sensitivity', 'scroll step', 'hover select'],
+  },
+  {
+    key: 'hoverSelectStackSeconds',
+    label: 'Seconds to add a second format',
+    description:
+      'After hover select applies a format, pressing another format key within this many seconds, without moving the pointer, applies it to the same words: underline, then highlight, without selecting twice. 0 to 3, default 1.5. Set it to 0 to turn this off.',
+    kind: 'number',
+    min: 0,
+    max: 3,
+    step: 0.5,
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['stacking', 'underline and highlight', 'hover select'],
+  },
+  {
+    key: 'precisionKeyInDrags',
+    label: 'Precision key works during mouse drags',
+    description:
+      'The first hover select key, held during an ordinary click-and-drag, makes the drag exact to the letter for as long as it is held, even with hover select off. It is the momentary form of turning off "Dragging selects whole words". On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['precision key', 'character selection', 'drag selection', 'whole words'],
+  },
+  {
+    key: 'precisionKeyLatches',
+    label: 'Precision key stays on after one press',
+    description:
+      'For a hand that cannot hold a key: one press of the precision key turns letter-exact ends on, another press turns them off, and they turn off by themselves after each span. Off by default, so the key works only while held.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['precision key', 'latch', 'sticky', 'toggle'],
+  },
+  {
+    key: 'hatModeOrder',
+    label: 'Hat mode: order of the letters',
+    description:
+      'Hat mode puts a one-letter label on each word of a stretch of a card. Home row first hands out the easiest keys (A S D F J K L and their neighbours) to the first words, which are usually the next ones you want. Alphabetical hands them out A to Z.',
+    kind: 'hatModeOrder',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hat mode', 'labels', 'keyboard selection', 'vimium'],
+  },
+  {
+    key: 'hatModeAutoAdvance',
+    label: 'Hat mode: move on after each format',
+    description:
+      'After you format a span in hat mode, the labels move to start at the word after it, so they follow your work from the front of the card to the back. Off, the labels stay where they are until you move them with Space. On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hat mode', 'auto advance', 'window'],
+  },
+  {
+    key: 'hatModeSentenceTrim',
+    label: 'Hat mode: end the labels at a sentence end',
+    description:
+      'Hat mode labels up to one word per letter. On, the labelled stretch stops at the last sentence end inside it when that still leaves at least 12 words, so fewer spans run past its edge. Off, it always labels as many words as there are letters. On by default.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hat mode', 'window size', 'sentence'],
   },
   {
     key: 'voiceInputDeviceId',
@@ -5314,6 +5487,32 @@ function sanitize(s: Settings): Settings {
     readModeCopyVisible: s.readModeCopyVisible !== false,
     repeatWithModY: !!s.repeatWithModY,
     dragSelectsWholeWords: s.dragSelectsWholeWords === false ? false : true,
+    hoverSelectPreset:
+      s.hoverSelectPreset === 'homerow' || s.hoverSelectPreset === 'custom' ? s.hoverSelectPreset : 'frow',
+    hoverSelectFRowStart:
+      Number.isInteger(s.hoverSelectFRowStart) && s.hoverSelectFRowStart >= 2 && s.hoverSelectFRowStart <= 9
+        ? s.hoverSelectFRowStart
+        : 8,
+    hoverSelectHomeRowStart:
+      typeof s.hoverSelectHomeRowStart === 'string' && /^[asdfghj]$/.test(s.hoverSelectHomeRowStart)
+        ? s.hoverSelectHomeRowStart
+        : 'a',
+    hoverSelectCustomKeys:
+      Array.isArray(s.hoverSelectCustomKeys) && s.hoverSelectCustomKeys.length === 4
+        ? s.hoverSelectCustomKeys.map((k) => (typeof k === 'string' ? k : ''))
+        : ['F8', 'F9', 'F10', 'F11'],
+    hoverSelectArmOnOpen: !!s.hoverSelectArmOnOpen,
+    hoverSelectKeyDisplay: s.hoverSelectKeyDisplay !== false,
+    precisionKeyInDrags: s.precisionKeyInDrags !== false,
+    precisionKeyLatches: !!s.precisionKeyLatches,
+    hoverSelectWheel: s.hoverSelectWheel === 'on' || s.hoverSelectWheel === 'off' ? s.hoverSelectWheel : 'auto',
+    hoverSelectWheelStep: Number.isFinite(s.hoverSelectWheelStep) ? clamp(Math.round(s.hoverSelectWheelStep), 40, 200) : 100,
+    hoverSelectStackSeconds: Number.isFinite(s.hoverSelectStackSeconds)
+      ? clamp(Math.round(s.hoverSelectStackSeconds * 10) / 10, 0, 3)
+      : 1.5,
+    hatModeOrder: s.hatModeOrder === 'alphabetical' ? 'alphabetical' : 'homerow',
+    hatModeAutoAdvance: s.hatModeAutoAdvance !== false,
+    hatModeSentenceTrim: s.hatModeSentenceTrim !== false,
     markUnreadAfterMarker: !!s.markUnreadAfterMarker,
     // A legacy persisted `zoomPct` is deliberately ignored — live body
     // zoom is transient; documents open at this default.

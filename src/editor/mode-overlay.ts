@@ -1,0 +1,347 @@
+/**
+ * A drawing layer over one editor view, for marks that follow the
+ * pointer or label words: the hover-select lens and span, hat-mode
+ * hats. Nothing here touches the document or its DOM, so drawing costs
+ * no transaction, no re-render of text and no layout of the page.
+ *
+ * The layer is a child of the element that holds the editor's content,
+ * so it scrolls with the text for free and shares its zoom. Boxes are
+ * placed with a transform and animated with the Web Animations API on
+ * `transform` and `opacity` only, which the compositor runs without the
+ * main thread: a busy frame in the editor does not make a moving box
+ * stutter.
+ */
+import type { EditorView } from 'prosemirror-view';
+
+export interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const layers = new WeakMap<EditorView, OverlayLayer>();
+
+/** The view's layer, made on first use. */
+export function overlayFor(view: EditorView): OverlayLayer {
+  let layer = layers.get(view);
+  if (!layer || !layer.attached()) {
+    layer = new OverlayLayer(view);
+    layers.set(view, layer);
+  }
+  return layer;
+}
+
+/** Remove the view's layer, if it has one. */
+export function dropOverlay(view: EditorView): void {
+  layers.get(view)?.destroy();
+  layers.delete(view);
+}
+
+let reducedQuery: MediaQueryList | null = null;
+
+/** Whether animation should be skipped: the app's own setting or the
+ *  system's. Read on every animated move, so the media query is made
+ *  once. */
+export function motionReduced(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.documentElement.dataset.motion === 'reduce') return true;
+  if (typeof matchMedia !== 'function') return false;
+  reducedQuery ??= matchMedia('(prefers-reduced-motion: reduce)');
+  return reducedQuery.matches;
+}
+
+let geometryEpoch = 0;
+
+/** Say that boxes on screen may have moved: a scroll, a resize, a
+ *  reflow. Layers re-read their own position after this. */
+export function geometryChanged(): void {
+  geometryEpoch++;
+}
+
+export class OverlayLayer {
+  readonly el: HTMLDivElement;
+  private readonly host: HTMLElement;
+
+  constructor(readonly view: EditorView) {
+    this.host = view.dom.parentElement ?? view.dom;
+    this.el = document.createElement('div');
+    this.el.className = 'pmd-mode-layer';
+    this.el.setAttribute('aria-hidden', 'true');
+    this.host.appendChild(this.el);
+  }
+
+  /** False once the pane's DOM was rebuilt around the view. */
+  attached(): boolean {
+    return this.el.isConnected && this.host.contains(this.view.dom);
+  }
+
+  destroy(): void {
+    this.el.remove();
+  }
+
+  private cached: { left: number; top: number; scale: number } | null = null;
+  private cachedAt = -1;
+
+  /** A frame of reference for turning client coordinates into the
+   *  layer's own. Measured once per geometry change (`geometryChanged`),
+   *  not per use: between a scroll and the next, the layer has not
+   *  moved. */
+  frame(): { left: number; top: number; scale: number } {
+    if (this.cached && this.cachedAt === geometryEpoch) return this.cached;
+    const r = this.el.getBoundingClientRect();
+    const w = this.el.offsetWidth;
+    // A zoomed editor reports client sizes multiplied by its zoom.
+    const scale = w > 0 && r.width > 0 ? r.width / w : 1;
+    this.cached = { left: r.left, top: r.top, scale };
+    this.cachedAt = geometryEpoch;
+    return this.cached;
+  }
+
+  /** A client-coordinate rectangle in layer coordinates. */
+  toLocal(f: { left: number; top: number; scale: number }, r: { left: number; top: number; right: number; bottom: number }): Box {
+    return {
+      left: (r.left - f.left) / f.scale,
+      top: (r.top - f.top) / f.scale,
+      width: (r.right - r.left) / f.scale,
+      height: (r.bottom - r.top) / f.scale,
+    };
+  }
+
+  /** A box element in the layer. */
+  make(className: string): HTMLDivElement {
+    const el = document.createElement('div');
+    el.className = className;
+    this.el.appendChild(el);
+    return el;
+  }
+}
+
+const boxOf = new WeakMap<HTMLElement, Box>();
+interface Glide {
+  anim: Animation;
+  from: Box;
+  to: Box;
+  start: number;
+  ms: number;
+}
+const glideOf = new WeakMap<HTMLElement, Glide>();
+
+/** Where a box was last placed, in layer coordinates. */
+export function placedBox(el: HTMLElement): Box | null {
+  return boxOf.get(el) ?? null;
+}
+
+function transformFor(b: Box): string {
+  return `translate3d(${b.left}px, ${b.top}px, 0)`;
+}
+
+// The glide's easing: fast out of the gate, settling without overshoot.
+// The same curve is evaluated here to know where a box is mid-glide,
+// which would otherwise mean asking the browser for its computed
+// style and forcing a style pass on every retarget.
+const EASE = { x1: 0.2, y1: 0.9, x2: 0.25, y2: 1 };
+const EASE_CSS = `cubic-bezier(${EASE.x1}, ${EASE.y1}, ${EASE.x2}, ${EASE.y2})`;
+
+function bezier(t: number, p1: number, p2: number): number {
+  const u = 1 - t;
+  return 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t;
+}
+
+/** Eased progress for a linear time fraction, by bisection on the
+ *  curve's x. */
+function ease(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (bezier(mid, EASE.x1, EASE.x2) < x) lo = mid;
+    else hi = mid;
+  }
+  return bezier((lo + hi) / 2, EASE.y1, EASE.y2);
+}
+
+/** Put a box at `to`. With `ms` above zero it glides there from where
+ *  it is now, including from the middle of an earlier glide: the box is
+ *  given its final geometry at once and the difference is animated away
+ *  as a transform, so no frame of the glide needs layout. */
+export function placeBox(el: HTMLElement, to: Box, ms = 0): void {
+  const prev = boxOf.get(el) ?? null;
+  let from: Box | null = null;
+  if (ms > 0 && prev && !motionReduced()) {
+    from = currentBox(el, prev);
+  }
+  boxOf.set(el, to);
+  const running = glideOf.get(el);
+  if (running) {
+    running.anim.cancel();
+    glideOf.delete(el);
+  }
+  if (!prev || prev.width !== to.width) el.style.width = `${to.width}px`;
+  if (!prev || prev.height !== to.height) el.style.height = `${to.height}px`;
+  el.style.transform = transformFor(to);
+  if (!from) return;
+  if (
+    Math.abs(from.left - to.left) < 0.5 &&
+    Math.abs(from.top - to.top) < 0.5 &&
+    Math.abs(from.width - to.width) < 0.5 &&
+    Math.abs(from.height - to.height) < 0.5
+  ) {
+    return;
+  }
+  const sx = to.width > 0 ? from.width / to.width : 1;
+  const sy = to.height > 0 ? from.height / to.height : 1;
+  const anim = el.animate(
+    [
+      { transform: `translate3d(${from.left}px, ${from.top}px, 0) scale(${sx}, ${sy})` },
+      { transform: `${transformFor(to)} scale(1, 1)` },
+    ],
+    { duration: ms, easing: EASE_CSS },
+  );
+  glideOf.set(el, { anim, from, to, start: performance.now(), ms });
+}
+
+/** The box as it is drawn this instant: its resting place, or a point
+ *  along a glide still running. */
+function currentBox(el: HTMLElement, resting: Box): Box {
+  const g = glideOf.get(el);
+  if (!g) return resting;
+  const x = (performance.now() - g.start) / g.ms;
+  if (x >= 1) return resting;
+  const k = ease(x);
+  const mix = (a: number, b: number): number => a + (b - a) * k;
+  return {
+    left: mix(g.from.left, g.to.left),
+    top: mix(g.from.top, g.to.top),
+    width: mix(g.from.width, g.to.width),
+    height: mix(g.from.height, g.to.height),
+  };
+}
+
+/** Fade and scale a box in from nothing. */
+export function popIn(el: HTMLElement, ms = 110): void {
+  if (motionReduced()) return;
+  el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' });
+}
+
+/** Fade a box out, then remove it. */
+export function fadeOutAndRemove(el: HTMLElement, ms = 140): void {
+  if (motionReduced() || !el.isConnected) {
+    el.remove();
+    return;
+  }
+  const a = el.animate([{ opacity: getComputedStyle(el).opacity }, { opacity: 0 }], { duration: ms, easing: 'ease-in', fill: 'forwards' });
+  a.onfinish = () => el.remove();
+  a.oncancel = () => el.remove();
+}
+
+/** The client rectangles of a document range, one per line of text.
+ *  The browser reports a rectangle per inline box; boxes on one line
+ *  are merged, so a span crossing bold and plain text is one bar. */
+export function lineRects(view: EditorView, from: number, to: number): DOMRect[] {
+  if (to <= from) return [];
+  let range: Range;
+  try {
+    const a = view.domAtPos(from, 1);
+    const b = view.domAtPos(to, -1);
+    range = document.createRange();
+    range.setStart(a.node, a.offset);
+    range.setEnd(b.node, b.offset);
+  } catch {
+    return [];
+  }
+  const out: DOMRect[] = [];
+  for (const r of range.getClientRects()) {
+    if (r.width < 0.5 || r.height < 1) continue;
+    const last = out[out.length - 1];
+    // Same line: the vertical middles sit within half a line of each
+    // other. Inline boxes on one line differ in height (bold, a larger
+    // run) but overlap heavily.
+    if (last) {
+      const midA = (last.top + last.bottom) / 2;
+      const midB = (r.top + r.bottom) / 2;
+      const tol = Math.min(last.height, r.height) / 2;
+      if (Math.abs(midA - midB) < tol) {
+        const left = Math.min(last.left, r.left);
+        const top = Math.min(last.top, r.top);
+        const right = Math.max(last.right, r.right);
+        const bottom = Math.max(last.bottom, r.bottom);
+        out[out.length - 1] = new DOMRect(left, top, right - left, bottom - top);
+        continue;
+      }
+    }
+    out.push(new DOMRect(r.left, r.top, r.width, r.height));
+  }
+  return out;
+}
+
+let probe: Range | null = null;
+
+/** The box of the one character after a document position, read
+ *  straight from the DOM. Null where that character is not text (an
+ *  image, the end of a block). Far cheaper than a hit test: it asks
+ *  about one text node, not the whole page. */
+export function charRectAfter(view: EditorView, pos: number): DOMRect | null {
+  let at: { node: Node; offset: number };
+  try {
+    at = view.domAtPos(pos, 1);
+  } catch {
+    return null;
+  }
+  let node: Node | null = at.node;
+  let offset = at.offset;
+  if (node.nodeType !== 3) {
+    node = node.childNodes[offset] ?? null;
+    offset = 0;
+    while (node && node.nodeType === 1) node = node.firstChild;
+    if (!node || node.nodeType !== 3) return null;
+  }
+  const text = node as Text;
+  if (offset >= text.length) return null;
+  probe ??= document.createRange();
+  probe.setStart(text, offset);
+  probe.setEnd(text, offset + 1);
+  const r = probe.getBoundingClientRect();
+  return r.height > 0 ? r : null;
+}
+
+/**
+ * The document position of the character under a point, searched for
+ * inside one textblock by bisection: characters run in reading order,
+ * so each probe of one character's box halves the range. About a dozen
+ * probes for a long paragraph.
+ *
+ * Returns null when the search meets something it cannot order (an
+ * inline image, a line of mixed text sizes that puts the point above
+ * one character and inside its neighbour). The caller then falls back
+ * to a hit test, so a wrong guess is never returned as an answer:
+ * the result is checked against the point before it is trusted.
+ */
+export function posAtPointIn(view: EditorView, from: number, to: number, x: number, y: number): number | null {
+  let lo = from;
+  let hi = to - 1;
+  if (hi < lo) return null;
+  let last: DOMRect | null = null;
+  let lastPos = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    const r = charRectAfter(view, mid);
+    if (!r) return null;
+    last = r;
+    lastPos = mid;
+    if (y < r.top) hi = mid - 1;
+    else if (y >= r.bottom) lo = mid + 1;
+    else if (x < r.left) hi = mid - 1;
+    else if (x >= r.right) lo = mid + 1;
+    else return mid;
+  }
+  // No character contains the point: it is in a gap between lines or
+  // past the end of one. The last probe is the nearest character; it
+  // is an answer only if it is on the point's line.
+  if (!last) return null;
+  const slack = last.height * 0.6;
+  if (y < last.top - slack || y > last.bottom + slack) return null;
+  return x >= last.right ? Math.min(to, lastPos + 1) : lastPos;
+}
