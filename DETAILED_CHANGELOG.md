@@ -5,6 +5,98 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Selecting and formatting without a pointer press
+
+Three features share one aim: a span can be underlined, emphasized or
+highlighted without ever holding a pointer button down while moving.
+All three end in an ordinary ProseMirror selection and an existing
+ribbon command (`applyUnderline`, `applyEmphasis`, `applyHighlight`), so
+toggling, the highlight-only-underlined filter, trailing-space trimming
+and automatic gap bridging apply unchanged, and no formatting logic is
+new.
+
+**Hover select** (`hover-select-ui.ts`, `hover-select-plugin.ts`,
+`hover-select-core.ts`) is an armed mode with four keys: precision,
+underline, emphasis, highlight. The first press of a format key anchors
+a span on the word under the pointer and commits to no format; the
+second applies that format. The span is the real selection, and plugin
+state holds what the selection cannot say: whether each end is a word
+or an exact point, the selection to restore on Esc, and the span last
+formatted (a second format key within the stacking window applies to
+it again). Every position is mapped through every transaction, since a
+hover span can stay open while a co-editor types above it, which a
+mouse drag never does. The keys are a mode-scoped overlay stored in
+settings, not ribbon commands, so the F-row preset does not collide
+with Cite, Underline, Emphasis and Highlight in the keybinding
+conflict check. They are read by a capture-phase window listener: the
+pane under the pointer takes the span, not the pane with focus.
+
+**The wheel** moves a pending span's far end one word per notch
+(`wheelStep`, over the unit scans in `text-units.ts`). It never rests on
+a space and does not leave the card. `WheelReader` decides whether a
+stream is a wheel's: line-mode deltas, whole multiples of 120 in the
+legacy `wheelDeltaY` field (which a notched wheel reports on every
+desktop platform, including a Mac mouse whose pixel deltas are small
+and accelerated), or pixel deltas of 50 or more with no sideways
+component. One event that fails marks the whole gesture as a
+trackpad's. The wheel listener has to be non-passive, so it is
+registered only while a span is pending.
+
+**Hat mode** (`hat-mode-ui.ts`, `hat-mode-plugin.ts`,
+`hat-mode-core.ts`) labels a window of one card's words with one letter
+each. Hats are a pure function of the card's text, the window's start
+and the alphabet (the 26 letters less any bound to a command as a bare
+key), so they hold still while the window does. They are drawn on the
+overlay layer, not as decorations, so moving the window touches no
+document DOM; the only decoration is a class on the card that opens its
+line spacing. The format keys are the user's own ribbon bindings.
+Marking inside a word is a pure function from the word, the marks so
+far and a key; letters that are not adjacent become a multi-range
+selection through the mechanism Ctrl/Cmd-click uses.
+
+**The precision key** (`precision-key.ts`) is one module-level flag read
+at the moment an end is placed. In `word-selection-plugin.ts` it is
+treated like the "Dragging selects whole words" setting being off, for
+as long as it is held, so it works on an ordinary drag too; its
+listeners exist only for the length of that drag, since the key may be
+a letter.
+
+**Drawing and frame cost.** Everything that follows the pointer is a
+box on a per-view overlay layer (`mode-overlay.ts`), a child of the
+element that holds the editor's content, so it scrolls with the text
+and shares its zoom. Boxes are placed with a transform and animated
+with the Web Animations API on `transform` and `opacity` only, which
+the compositor runs without the main thread. A pointer event stores
+two numbers; the work runs once per animation frame, only on a frame
+where something changed. Three things keep that frame cheap on a long
+file:
+
+- The word under the pointer is found by walking along the line from
+  the word it was last over, reading one neighbouring word's box per
+  word crossed. `posAtCoords` hit-tests the whole document (about
+  1.3 ms on a 500-card file, measured); a single box read is about a
+  tenth of that. A jump to another line bisects inside the paragraph
+  the pointer event already identified, and the hit test is the last
+  resort.
+- While the pointer glides, the far end on screen runs ahead of the
+  real selection. The span is the mode's own drawing, so nothing
+  visible waits; the selection is brought level when the pointer rests
+  for 70 ms or anything is about to read it (a key, the wheel, a
+  click).
+- A span that grows along a line gets a new edge on one bar from the
+  far word's box alone, with no measurement of the span.
+
+Measured in headless Chrome on a 500-card document: a glide along a
+line costs about 0.1 ms of scripting per frame at the median and 0.4
+to 0.7 ms at the 95th percentile, against 0.9 ms per frame for an
+ordinary mouse drag over the same path.
+
+The four modes that change what plain keys or the pointer mean (hover
+select, hat mode, Morph mode, the paintbrush) register with
+`armed-modes.ts`; arming one disarms the rest.
+
 ## 1.21.1 — 2026-12-16
 
 ### Toasts stay clear of the title strip

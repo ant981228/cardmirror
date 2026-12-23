@@ -53,10 +53,30 @@ export function motionReduced(): boolean {
 
 let geometryEpoch = 0;
 
-/** Say that boxes on screen may have moved: a scroll, a resize, a
- *  reflow. Layers re-read their own position after this. */
+/** Say that boxes on screen may have moved. Layers re-read their own
+ *  position after this. Scrolls and resizes are noticed here; a caller
+ *  that reflows text itself (an edit, a class that changes line
+ *  spacing) says so. */
 export function geometryChanged(): void {
   geometryEpoch++;
+}
+
+let watching = false;
+let sizeWatcher: ResizeObserver | null = null;
+
+/** A layer's remembered position is in window coordinates, so any
+ *  scroll or resize anywhere makes it stale. One passive listener for
+ *  the whole window covers every layer. */
+function watchGeometry(host: HTMLElement): void {
+  if (!watching && typeof window !== 'undefined') {
+    watching = true;
+    window.addEventListener('scroll', geometryChanged, { capture: true, passive: true });
+    window.addEventListener('resize', geometryChanged, { passive: true });
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    sizeWatcher ??= new ResizeObserver(geometryChanged);
+    sizeWatcher.observe(host);
+  }
 }
 
 export class OverlayLayer {
@@ -69,6 +89,7 @@ export class OverlayLayer {
     this.el.className = 'pmd-mode-layer';
     this.el.setAttribute('aria-hidden', 'true');
     this.host.appendChild(this.el);
+    watchGeometry(this.host);
   }
 
   /** False once the pane's DOM was rebuilt around the view. */
@@ -78,6 +99,7 @@ export class OverlayLayer {
 
   destroy(): void {
     this.el.remove();
+    sizeWatcher?.unobserve(this.host);
   }
 
   private cached: { left: number; top: number; scale: number } | null = null;

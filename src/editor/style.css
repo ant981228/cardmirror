@@ -679,6 +679,9 @@ button {
   --pmd-c-mode-hat-bg: var(--pmd-c-text-strong);
   --pmd-c-mode-hat-text: var(--pmd-c-bg);
   --pmd-c-mode-hat-picked: var(--pmd-c-accent);
+  /* Text set on a highlight-color swatch. The swatch is a document
+     color, bright in every theme, so its text is dark in every theme. */
+  --pmd-c-mode-on-swatch: #141414;
 
   /* Accent (primary action / brand) */
   --pmd-c-accent: #2563eb;
@@ -18720,7 +18723,9 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  border-radius: 4px;
+  /* A share of the box, not pixels: the box is sized against the
+     editor's zoom and the corners have to follow it. */
+  border-radius: 28%;
   font-family: var(--pmd-ui-font);
   font-weight: 800;
   line-height: 1;
@@ -18912,7 +18917,7 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
   padding: 0 4px;
   border-radius: 3px;
   background: var(--pmd-keycap-swatch);
-  color: var(--pmd-c-text-strong);
+  color: var(--pmd-c-mode-on-swatch);
 }
 .pmd-keydisplay-chip {
   align-self: center;
@@ -18943,6 +18948,7 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
 
 /* Settings: the hover-select keys editor. */
 .pmd-hoverkeys-editor {
+  align-items: flex-start;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;

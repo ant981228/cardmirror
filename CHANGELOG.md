@@ -5,6 +5,35 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **Hover select: format without dragging.** A new mode for anyone
+  whose hand objects to pressing and dragging, or who finds dragging on
+  a trackpad slow. Turn it on with Toggle Hover Select (F1), and the
+  pointer only hovers: point at a word and press a format key to start
+  a span, glide to the last word, and press the format you want. One
+  word is point, press, press. Pointing anywhere in a word is enough at
+  both ends. Four keys in a row do everything (a precision key, then
+  underline, emphasis and highlight), on the function keys or on the
+  home row, your choice in Settings → Accessibility. A bar at the
+  bottom of the pane shows what each key will do.
+- **Roll the wheel to extend.** In hover select, once a span is started,
+  each notch of the mouse wheel moves its end one word, so the pointer
+  can stay parked on the first word. A mouse button that sends the
+  highlight key makes it one-handed: button, roll, button.
+- **A precision key for exact ends.** Held, it makes the end of a
+  selection exact to the letter instead of a whole word. It is the
+  first hover select key (F8 by default), and it also works during an
+  ordinary click-and-drag with no mode on.
+- **Hat mode: cut a card from the keyboard alone.** Toggle Hat Mode
+  (Shift-F1) on a card puts a one-letter label on each word of a
+  stretch of it. Type a label to pick a word, a second to make it a
+  run, then your usual format key. The labels move on down the card as
+  you work. Enter goes inside a single word, where typing its letters
+  marks them, for partial-word marks like *prolif*eration.
+
 ## 1.21.1 — 2026-12-16
 
 ### Fixed

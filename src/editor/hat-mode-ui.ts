@@ -43,6 +43,7 @@ import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import {
   SpanPainter,
   charRectAfter,
+  geometryChanged,
   inkRange,
   lineRects,
   motionReduced,
@@ -349,11 +350,11 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
     clearDrawing();
     drawLayer = layer;
   }
-  // The layer's own position is re-read: the card's lines may have
-  // just opened.
-  const r0 = layer.el.getBoundingClientRect();
-  const w0 = layer.el.offsetWidth;
-  const f = { left: r0.left, top: r0.top, scale: w0 > 0 && r0.width > 0 ? r0.width / w0 : 1 };
+  // The card's lines may have just opened or closed, or an edit
+  // reflowed them: the layer's remembered position is not to be
+  // trusted across a render.
+  geometryChanged();
+  const f = layer.frame();
   const { hats } = currentHats(view, st);
   const inLetters = st.phase === 'letters' && !!st.first;
 
