@@ -3548,7 +3548,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hatModeOrder',
     label: 'Hat mode: order of the letters',
     description:
-      'Hat mode puts a one-letter label on each word of a stretch of a card, using the 21 letters the four fingers of the left hand and the right index finger reach (K, L and ; apply the formats, and I, O and P move the labels). Home row first hands out the easiest keys (A S D F J, then G H, then the rows above and below) to the first words, which are usually the next ones you want. Alphabetical hands the same letters out in A to Z order.',
+      'Hat mode puts a one-letter label on each word of a stretch of a card, using the 21 letters the four fingers of the left hand and the right index finger reach (K, L and ; apply the formats, I and O move the labels, and P goes back to your last format). Home row first hands out the easiest keys (A S D F J, then G H, then the rows above and below) to the first words, which are usually the next ones you want. Alphabetical hands the same letters out in A to Z order.',
     kind: 'hatModeOrder',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -3578,7 +3578,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hatModeWheel',
     label: 'Hat mode: the wheel',
     description:
-      'Moves the labels: each notch moves the labelled stretch forward or back, as the < and > keys do, and the page follows so the labels stay about a third of the way down the pane. The page cannot then be scrolled by the wheel while hat mode is on. Scrolls the page: the wheel scrolls as usual and the labels stay where they are; I brings them back into view and O moves them to what is on screen.',
+      'Moves the labels: each notch moves the labelled stretch forward or back, as O and I do, and the page follows so the labels stay about a third of the way down the pane. The page cannot then be scrolled by the wheel while hat mode is on. Scrolls the page: the wheel scrolls as usual and the labels stay where they are; the apostrophe key brings them back into view and the slash key moves them to what is on screen.',
     kind: 'hatModeWheel',
     category: 'accessibility',
     section: 'Selecting without dragging',

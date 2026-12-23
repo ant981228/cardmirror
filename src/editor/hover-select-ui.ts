@@ -598,7 +598,9 @@ function frame(now: number): void {
     if (target && !target.beyond) showLens(target);
     else hideLens(false);
   }
-  dockDisplay(under ?? sv ?? focusedView());
+  // With the pointer outside every pane and none focused, the bar still
+  // needs a pane to sit in.
+  dockDisplay(under ?? sv ?? focusedView() ?? views.values().next().value ?? null);
   syncDisplay();
 }
 

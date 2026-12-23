@@ -16678,6 +16678,11 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   width: max-content;
   box-shadow: 0 8px 28px var(--pmd-c-mode-panel-shadow);
 }
+/* It steps up over the pill trays when it would cover them, and back
+   down when they go. */
+.pmd-keydisplay {
+  transition: bottom 140ms ease-out;
+}
 .pmd-keydisplay[hidden] {
   display: none;
 }
@@ -16949,6 +16954,7 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
 }
 
 :root[data-motion="reduce"] .pmd-hover-lens,
+:root[data-motion="reduce"] .pmd-keydisplay,
 :root[data-motion="reduce"] .pmd-keycap,
 :root[data-motion="reduce"] .pmd-keycap-key {
   transition: none;
@@ -16959,6 +16965,7 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
 }
 @media (prefers-reduced-motion: reduce) {
   .pmd-hover-lens,
+  .pmd-keydisplay,
   .pmd-keycap,
   .pmd-keycap-key {
     transition: none;

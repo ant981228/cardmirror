@@ -684,7 +684,7 @@ const LESSONS: Lesson[] = [
     title: 'Hat mode',
     intro: () =>
       `No pointer at all. A stretch of words in one card gets a one-letter label each, a "hat". The hats are the letters your left hand and right index finger reach; the rest of the right hand formats. Type a hat to pick a word, a second hat to make it a run, then a format key.` +
-      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> clear · <kbd>,</kbd> <kbd>.</kbd> or the wheel move the labels</div>`,
+      `<div class="demo-keys">letters pick words · ${HAT_KEYS} · <kbd>Space</kbd> clear · <kbd>I</kbd> <kbd>O</kbd> or the wheel move the labels</div>`,
     enter: ensureHat,
     tasks: [
       {
@@ -723,14 +723,14 @@ const LESSONS: Lesson[] = [
       },
       {
         id: 'clear',
-        text: () => `Pick some formatted words again (<kbd>,</kbd> moves the labels back to them) and press <kbd>Space</kbd>: their underlining and emphasis are cleared.`,
+        text: () => `Pick some formatted words again (<kbd>I</kbd> moves the labels back to them) and press <kbd>Space</kbd>: their underlining and emphasis are cleared.`,
         done: (ev) => ev.type === 'hat-commit' && ev.clear,
         watch: async () => {
           await tap('a');
           await tap('d');
           await tap('k');
           await sleep(300);
-          await tap(',', { label: '<' });
+          await tap('i');
           await tap('a');
           await tap('d');
           await tap(' ');
@@ -738,14 +738,14 @@ const LESSONS: Lesson[] = [
       },
       {
         id: 'window',
-        text: () => `Move the labels with <kbd>.</kbd> (forward) and <kbd>,</kbd> (back), the keys marked &gt; and &lt;, or roll the wheel. The page follows, so the labels stay in the same place on screen.`,
+        text: () => `Move the labels with <kbd>O</kbd> (forward) and <kbd>I</kbd> (back), the keys right above K and L, or roll the wheel. The page follows, so the labels stay in the same place on screen.`,
         done: (ev) => ev.type === 'hat-window',
         watch: async () => {
-          await tap('.', { label: '>' });
+          await tap('o');
           await sleep(400);
-          await tap('.', { label: '>' });
+          await tap('o');
           await sleep(400);
-          await tap(',', { label: '<' });
+          await tap('i');
         },
       },
       {
@@ -755,7 +755,7 @@ const LESSONS: Lesson[] = [
         watch: async () => {
           for (let i = 0; i < 14; i++) {
             const before = hatStateOf(view.state).card?.from;
-            await tap('.', { label: '>', hold: 90 });
+            await tap('o', { hold: 90 });
             if (hatStateOf(view.state).card?.from !== before) break;
           }
         },
@@ -768,8 +768,8 @@ const LESSONS: Lesson[] = [
           await tap('a');
           await tap('s');
           await tap('k');
-          await tap('.', { label: '>' });
-          await tap('.', { label: '>' });
+          await tap('o');
+          await tap('o');
           await sleep(300);
           await tap('p');
         },
@@ -799,7 +799,7 @@ const LESSONS: Lesson[] = [
       },
     ],
     footer: () =>
-      `Your usual format keys (<kbd>F9</kbd>, <kbd>F10</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd> in CardMirror) work in hat mode as well. With the wheel set to scroll the page instead, <kbd>I</kbd> brings the view back to the labels and <kbd>O</kbd> puts the labels on what is on screen. <button type="button" class="demo-link" data-act="hat-enter">Enter hat mode again</button>`,
+      `Your usual format keys (<kbd>F9</kbd>, <kbd>F10</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd> in CardMirror) work in hat mode as well. With the wheel set to scroll the page instead, <kbd>'</kbd> brings the view back to the labels and <kbd>/</kbd> puts the labels on what is on screen. <button type="button" class="demo-link" data-act="hat-enter">Enter hat mode again</button>`,
   },
 ];
 

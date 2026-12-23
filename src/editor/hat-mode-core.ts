@@ -14,7 +14,8 @@ import type { TextBlock } from './text-units.js';
 /** The letters that can be hats: the ones the four fingers of the
  *  left hand and the index finger of the right reach. The rest of the
  *  right hand is kept for the mode's own keys: K, L and ; apply
- *  formats, and I, O and P move the labels. Easiest keys first: the
+ *  formats, I and O move the labels and P returns them to the last
+ *  format. Easiest keys first: the
  *  five home positions, the two home-row stretches, then the row above
  *  and the row below. */
 const HOME_ROW_FIRST = 'asdfjghqwerutyzxcvmnb';

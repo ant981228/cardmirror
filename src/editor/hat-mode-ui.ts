@@ -8,9 +8,9 @@
  * The keyboard is split by hand. Hats are the letters the left hand's
  * four fingers and the right index finger reach; the rest of the right
  * hand is the mode's own keys: K, L and ; apply underline, emphasis
- * and highlight, Space clears, comma and full stop (the keys marked
- * < and >) move the labels, and I, O and P bring the labels and the
- * view back together. The user's ordinary format keys work as well.
+ * and highlight, Space clears, I and O (the keys above K and L) move
+ * the labels back and forward, and P returns them to the words last
+ * formatted. The user's ordinary format keys work as well.
  *
  * This module is the mode's controller: it enters and leaves the mode
  * on a card, reads keys and the wheel, draws the hats and runs the
@@ -767,6 +767,8 @@ function onKeyDown(e: KeyboardEvent): void {
       consume(e);
       move(view, st, 'home');
       return;
+    // Comma and full stop (marked < and >) move the labels as I and O
+    // do; they are a stretch from K and L, so they are the spare pair.
     case ',':
     case '<':
       consume(e);
@@ -776,6 +778,14 @@ function onKeyDown(e: KeyboardEvent): void {
     case '>':
       consume(e);
       move(view, st, 'next');
+      return;
+    case "'":
+      consume(e);
+      anchorWindow(view);
+      return;
+    case '/':
+      consume(e);
+      windowToView(view, st);
       return;
   }
   if (e.key.length !== 1) return;
@@ -796,11 +806,11 @@ function onKeyDown(e: KeyboardEvent): void {
       return;
     }
     if (c === 'i') {
-      anchorWindow(view);
+      move(view, st, 'prev');
       return;
     }
     if (c === 'o') {
-      windowToView(view, st);
+      move(view, st, 'next');
       return;
     }
     if (c === 'p') {
@@ -961,7 +971,7 @@ function neighbourCard(doc: PMNode, card: { from: number; to: number }, dir: 1 |
   return found;
 }
 
-/** O: put the labels on what is on screen, at the line where the
+/** Slash: put the labels on what is on screen, at the line where the
  *  window is held. */
 function windowToView(view: EditorView, st: HatModeState): void {
   const scroller = scrollerOf(view);
@@ -1195,14 +1205,14 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
   } else {
     caps = [
       { key: 'A–Z', action: 'Pick a word', tone: 'precision' },
-      { key: '<  >', action: 'Move labels' },
+      { key: 'I  O', action: 'Move labels' },
       ...formatCaps,
     ];
     hint = again
       ? 'Press another format to add it to the same words, or a letter for the next span.'
       : wheel
-        ? 'Type the letter over a word to pick it. The wheel or < > moves the labels; P goes back to your last format.'
-        : 'Type the letter over a word to pick it. < > moves the labels; I shows them, O puts them here, P goes to your last format.';
+        ? 'Type the letter over a word to pick it. The wheel, or I and O, moves the labels; P goes back to your last format.'
+        : "Type the letter over a word to pick it. I and O move the labels; ' shows them, / puts them here, P goes to your last format.";
   }
   display.update({ title: 'Hat mode', note: 'Typing off', caps, hint });
   void view;

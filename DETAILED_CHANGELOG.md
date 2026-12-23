@@ -143,9 +143,10 @@ span pending and puts the reason on the bar (`ModeKeyDisplay.flash`).
 
 **Hat mode's keyboard.** Hats are 21 letters (the left hand's fifteen
 and the right index finger's six); K, L and ; are format keys, Space
-runs `clearToNormal`, comma and full stop move the window, and I, O
-and P are the view-to-window, window-to-view and window-to-last-format
-jumps. While letters of a word are being marked every letter key marks,
+runs `clearToNormal`, I and O (above K and L) move the window back
+and forward, with comma and full stop as a spare pair, P is the
+window-to-last-format jump, and apostrophe and slash are the
+view-to-window and window-to-view jumps. While letters of a word are being marked every letter key marks,
 so a second Enter ends the marking (`lettersDone` in the plugin state)
 before K or L can format. `moveWindow('prev')` now lands on the window
 whose own `next` is the one being left, so a step back undoes a step
@@ -161,6 +162,14 @@ glide is the mode's own (an exponential approach on
 smooth scrolling restarts on every call and lags a wheel. With the
 wheel set to move the labels, a non-passive wheel listener exists for
 as long as the mode does.
+
+**The key display and the pill trays.** The bar is fixed at the bottom
+of its pane, and in a narrow window it is wide enough to reach the pill
+trays in the pane's bottom corners. On every reposition it is tested
+against each visible pill and lifted to just above any it would cover.
+The trays are made lazily, moved by inline style and their pills hidden
+by attribute, so the bar follows them with a mutation observer on the
+trays alone, for as long as it is shown.
 
 **Text entry on macOS** (`typing-surface.ts`). macOS raises its
 accented-letter menu when a letter key is held over an editable field,

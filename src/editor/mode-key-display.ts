@@ -5,8 +5,10 @@
  * them, and it can be hidden once the keys are in the fingers.
  *
  * The display never takes focus, and the pointer passes through all of
- * it except its two small buttons (settings, and the way out of the
- * mode). With the caps turned off in Settings it shrinks to the mode's
+ * it except its small buttons (settings, and the way out of the mode).
+ * It sits at the bottom of the pane, and moves up to clear the pill
+ * trays in the pane's bottom corners (Send, Receive and the rest)
+ * whenever it is wide enough to reach them. With the caps turned off in Settings it shrinks to the mode's
  * name and those buttons, so an armed mode is never invisible. It owns
  * the polite live region through which the modes announce state
  * changes to screen readers.
@@ -56,6 +58,12 @@ export interface KeyDisplayActions {
 }
 
 const PRESS_MS = 150;
+/** The pill trays in the bottom corners of the editor area. */
+const TRAYS = '.pmd-pill-tray, .pmd-pill-tray-right';
+/** Clear space kept between the display and a pill, and between the
+ *  display and the bottom of its pane. */
+const PILL_GAP = 8;
+const PANE_GAP = 14;
 /** How long a flashed message replaces the hint line. */
 const FLASH_MS = 2400;
 
@@ -138,24 +146,91 @@ export class ModeKeyDisplay {
     this.host = host;
     if (!host) return;
     if (typeof ResizeObserver !== 'undefined') {
+      // The pane and the display itself (its caps change) decide where
+      // it can sit; so do the pills, which `watchTrays` follows.
       this.observer = new ResizeObserver(() => this.reposition());
       this.observer.observe(host);
+      this.observer.observe(this.root);
     }
     this.reposition();
+  }
+
+  private trayWatch: MutationObserver | null = null;
+  private watched = new Set<Element>();
+  private trayFrame = 0;
+
+  /**
+   * Follow the pill trays for as long as the display is shown. A tray
+   * is made the first time a pill is needed, is moved by inline styles
+   * when the layout changes, and its pills show and hide by attribute,
+   * none of which a size observer sees. The trays are small and change
+   * rarely, so watching their subtrees costs nothing while the user
+   * works; the document's own mutations are not watched.
+   */
+  private watchTrays(on: boolean): void {
+    this.trayWatch?.disconnect();
+    this.trayWatch = null;
+    this.watched.clear();
+    cancelAnimationFrame(this.trayFrame);
+    this.trayFrame = 0;
+    if (!on || typeof MutationObserver === 'undefined') return;
+    const watch = new MutationObserver(() => {
+      this.adoptTrays();
+      if (this.trayFrame === 0) {
+        this.trayFrame = requestAnimationFrame(() => {
+          this.trayFrame = 0;
+          this.reposition();
+        });
+      }
+    });
+    this.trayWatch = watch;
+    // New trays are appended to the body, or to a pane's own element.
+    watch.observe(document.body, { childList: true });
+    this.adoptTrays();
+  }
+
+  private adoptTrays(): void {
+    if (!this.trayWatch) return;
+    for (const tray of document.querySelectorAll(TRAYS)) {
+      if (this.watched.has(tray)) continue;
+      this.watched.add(tray);
+      this.trayWatch.observe(tray, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    }
   }
 
   private reposition(): void {
     if (!this.host || !this.visible) return;
     const r = this.host.getBoundingClientRect();
-    this.root.style.left = `${Math.round(r.left + r.width / 2)}px`;
-    this.root.style.bottom = `${Math.max(0, Math.round(window.innerHeight - r.bottom)) + 14}px`;
+    const centre = Math.round(r.left + r.width / 2);
+    this.root.style.left = `${centre}px`;
     this.root.style.maxWidth = `${Math.max(240, Math.round(r.width - 24))}px`;
+    let bottom = Math.max(0, Math.round(window.innerHeight - r.bottom)) + PANE_GAP;
+    // Where the display would sit, against every pill on screen: one
+    // it would cover lifts it to just above that pill.
+    const width = this.root.offsetWidth;
+    const height = this.root.offsetHeight;
+    const left = centre - width / 2 - PILL_GAP;
+    const right = centre + width / 2 + PILL_GAP;
+    for (const tray of document.querySelectorAll(TRAYS)) {
+      for (const pill of tray.children) {
+        const p = pill.getBoundingClientRect();
+        if (p.width === 0 || p.height === 0) continue;
+        if (p.right <= left || p.left >= right) continue;
+        const top = window.innerHeight - bottom - height;
+        if (p.bottom <= top - PILL_GAP || p.top >= window.innerHeight - bottom + PILL_GAP) continue;
+        bottom = Math.max(bottom, Math.round(window.innerHeight - p.top) + PILL_GAP);
+      }
+    }
+    this.root.style.bottom = `${bottom}px`;
   }
 
   show(on: boolean): void {
     if (this.visible === on) return;
     this.visible = on;
     this.root.hidden = !on;
+    if (on) window.addEventListener('resize', this.onWindowResize, { passive: true });
+    else window.removeEventListener('resize', this.onWindowResize);
+    this.watchTrays(on);
     if (on) {
       this.reposition();
       if (!motionReduced()) {
@@ -206,6 +281,8 @@ export class ModeKeyDisplay {
     if (this.flashTimer === 0) this.showHint();
     if (this.tallyPanel && !this.tallyPanel.hidden) this.fillTally();
   }
+
+  private onWindowResize = (): void => this.reposition();
 
   private showHint(): void {
     this.hintEl.classList.remove('is-flash');
@@ -313,6 +390,8 @@ export class ModeKeyDisplay {
 
   destroy(): void {
     window.clearTimeout(this.flashTimer);
+    window.removeEventListener('resize', this.onWindowResize);
+    this.watchTrays(false);
     this.observer?.disconnect();
     for (const t of this.pressTimers) window.clearTimeout(t);
     this.root.remove();

@@ -1095,13 +1095,15 @@ same words, press it straight after the first. Your usual format keys
 (F9, F10, F11, F12 unless you have rebound them) work as well, and any
 other command that acts on a selection works on a picked span too.
 
-**Moving the hats.** **.** moves them forward to the next stretch of
-words and **,** back (the keys marked > and <); **↓** and **↑** go to
-the next or previous paragraph, **Home** to the start of the card. A
+**Moving the hats.** **O** moves them forward to the next stretch of
+words and **I** back: the two keys right above K and L, so the same
+fingers reach up for them. (**.** and **,** do the same.) **↓** and
+**↑** go to the next or previous paragraph, **Home** to the start of
+the card. A
 step back undoes a step forward exactly. Past the end of a card the
 hats carry on into the next card, and past the start into the one
 before; clicking in another card moves them there. A run can start in
-one stretch and end in the next: first hat, **.**, last hat.
+one stretch and end in the next: first hat, **O**, last hat.
 
 The stretch with the hats is always held in the same place, about a
 third of the way down the pane: when the hats move, the page glides to
@@ -1109,15 +1111,13 @@ keep them there, so you never look for them. The mouse wheel moves the
 hats too, a stretch per notch, which makes it the way to scroll while
 the mode is on. If you would rather the wheel scrolled the page freely
 and left the hats where they are, set **Hat mode: the wheel** to
-*Scrolls the page*. Three keys then bring the hats and the view back
-together:
+*Scrolls the page*. Two keys then bring the hats and the view back
+together: **'** (apostrophe) brings the view to the hats, and **/**
+puts the hats on what is on screen.
 
-- **I** brings the view to the hats.
-- **O** puts the hats on what is on screen.
-- **P** puts the hats back on the words you formatted last, in
-  whichever card they are. Before you have formatted anything, it goes
-  to the last formatted words in the card, which is where work on it
-  left off.
+**P** puts the hats back on the words you formatted last, in whichever
+card they are. Before you have formatted anything, it goes to the last
+formatted words in the card, which is where work on it left off.
 
 **Inside a word.** With one word picked, press **Enter** to mark part
 of it, then type the letters you want:
