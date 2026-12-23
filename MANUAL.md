@@ -947,8 +947,15 @@ the second format key right after the first without moving the
 pointer; the bar ticks off each one.
 
 **Esc** drops a span you have started and puts the cursor back where
-it was. It never turns the mode off: only the key that turned it on
-does, or the × on the bar.
+it was, and so does **Q**, which is there so the hand does not have to
+reach. (Q does this only while a span is open; the rest of the time it
+is an ordinary key.) Neither turns the mode off: only the key that
+turned it on does, or the × on the bar.
+
+On the bar, the letter on each format key is drawn in its format: the
+underline key underlined, the emphasis key in a box, the highlight key
+on your current highlight color. That is how to tell the three apart
+while all of them read "Start".
 
 **The four keys** sit in a row for four fingers, always in this
 order: precision, underline, emphasis, highlight. Choose them under
@@ -1091,7 +1098,11 @@ place: **K**, **L** and **;** apply underline, emphasis and highlight.
   (what F12 does to a selection).
 
 One word is two keys; a run is three. To add a second format to the
-same words, press it straight after the first. Your usual format keys
+same words, press it straight after the first. **Undo** after a format
+takes you back to the moment before the format key: the same words
+picked (or the same letters marked), the hats where they were, and
+every key working on them, so the wrong format is undo and the right
+key. Your usual format keys
 (F9, F10, F11, F12 unless you have rebound them) work as well, and any
 other command that acts on a selection works on a picked span too.
 

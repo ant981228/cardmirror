@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
+import { history, undo } from 'prosemirror-history';
 import { schema, newHeadingId } from '../../src/schema/index.js';
 import {
   CHUNK_MAX_WORDS,
@@ -435,5 +436,87 @@ describe('plugin state for the additions', () => {
     expect(hatStateOf(view.state).lettersDone).toBe(false);
     view.dispatch(withHatMeta(view.state.tr, { type: 'letters', letters: null }));
     expect(hatStateOf(view.state)).toMatchObject({ phase: 'span', lettersDone: false });
+  });
+
+  it('hat mode goes back to the picked span when a format is undone', () => {
+    const card0 = schema.nodes['card']!.createChecked(null, [
+      schema.nodes['tag']!.create({ id: newHeadingId() }, schema.text('Tag line')),
+      schema.nodes['card_body']!.create(null, schema.text('alpha bravo charlie delta echo')),
+    ]);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const view = new EditorView(container, {
+      state: EditorState.create({ doc: schema.nodes['doc']!.create(null, [card0]), plugins: [hatModePlugin(), history()] }),
+    });
+    const card = { from: 0, to: view.state.doc.child(0).nodeSize };
+    const at = posOf(view, 'alpha');
+    view.dispatch(withHatMeta(view.state.tr, { type: 'enter', card, windowStart: at }));
+    const pick = (a: string, b: string) => {
+      const first = { from: posOf(view, a), to: posOf(view, a) + a.length };
+      const far = { from: posOf(view, b), to: posOf(view, b) + b.length };
+      view.dispatch(
+        withHatMeta(view.state.tr.setSelection(TextSelection.create(view.state.doc, first.from, far.to)), { type: 'pick', first, far }),
+      );
+    };
+    // A format, as the controller applies one: the marks, the selection
+    // collapsed to the end, the window moved on, and the way back.
+    const format = (markName: string, advanceTo: string) => {
+      const st = hatStateOf(view.state);
+      const sel = view.state.selection;
+      const span = { from: sel.from, to: sel.to };
+      const tr = view.state.tr.addMark(span.from, span.to, schema.marks[markName]!.create(markName === 'highlight' ? { color: 'yellow' } : null));
+      tr.setSelection(TextSelection.create(tr.doc, span.to));
+      view.dispatch(
+        withHatMeta(tr, { type: 'commit', span, windowStart: posOf(view, advanceTo), undo: { to: st, before: view.state.doc } }),
+      );
+      return span;
+    };
+
+    pick('bravo', 'charlie');
+    const picked = hatStateOf(view.state);
+    const span = format('underline_mark', 'delta');
+    expect(hatStateOf(view.state)).toMatchObject({ phase: 'committed', windowStart: posOf(view, 'delta') });
+
+    undo(view.state, view.dispatch);
+    const back = hatStateOf(view.state);
+    expect(back).toBe(picked);
+    expect(back).toMatchObject({ phase: 'span', windowStart: at });
+    expect(view.state.doc.textBetween(back.first!.from, back.far!.to)).toBe('bravo charlie');
+    // The selection the history restored is the span, so a format key
+    // has something to act on.
+    expect(view.state.selection.from).toBe(span.from);
+    expect(view.state.selection.to).toBe(span.to);
+
+    // Two formats on the same words, then two undos: first back to
+    // "formatted once", then back to the picked span.
+    format('underline_mark', 'delta');
+    const once = hatStateOf(view.state);
+    view.dispatch(
+      withHatMeta(view.state.tr.setSelection(TextSelection.create(view.state.doc, span.from, span.to)), {
+        type: 'commit',
+        span,
+        windowStart: once.windowStart,
+      }),
+    );
+    const st2 = hatStateOf(view.state);
+    const tr2 = view.state.tr.addMark(span.from, span.to, schema.marks['highlight']!.create({ color: 'yellow' }));
+    tr2.setSelection(TextSelection.create(tr2.doc, span.to));
+    // Kept apart from the first format in the history, as two key
+    // presses more than half a second apart are.
+    tr2.setMeta('addToHistory', true).setTime(Date.now() + 5000);
+    view.dispatch(withHatMeta(tr2, { type: 'commit', span, windowStart: once.windowStart, undo: { to: once, before: view.state.doc } }));
+    expect(st2.phase).toBe('committed');
+    undo(view.state, view.dispatch);
+    expect(hatStateOf(view.state)).toBe(once);
+    undo(view.state, view.dispatch);
+    expect(hatStateOf(view.state)).toBe(picked);
+
+    // An undo of something else does not disturb the mode.
+    pick('delta', 'echo');
+    const other = hatStateOf(view.state);
+    view.dispatch(view.state.tr.insertText('ZZ ', posOf(view, 'Tag')).setTime(Date.now() + 20000));
+    undo(view.state, view.dispatch);
+    expect(hatStateOf(view.state).phase).not.toBe('committed');
+    expect(hatStateOf(view.state).undo).toBe(other.undo);
   });
 });

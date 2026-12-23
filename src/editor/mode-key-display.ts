@@ -31,6 +31,14 @@ export interface KeyCapModel {
   swatch?: string | null;
   /** Which family of format the cap stands for; styles its accent. */
   tone?: 'precision' | 'underline' | 'emphasis' | 'highlight' | 'plain';
+  /** The format this key applies, drawn on the key's own letter: an
+   *  underline, a box, or the highlight color. Set whatever the action
+   *  currently says, so a key that reads "Start" still shows what a
+   *  second press of it would do. */
+  format?: 'underline' | 'emphasis' | 'highlight';
+  /** The highlight color for a `highlight` key, as CSS. Null when the
+   *  pen is set to no highlight. */
+  formatColor?: string | null;
 }
 
 export interface KeyDisplayModel {
@@ -259,15 +267,24 @@ export class ModeKeyDisplay {
         el.className = 'pmd-keycap';
         const key = document.createElement('kbd');
         key.className = 'pmd-keycap-key';
+        // The letter is its own element so that a format can be drawn
+        // on it without touching the cap around it.
+        const glyph = document.createElement('span');
+        glyph.className = 'pmd-keycap-glyph';
+        key.appendChild(glyph);
         const action = document.createElement('span');
         action.className = 'pmd-keycap-action';
         el.append(key, action);
         this.capsEl.appendChild(el);
         this.capEls[i] = el;
       }
-      const key = el.firstElementChild as HTMLElement;
+      const key = el.firstElementChild!.firstElementChild as HTMLElement;
       const action = el.lastElementChild as HTMLElement;
       if (key.textContent !== cap.key) key.textContent = cap.key;
+      el.dataset.format = cap.format ?? '';
+      if (cap.format === 'highlight' && cap.formatColor) el.style.setProperty('--pmd-keycap-ink', cap.formatColor);
+      else el.style.removeProperty('--pmd-keycap-ink');
+      el.classList.toggle('has-ink', cap.format === 'highlight' && !!cap.formatColor);
       if (action.textContent !== cap.action) action.textContent = cap.action;
       el.dataset.state = cap.state ?? 'normal';
       el.dataset.tone = cap.tone ?? 'plain';

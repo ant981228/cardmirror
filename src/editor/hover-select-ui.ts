@@ -996,6 +996,14 @@ function onKeyDown(e: KeyboardEvent): void {
     else endStacking();
     return;
   }
+  // Q drops an open span as Esc does, without the reach. Only while a
+  // span is open, when nothing types anyway: at any other time Q is
+  // whatever it usually is.
+  if (phase === 'pending' && !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'q' || e.key === 'Q')) {
+    consume(e);
+    if (!e.repeat) dropSpan(true);
+    return;
+  }
   if (phase === 'stacking' && !isModifierKey(e)) endStacking();
   if (isTypingKey(k) && typingLocked(slots, phase === 'pending')) {
     consume(e);
@@ -1545,6 +1553,9 @@ function syncDisplay(): void {
       state: stackApplied.has(s) ? 'done' : dim ? 'dim' : 'normal',
       tone: formats ? f.tone : 'plain',
       swatch: formats && s === 3 ? hl : null,
+      // The key wears its format even while it only says "Start".
+      format: f.tone,
+      formatColor: s === 3 ? hl : null,
     });
   }
   // The chunk key is the fifth cap, and only while it means something.
@@ -1568,8 +1579,8 @@ function syncDisplay(): void {
     hint:
       phase === 'pending'
         ? dwells
-          ? 'Glide or roll to the last word, then press a format or rest there. Esc drops the span.'
-          : 'Glide or roll to the last word, then press a format. Esc drops the span.'
+          ? 'Glide or roll to the last word, then press a format or rest there. Q or Esc drops the span.'
+          : 'Glide or roll to the last word, then press a format. Q or Esc drops the span.'
         : phase === 'stacking'
           ? nudges && wheelOn
             ? 'Press another format to add it, or roll the wheel to move the end of these words.'

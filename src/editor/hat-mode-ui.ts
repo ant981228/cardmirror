@@ -51,7 +51,7 @@ import {
   type Hat,
   type Word,
 } from './hat-mode-core.js';
-import { hatStateOf, setHatViewHooks, withHatMeta, type HatModeState } from './hat-mode-plugin.js';
+import { hatStateOf, setHatViewHooks, withHatMeta, type HatModeState, type HatUndoPoint } from './hat-mode-plugin.js';
 import { WheelReader, countWords } from './hover-select-core.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import {
@@ -122,6 +122,9 @@ let deps: HatModeDeps | null = null;
 let active: EditorView | null = null;
 let display: ModeKeyDisplay | null = null;
 let applied = new Set<number>();
+/** The formats ticked on the bar at each state a format was applied
+ *  from, for when an undo returns to it. */
+const appliedAt = new WeakMap<HatModeState, Set<number>>();
 
 export function configureHatMode(d: HatModeDeps): void {
   deps = d;
@@ -167,7 +170,14 @@ setHatViewHooks({
         return;
       }
     }
-    if (st !== hatStateOf(prev) || view.state.doc !== prev.doc) render(view, st, hatStateOf(prev));
+    const was = hatStateOf(prev);
+    // An undo put the mode back where a format was applied from: the
+    // ticks on the bar go back with it, and so does the page.
+    let restored = false;
+    for (let u = was.undo; u && !restored; u = u.to.undo) restored = u.to === st;
+    if (restored) applied = new Set(appliedAt.get(st) ?? []);
+    if (st !== was || view.state.doc !== prev.doc) render(view, st, was);
+    if (restored) anchorWindow(view);
   },
   detach(view) {
     // A plugin view is also destroyed when a pane's plugins are rebuilt
@@ -622,8 +632,16 @@ function render(view: EditorView, st: HatModeState, was: HatModeState | null): v
 }
 
 /** Where the page is gliding to. The position is kept as a fraction,
- *  since a scroll position read back from the element is rounded. */
-let glide: { scroller: HTMLElement; pos: number; target: number; raf: number; last: number } | null = null;
+ *  since a scroll position read back from the element is rounded;
+ *  `wrote` is what the element was last given, so that a scroll from
+ *  anywhere else (the user's wheel, the mode holding a word still
+ *  while a card's lines open) can be told from the glide's own. */
+let glide: { scroller: HTMLElement; pos: number; target: number; raf: number; last: number; wrote: number } | null = null;
+
+/** Whether the scroller is still where the glide last put it. */
+function glideOwnsScroll(g: NonNullable<typeof glide>): boolean {
+  return Math.abs(g.scroller.scrollTop - g.wrote) <= 1.5;
+}
 
 function stopGlide(): void {
   if (!glide) return;
@@ -642,22 +660,28 @@ function glideTo(scroller: HTMLElement, target: number): void {
     scroller.scrollTop = to;
     return;
   }
-  if (glide && glide.scroller === scroller) {
+  if (glide && glide.scroller === scroller && glideOwnsScroll(glide)) {
     glide.target = to;
     return;
   }
   stopGlide();
-  const g = { scroller, pos: scroller.scrollTop, target: to, raf: 0, last: performance.now() };
+  const g = { scroller, pos: scroller.scrollTop, target: to, raf: 0, last: performance.now(), wrote: scroller.scrollTop };
   const step = (now: number): void => {
-    const dt = Math.min(64, now - g.last);
-    g.last = now;
-    g.pos += (g.target - g.pos) * (1 - Math.exp(-dt / GLIDE_MS));
-    if (Math.abs(g.target - g.pos) < 0.5) {
-      scroller.scrollTop = g.target;
+    // Something else moved the page: it is theirs now.
+    if (!glideOwnsScroll(g)) {
       if (glide === g) glide = null;
       return;
     }
-    scroller.scrollTop = g.pos;
+    const dt = Math.min(64, now - g.last);
+    g.last = now;
+    g.pos += (g.target - g.pos) * (1 - Math.exp(-dt / GLIDE_MS));
+    const done = Math.abs(g.target - g.pos) < 0.5;
+    scroller.scrollTop = done ? g.target : g.pos;
+    g.wrote = scroller.scrollTop;
+    if (done) {
+      if (glide === g) glide = null;
+      return;
+    }
     g.raf = requestAnimationFrame(step);
   };
   g.raf = requestAnimationFrame(step);
@@ -675,10 +699,11 @@ function anchorWindow(view: EditorView): void {
   if (!a) return;
   const r = scroller.getBoundingClientRect();
   const dy = a.top - (r.top + r.height * WINDOW_AT);
-  // Measured from where the page is now, which mid-glide is not where
-  // it was last told to be.
-  const base = glide && glide.scroller === scroller ? glide.pos : scroller.scrollTop;
-  if (Math.abs(dy) < 1 && !glide) return;
+  // Measured from where the page is now: mid-glide that is the glide's
+  // own fractional position, unless something else has scrolled since.
+  const gliding = !!glide && glide.scroller === scroller && glideOwnsScroll(glide);
+  const base = gliding ? glide!.pos : scroller.scrollTop;
+  if (Math.abs(dy) < 1 && !gliding) return;
   glideTo(scroller, base + dy);
 }
 
@@ -1144,7 +1169,13 @@ function advancedStart(view: EditorView, st: HatModeState, end: number): number 
   return next ? next.from : st.windowStart;
 }
 
-function runCollapsed(view: EditorView, format: number, span: { from: number; to: number }, windowStart: number): boolean {
+function runCollapsed(
+  view: EditorView,
+  format: number,
+  span: { from: number; to: number },
+  windowStart: number,
+  undo: HatUndoPoint,
+): boolean {
   let captured: Transaction | null = null;
   const ok = deps?.buildCommand(FORMATS[format]!.id)(view.state, (t) => {
     captured = t;
@@ -1153,7 +1184,7 @@ function runCollapsed(view: EditorView, format: number, span: { from: number; to
   if (!ok || !tr) return false;
   const end = Math.min(tr.doc.content.size, tr.mapping.map(span.to, -1));
   tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
-  view.dispatch(withHatMeta(tr, { type: 'commit', span, windowStart }));
+  view.dispatch(withHatMeta(tr, { type: 'commit', span, windowStart, undo }));
   return true;
 }
 
@@ -1165,9 +1196,12 @@ function refuseFormat(f: FormatInfo): void {
 function onFormat(view: EditorView, st: HatModeState, format: number): void {
   const f = FORMATS[format]!;
   const before = view.state.doc;
+  // Where an undo of this format comes back to.
+  const undo: HatUndoPoint = { to: st, before };
+  appliedAt.set(st, new Set(applied));
   if (st.phase === 'span' && st.first && st.far) {
     const span = { from: Math.min(st.first.from, st.far.from), to: Math.max(st.first.to, st.far.to) };
-    if (!runCollapsed(view, format, span, advancedStart(view, st, span.to))) {
+    if (!runCollapsed(view, format, span, advancedStart(view, st, span.to), undo)) {
       refuseFormat(f);
       return;
     }
@@ -1185,7 +1219,7 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
     const span = st.lastSpan;
     const sel = TextSelection.between(before.resolve(span.from), before.resolve(span.to));
     view.dispatch(withHatMeta(view.state.tr.setSelection(sel), { type: 'commit', span, windowStart: st.windowStart }));
-    if (!runCollapsed(view, format, span, st.windowStart)) {
+    if (!runCollapsed(view, format, span, st.windowStart, undo)) {
       refuseFormat(f);
       return;
     }
@@ -1207,7 +1241,7 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
           far: word,
         }),
       );
-      if (!runCollapsed(view, format, span, next)) {
+      if (!runCollapsed(view, format, span, next, undo)) {
         refuseFormat(f);
         return;
       }
@@ -1220,7 +1254,7 @@ function onFormat(view: EditorView, st: HatModeState, format: number): void {
       deps?.buildCommand(f.id)(view.state, view.dispatch, view);
       setManualShadowSelection(view, [], Math.min(word.to, view.state.doc.content.size));
       const now = hatStateOf(view.state);
-      if (now.active) view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: next }));
+      if (now.active) view.dispatch(withHatMeta(view.state.tr, { type: 'window', windowStart: next, undo }));
     }
     reportFormat(view, before, word, f, false);
     tallySpan('hat', 1, Date.now());
@@ -1244,6 +1278,8 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
     tone: f.cap,
     state: again && applied.has(i) ? 'done' : pending || again || (marking && i >= 2) ? 'normal' : 'dim',
     swatch: f.cap === 'highlight' && (pending || again) ? hl : null,
+    format: f.cap === 'plain' || (marking && i < 2) ? undefined : f.cap,
+    formatColor: f.cap === 'highlight' ? hl : null,
   }));
   const oneWord = st.phase === 'span' && !!st.first && !!st.far && st.first.from === st.far.from;
   const wheel = settings.get('hatModeWheel') === 'window';
@@ -1279,6 +1315,7 @@ function syncDisplay(view: EditorView, st: HatModeState): void {
     caps = [
       { key: 'A–Z', action: 'Pick a word', tone: 'precision' },
       { key: 'I  O', action: 'Move labels' },
+      { key: '⇧ I  O', action: 'By paragraph' },
       ...formatCaps,
     ];
     hint = again

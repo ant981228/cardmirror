@@ -16852,6 +16852,26 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   background: var(--pmd-keycap-swatch);
   color: var(--pmd-c-mode-on-swatch);
 }
+/* The key's own letter wears the format the key applies: underlined,
+   boxed (emphasis), or on the current highlight color. */
+.pmd-keycap-glyph {
+  display: inline-block;
+  padding: 2px 3px;
+  border: 1.5px solid transparent;
+  border-radius: 2px;
+}
+.pmd-keycap[data-format="underline"] .pmd-keycap-glyph {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2.5px;
+}
+.pmd-keycap[data-format="emphasis"] .pmd-keycap-glyph {
+  border-color: currentColor;
+}
+.pmd-keycap.has-ink .pmd-keycap-glyph {
+  background: var(--pmd-keycap-ink);
+  color: var(--pmd-c-mode-on-swatch);
+}
 .pmd-keydisplay-chip {
   align-self: center;
   padding: 3px 8px;

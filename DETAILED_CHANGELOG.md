@@ -158,6 +158,16 @@ re-enters on the neighbouring card or analytic, and a selection that
 lands in another card (a click) moves it there. The plugin state keeps
 `lastFormat`, mapped, across those moves.
 
+**Undo in hat mode.** The history restores the document and the
+selection, but a selection is not a picked span, so after an undo the
+words looked picked and answered to no key. Each format now carries the
+plugin state it was applied from and the document of that moment
+(`HatUndoPoint`, a chain capped at 20). A prosemirror-history undo whose
+result equals one of those documents returns that state whole: phase,
+picked words or marked letters, window start. Equality of the document
+is what makes the stored positions safe to reuse. Undo through the
+co-editing undo manager is not covered.
+
 **The held window.** After every window move the pane's scroller
 glides so that the window's first line is 35% of the way down. The
 glide is the mode's own (an exponential approach on
@@ -176,6 +186,14 @@ a floor of their own, which a plain rule on the paragraph loses to, so
 the lines of a cut card stayed closed and each row of hats lay on the
 line above. The hats of one line are placed at the top of its tallest
 word, so a small word's hat does not sit on a large neighbour.
+
+**Formats on the key caps.** A cap's key letter is its own element
+(`.pmd-keycap-glyph`) and takes the format its key applies
+(`KeyCapModel.format`): underline, a box for emphasis, the current
+highlight color. It is set whatever the cap's action says, because in
+hover select all three format keys read "Start" until a span is open.
+Q drops an open hover span as Esc does, only in the pending phase,
+where typing is already off.
 
 **The key display and the pill trays.** The bar is fixed at the bottom
 of its pane, and in a narrow window it is wide enough to reach the pill

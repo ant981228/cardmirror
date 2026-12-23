@@ -561,13 +561,13 @@ const LESSONS: Lesson[] = [
       },
       {
         id: 'drop',
-        text: () => `Start a span, then press <kbd>Esc</kbd>. The span is dropped and the mode stays on. Esc never turns the mode off.`,
+        text: () => `Start a span, then press <kbd>Q</kbd> or <kbd>Esc</kbd>. The span is dropped and the mode stays on. Neither turns the mode off.`,
         done: (ev) => ev.type === 'hover-drop',
         watch: async () => {
           await glideTo('reckless');
           await tap(slotKey(2));
           await glideTo('repeatedly', 600);
-          await tap('Escape', { label: 'Esc' });
+          await tap('q');
         },
       },
       {

@@ -10,6 +10,13 @@
  * marked inside one word. Every position is mapped through
  * every transaction.
  *
+ * It also holds the way back from a format. Undo puts the document and
+ * the selection back, but a selection is not a picked span: without
+ * the mode's own state the words would look picked and answer to no
+ * key. So each format remembers the state it was applied from, and an
+ * undo that lands on the document as it was then restores that state
+ * whole.
+ *
  * The hats themselves are not state. They are a pure function of the
  * card's text, the window's start and the hat alphabet
  * (`hat-mode-core.ts`), drawn on the overlay layer by `hat-mode-ui.ts`,
@@ -17,6 +24,7 @@
  * stream. The only decoration is a class on the card, which opens its
  * line spacing to make room for them.
  */
+import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { NO_LETTERS, type LetterState, type Word } from './hat-mode-core.js';
@@ -44,15 +52,24 @@ export interface HatModeState {
   /** The words last formatted since the mode was turned on, in this
    *  card or another, so the labels can be brought back to them. */
   lastFormat: { from: number; to: number } | null;
+  /** The state the latest format was applied from, and the document
+   *  as it was then. `to` carries the entry before it, so a run of
+   *  undos walks back through a run of formats. */
+  undo: HatUndoPoint | null;
+}
+
+export interface HatUndoPoint {
+  to: HatModeState;
+  before: PMNode;
 }
 
 export type HatMeta =
   | { type: 'enter'; card: { from: number; to: number }; windowStart: number }
   | { type: 'exit' }
-  | { type: 'window'; windowStart: number }
+  | { type: 'window'; windowStart: number; undo?: HatUndoPoint }
   | { type: 'pick'; first: Word; far: Word }
   | { type: 'drop' }
-  | { type: 'commit'; span: { from: number; to: number }; windowStart: number }
+  | { type: 'commit'; span: { from: number; to: number }; windowStart: number; undo?: HatUndoPoint }
   | { type: 'letters'; letters: LetterState | null; done?: boolean };
 
 export const hatModeKey = new PluginKey<HatModeState>('hatMode');
@@ -68,6 +85,7 @@ const OFF: HatModeState = {
   letters: NO_LETTERS,
   lettersDone: false,
   lastFormat: null,
+  undo: null,
 };
 
 export function hatStateOf(state: EditorState): HatModeState {
@@ -96,7 +114,7 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
       case 'exit':
         return OFF;
       case 'window':
-        return prev.active ? { ...prev, windowStart: meta.windowStart } : prev;
+        return prev.active ? { ...prev, windowStart: meta.windowStart, undo: meta.undo ? capped(meta.undo) : prev.undo } : prev;
       case 'pick':
         return prev.active
           ? { ...prev, phase: 'span', first: meta.first, far: meta.far, lastSpan: null, letters: NO_LETTERS, lettersDone: false }
@@ -114,6 +132,7 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
               far: null,
               letters: NO_LETTERS,
               lettersDone: false,
+              undo: meta.undo ? capped(meta.undo) : prev.undo,
               lastSpan: { from: tr.mapping.map(meta.span.from, 1), to: tr.mapping.map(meta.span.to, -1) },
               lastFormat: { from: tr.mapping.map(meta.span.from, 1), to: tr.mapping.map(meta.span.to, -1) },
               windowStart: tr.mapping.map(meta.windowStart, 1),
@@ -127,6 +146,16 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
     }
   }
   if (!prev.active || !prev.card) return prev;
+  // An undo that brings the document back to where a format was
+  // applied from: the mode goes back there too. The positions in the
+  // remembered state are good because the document is the same one.
+  // One undo can take back more than one format (the history joins
+  // edits made in quick succession), so every remembered point is tried.
+  if (prev.undo && tr.docChanged && isHistoryUndo(tr)) {
+    for (let u: HatUndoPoint | null = prev.undo; u; u = u.to.undo) {
+      if (tr.doc.eq(u.before)) return u.to;
+    }
+  }
   let next = prev;
   if (tr.docChanged) {
     const from = tr.mapping.map(prev.card.from, 1);
@@ -161,6 +190,24 @@ export function applyHatState(tr: Transaction, prev: HatModeState): HatModeState
   }
   if (tr.selectionSet && next.phase === 'committed') return { ...next, phase: 'window', lastSpan: null };
   return next;
+}
+
+/** How many formats back the mode can be restored. Each point holds
+ *  the document of its time, so the chain is not left to grow for a
+ *  whole session. */
+const UNDO_DEPTH = 20;
+
+function capped(u: HatUndoPoint): HatUndoPoint {
+  let depth = 0;
+  for (let p: HatUndoPoint | null = u; p; p = p.to.undo) depth++;
+  return depth > UNDO_DEPTH ? { to: { ...u.to, undo: null }, before: u.before } : u;
+}
+
+/** prosemirror-history stamps its undo and redo transactions with its
+ *  plugin key. */
+function isHistoryUndo(tr: Transaction): boolean {
+  const h = tr.getMeta('history$') as { redo?: boolean } | undefined;
+  return !!h && !h.redo;
 }
 
 function wordEdited(tr: Transaction, w: Word | null): boolean {
