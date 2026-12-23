@@ -20,5 +20,5 @@
     "noEmit": true,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*", "tests/**/*", "benchmarks/**/*", "vitest.config.ts", "vite.config.ts"]
+  "include": ["src/**/*", "tests/**/*", "benchmarks/**/*", "demos/**/*.ts", "vitest.config.ts", "vite.config.ts"]
 }

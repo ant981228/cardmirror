@@ -1,0 +1,317 @@
+/* Chrome around the demo's editor. Colors come from the app's own
+   tokens, so the page follows the app's look. */
+html,
+body.demo-body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--pmd-c-surface-alt);
+  color: var(--pmd-c-text);
+  font-family: var(--pmd-ui-font);
+}
+.demo-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.demo-header {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 10px 18px;
+  background: var(--pmd-c-surface);
+  border-bottom: 1px solid var(--pmd-c-border-soft);
+}
+.demo-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.demo-brand strong {
+  font-size: 15px;
+}
+.demo-brand span {
+  font-size: 12px;
+  color: var(--pmd-c-text-muted);
+}
+.demo-tabs {
+  display: flex;
+  gap: 6px;
+  margin-left: 8px;
+}
+.demo-tab {
+  padding: 8px 14px;
+  font: 600 13px var(--pmd-ui-font);
+  color: var(--pmd-c-text-secondary);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.demo-tab:hover {
+  background: var(--pmd-c-hover);
+}
+.demo-tab.is-on {
+  color: var(--pmd-c-text-on-accent);
+  background: var(--pmd-c-accent);
+  border-color: var(--pmd-c-accent);
+}
+.demo-meter {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 11px;
+  font-variant-numeric: tabular-nums;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 8px;
+}
+.demo-meter-fps,
+.demo-meter-worst {
+  font: 700 14px var(--pmd-ui-font);
+  min-width: 2ch;
+  text-align: right;
+}
+.demo-meter-worst {
+  margin-left: 8px;
+}
+.demo-meter-sub {
+  font-size: 11px;
+  color: var(--pmd-c-text-muted);
+}
+.demo-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.demo-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.demo-scroll {
+  flex: 1;
+  overflow-y: auto;
+  background: var(--pmd-c-bg);
+}
+.demo-editor {
+  /* Verbatim's own body face where the machine has it. */
+  font-family: Calibri, Carlito, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 11pt;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 28px 36px 240px;
+  box-sizing: border-box;
+}
+.demo-editor .ProseMirror {
+  outline: none;
+}
+.demo-coach {
+  width: 380px;
+  flex: none;
+  overflow-y: auto;
+  padding: 20px 22px 28px;
+  box-sizing: border-box;
+  background: var(--pmd-c-surface-soft);
+  border-left: 1px solid var(--pmd-c-border-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.demo-coach h2 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+.demo-coach kbd {
+  display: inline-block;
+  min-width: 1.3em;
+  padding: 0 5px;
+  text-align: center;
+  font: 600 12px/1.6 var(--pmd-ui-font);
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 5px;
+  box-shadow: 0 1.5px 0 var(--pmd-c-mode-cap-edge);
+}
+.demo-intro {
+  color: var(--pmd-c-text-secondary);
+}
+.demo-keys {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-accent-soft);
+  border-radius: 8px;
+}
+.demo-tasks {
+  margin: 16px 0 10px;
+  padding: 0;
+  list-style: none;
+  counter-reset: task;
+}
+.demo-task {
+  position: relative;
+  counter-increment: task;
+  margin-bottom: 8px;
+  padding: 10px 12px 10px 42px;
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 10px;
+  transition: border-color 200ms ease-out, background-color 200ms ease-out;
+}
+.demo-task::before {
+  content: counter(task);
+  position: absolute;
+  left: 11px;
+  top: 10px;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  font: 700 11.5px var(--pmd-ui-font);
+  color: var(--pmd-c-text-muted);
+  border: 1.5px solid var(--pmd-c-border);
+  border-radius: 50%;
+  transition: transform 220ms cubic-bezier(0.2, 0.9, 0.25, 1.4), background-color 200ms, color 200ms, border-color 200ms;
+}
+.demo-task.is-done {
+  border-color: var(--pmd-c-success);
+  background: var(--pmd-c-success-soft);
+}
+.demo-task.is-done::before {
+  content: "\2713";
+  color: var(--pmd-c-text-on-accent);
+  background: var(--pmd-c-success);
+  border-color: var(--pmd-c-success);
+  transform: scale(1.1);
+}
+.demo-watch {
+  margin-top: 7px;
+  padding: 4px 11px;
+  font: 600 12px var(--pmd-ui-font);
+  color: var(--pmd-c-accent);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-accent);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.demo-watch:hover {
+  background: var(--pmd-c-accent-soft);
+}
+.demo-status {
+  font-size: 12.5px;
+  color: var(--pmd-c-text-muted);
+}
+.demo-status.is-all {
+  color: var(--pmd-c-success);
+  font-weight: 600;
+}
+.demo-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--pmd-c-text-muted);
+}
+.demo-chip {
+  padding: 4px 10px;
+  font: 500 12px var(--pmd-ui-font);
+  color: var(--pmd-c-text);
+  background: var(--pmd-c-bg);
+  border: 1px solid var(--pmd-c-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.demo-chip.is-on {
+  color: var(--pmd-c-accent);
+  border-color: var(--pmd-c-accent);
+  background: var(--pmd-c-accent-soft);
+}
+.demo-footer {
+  margin-top: 16px;
+  padding-top: 12px;
+  font-size: 12.5px;
+  color: var(--pmd-c-text-muted);
+  border-top: 1px solid var(--pmd-c-divider);
+}
+.demo-link {
+  padding: 0;
+  font: inherit;
+  color: var(--pmd-c-accent);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.demo-toast {
+  position: fixed;
+  left: 50%;
+  top: 70px;
+  z-index: 400;
+  max-width: 560px;
+  padding: 9px 14px;
+  font-size: 13px;
+  color: var(--pmd-c-bg);
+  background: var(--pmd-c-text);
+  border-radius: 10px;
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  pointer-events: none;
+  transition: opacity 160ms ease-out, transform 160ms ease-out;
+}
+.demo-toast.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+/* The ghost pointer of a playback. */
+.demo-ghost {
+  position: fixed;
+  left: -3px;
+  top: -2px;
+  z-index: 500;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  will-change: transform;
+}
+.demo-ghost.is-on {
+  opacity: 1;
+}
+.demo-ghost-key {
+  position: absolute;
+  left: 20px;
+  top: 22px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  font: 700 12px var(--pmd-ui-font);
+  color: var(--pmd-c-text-on-accent);
+  background: var(--pmd-c-accent);
+  border-radius: 6px;
+  opacity: 0;
+  transform: scale(0.8);
+  transform-origin: 0 0;
+  transition: opacity 90ms ease-out, transform 90ms ease-out;
+}
+.demo-ghost-key.is-on {
+  opacity: 1;
+  transform: scale(1);
+}
+body.demo-playing .demo-editor,
+body.demo-playing .demo-editor * {
+  cursor: none !important;
+}
+@media (max-width: 980px) {
+  .demo-main {
+    flex-direction: column;
+  }
+  .demo-coach {
+    width: auto;
+    max-height: 42vh;
+    border-left: none;
+    border-top: 1px solid var(--pmd-c-border-soft);
+  }
+}

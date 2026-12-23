@@ -671,8 +671,7 @@ button {
   --pmd-c-mode-lens-fill: color-mix(in srgb, var(--pmd-c-accent) 12%, transparent);
   --pmd-c-mode-lens-ring: color-mix(in srgb, var(--pmd-c-accent) 70%, transparent);
   --pmd-c-mode-span: color-mix(in srgb, var(--pmd-c-accent) 26%, transparent);
-  --pmd-c-mode-span-edge: color-mix(in srgb, var(--pmd-c-accent) 55%, transparent);
-  --pmd-c-mode-ink: color-mix(in srgb, var(--pmd-c-accent) 38%, transparent);
+  --pmd-c-mode-shine: color-mix(in srgb, var(--pmd-c-bg) 70%, transparent);
   --pmd-c-mode-cap-edge: color-mix(in srgb, var(--pmd-c-text-strong) 22%, transparent);
   --pmd-c-mode-panel: color-mix(in srgb, var(--pmd-c-bg) 96%, var(--pmd-c-accent));
   --pmd-c-mode-panel-shadow: color-mix(in srgb, var(--pmd-c-text-strong) 16%, transparent);
@@ -18672,8 +18671,11 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
   border-radius: 3px;
   animation: pmd-mode-ink 380ms ease-out forwards;
 }
+/* Highlight arrives as a brief shine that settles into its color:
+   tinting it with the accent would show a third color for a moment. */
 .pmd-mode-ink.is-highlight {
-  background: var(--pmd-c-mode-ink);
+  background: var(--pmd-c-mode-shine);
+  animation-duration: 260ms;
 }
 .pmd-mode-ink.is-emphasis {
   box-shadow: inset 0 0 0 2px var(--pmd-c-mode-lens-ring);
@@ -18718,6 +18720,9 @@ html.pmd-downfile #ribbon #home-btn { display: none !important; }
 .ProseMirror .pmd-hatmode-card .pmd-card-body,
 .ProseMirror .pmd-analytic.pmd-hatmode-card {
   line-height: 2.15;
+  /* The hats over a paragraph's first line need the same room above
+     it that the open line spacing gives every other line. */
+  padding-top: 0.4em;
 }
 .pmd-hatlabel {
   display: grid;
