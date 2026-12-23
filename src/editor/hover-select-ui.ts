@@ -78,10 +78,8 @@ export interface HoverSelectDeps {
   buildCommand(id: HoverFormatCommand): Command;
   /** The active highlight color as CSS, for the key cap's swatch. */
   highlightCss?: () => string | null;
-  /** Open Settings at the hover-select section. */
+  /** Open Settings, for the bar's settings button. */
   openSettings?: () => void;
-  /** A toast, for the rare message that must be seen. */
-  notify?: (text: string) => void;
 }
 
 const FORMAT: Record<FormatSlot, { id: HoverFormatCommand; name: string; past: string; tone: 'underline' | 'emphasis' | 'highlight' }> = {
@@ -183,17 +181,24 @@ setHoverViewHooks({
     onViewUpdate(view, prev);
   },
   detach(view) {
-    views.delete(view);
-    if (spanView === view) {
-      spanView = null;
-      clearSpanBoxes();
-      endStackTimer();
-    }
-    if (lens?.layer.view === view) hideLens(true);
-    if (hit?.view === view) hit = null;
-    if (live?.view === view) live = null;
-    blockOf = null;
-    dropOverlay(view);
+    // A pane's plugins are rebuilt whenever a setting changes or a pane
+    // takes focus; the plugin view is destroyed and made again while the
+    // editor lives on. Only a destroyed editor is forgotten, and that
+    // can be told only once the teardown has finished.
+    queueMicrotask(() => {
+      if (!view.isDestroyed) return;
+      views.delete(view);
+      if (spanView === view) {
+        spanView = null;
+        clearSpanBoxes();
+        endStackTimer();
+      }
+      if (lens?.layer.view === view) hideLens(true);
+      if (hit?.view === view) hit = null;
+      if (live?.view === view) live = null;
+      blockOf = null;
+      dropOverlay(view);
+    });
   },
 });
 

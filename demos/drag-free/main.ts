@@ -232,7 +232,6 @@ configureHoverSelect({
   buildCommand: (id) => getRibbonCommand(id),
   highlightCss: () => '#ffff00',
   openSettings: () => toast('In CardMirror this opens Settings → Accessibility. Here, use the key choices in the panel on the right.'),
-  notify: toast,
 });
 configureHatMode({
   buildCommand: (id) => getRibbonCommand(id),

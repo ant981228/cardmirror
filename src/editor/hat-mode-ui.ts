@@ -116,7 +116,12 @@ setHatViewHooks({
     if (st !== hatStateOf(prev) || view.state.doc !== prev.doc) render(view, st, hatStateOf(prev));
   },
   detach(view) {
-    if (view === active) teardown(view);
+    // A plugin view is also destroyed when a pane's plugins are rebuilt
+    // (a setting changed, a pane took focus) while the editor lives on.
+    // The mode ends only with the editor itself.
+    queueMicrotask(() => {
+      if (view.isDestroyed && view === active) teardown(view);
+    });
   },
 });
 

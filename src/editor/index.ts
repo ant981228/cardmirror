@@ -5945,7 +5945,6 @@ configureHoverSelect({
     return '#' + (highlightRgbFor(name) ?? 'ffff00');
   },
   openSettings: () => ribbonContext.openSettings(),
-  notify: (text) => showToast(text),
 });
 if (settings.get('hoverSelectArmOnOpen')) setHoverSelectArmed(true);
 configureHatMode({

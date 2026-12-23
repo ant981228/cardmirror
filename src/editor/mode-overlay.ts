@@ -148,11 +148,6 @@ interface Glide {
 }
 const glideOf = new WeakMap<HTMLElement, Glide>();
 
-/** Where a box was last placed, in layer coordinates. */
-export function placedBox(el: HTMLElement): Box | null {
-  return boxOf.get(el) ?? null;
-}
-
 function transformFor(b: Box): string {
   return `translate3d(${b.left}px, ${b.top}px, 0)`;
 }
