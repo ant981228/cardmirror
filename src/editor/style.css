@@ -14300,6 +14300,81 @@ body.pmd-timer-popout-page .pmd-timer-display {
   }
 }
 
+/* ─── Entrances ────────────────────────────────────────────────────
+   A surface that appears on demand arrives over a few frames instead
+   of switching on. The rules:
+
+   - Opacity, plus a slight scale on centred dialogs. A menu or toast
+     is measured the moment it is added, to be placed and kept on
+     screen, and opacity does not change what that measurement reads.
+   - Nothing waits for it. Focus and the first key land on the first
+     frame; the surface only finishes arriving.
+   - Arrivals only. Everything leaves at once.
+
+   A CSS animation starts by itself when its element is added or stops
+   being `display: none`, which is how each of these appears, so no
+   code takes part. Reduce motion cuts them to nothing through the
+   rule above, and "Menus and dialogs appear instantly" turns off
+   these alone (`data-entrances="off"`). */
+:root {
+  --pmd-motion-in: 80ms;
+  --pmd-motion-dialog-in: 110ms;
+}
+@keyframes pmd-fade-in {
+  from { opacity: 0; }
+}
+@keyframes pmd-dialog-in {
+  from { opacity: 0; transform: scale(0.985); }
+}
+/* Dialogs: the dimmed backdrop, and the dialog on it. */
+:root:not([data-entrances="off"]) :is(
+  .pmd-settings-overlay,
+  .pmd-prompt-overlay,
+  .pmd-clod-overlay,
+  .pmd-save-as-overlay,
+  .pmd-qc-add-overlay,
+  .pmd-reference-overlay,
+  .pmd-route-overlay,
+  .pmd-bulk-overlay,
+  .pmd-list-pick-overlay,
+  .pmd-select-speech-overlay,
+  .pmd-learn-create-overlay,
+  .pmd-learn-manage-overlay,
+  .pmd-learn-session-overlay
+) {
+  animation: pmd-fade-in var(--pmd-motion-dialog-in) ease-out;
+}
+:root:not([data-entrances="off"]) :is(
+  .pmd-settings-overlay,
+  .pmd-prompt-overlay,
+  .pmd-clod-overlay,
+  .pmd-save-as-overlay,
+  .pmd-qc-add-overlay,
+  .pmd-reference-overlay,
+  .pmd-route-overlay,
+  .pmd-bulk-overlay,
+  .pmd-list-pick-overlay,
+  .pmd-select-speech-overlay,
+  .pmd-learn-create-overlay,
+  .pmd-learn-manage-overlay,
+  .pmd-learn-session-overlay
+) > * {
+  animation: pmd-dialog-in var(--pmd-motion-dialog-in) ease-out;
+}
+/* Menus and small popups, each placed by measuring it after it is
+   added: opacity only. */
+:root:not([data-entrances="off"]) :is(
+  .pmd-nav-context-menu,
+  .pmd-doc-menu,
+  .pmd-color-picker,
+  .pmd-footnote-popover,
+  .pmd-notice-panel,
+  [data-open="true"] > .pmd-pill-popup,
+  .pmd-toast
+) {
+  animation: pmd-fade-in var(--pmd-motion-in) ease-out;
+}
+
 /* The drag-pickup pill (the floating blue chip that tracks the
    cursor while a nav heading is being dragged) doesn't degrade
    gracefully under reduce-motion: with its scale-up entrance

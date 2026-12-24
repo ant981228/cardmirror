@@ -61,6 +61,37 @@ the stack records each applied format with its acronym flag
 (`Applied`), and the replay runs the same command on the moved span.
 The spoken report counts letters, not words (`reportAcronymFormat`).
 
+### Entrances for menus and dialogs
+
+Surfaces that appear on demand fade in: 80 ms of opacity for context
+menus, the Doc and Card menus, colour pickers, the footnote popover,
+the notices panel, the pill popups and toasts; 110 ms for dialogs,
+whose backdrop fades while the dialog also comes up from 98.5% size.
+It is all in one block of `style.css` ("Entrances") and involves no
+code: a CSS animation starts by itself when its element is added or
+stops being `display: none`, which is how each of these appears.
+
+Menus and toasts get opacity only. Each is measured the moment it is
+added, to be placed and kept on screen, and a transform would change
+what that measurement reads. Nothing animates on the way out, and
+nothing waits on an entrance: focus lands on the first frame.
+
+Two switches turn it off. The global reduce-motion rule covers it like
+any other animation. A new setting, `instantEntrances` ("Menus and
+dialogs appear instantly"), sets `data-entrances="off"` on the root,
+which the entrance rules exclude, so only these stand down.
+
+**Settings preload.** The entrance exposed a stutter on the first open
+of Settings. Building that dialog takes about 35 ms on every open. On
+later opens it runs inside the command's own task, before any frame.
+On the first open the code arrived by dynamic import a few frames
+later, so the build landed inside a frame and the fade lost that time
+off its clock. The Settings chunk is now imported three seconds after
+start-up, on an idle frame (not on the phone layout, which has its own
+settings screen), and a first open is built like every other. The
+co-editing dialogs are left to load on demand: loading them runs
+set-up and pulls in the co-editing engine.
+
 ### Small performance fixes
 
 A pass over the cheapest items still open from the July 2026

@@ -705,6 +705,11 @@ export interface Settings {
    *  global reduceMotion resolution (mid-speech readers who want
    *  instant flips without flattening every other animation). */
   readerReduceMotion: boolean;
+  /** Menus, popups, dialogs and toasts appear at once instead of
+   *  fading in, without flattening every other animation. Resolved
+   *  into `data-entrances="off"` on the document root; the entrance
+   *  rules in `style.css` stand down for it. */
+  instantEntrances: boolean;
   /** Accessibility: remap the meaning-carrying hues (annotation
    *  accents, voice-mode dots, timer Aff/Neg, search matches, category
    *  chips) onto the Okabe-Ito colorblind-safe palette. Resolved into
@@ -2019,6 +2024,7 @@ const DEFAULTS: Settings = {
   commentsColumnWidth: 320,
   reduceMotion: 'auto',
   readerReduceMotion: false,
+  instantEntrances: false,
   colorVisionFriendly: false,
   annotationShapes: false,
   distinguishShading: true,
@@ -3325,6 +3331,15 @@ export const SETTING_METADATA: SettingMeta[] = [
     kind: 'toggle',
     category: 'accessibility',
     aliases: ['reading view animation', 'page flip animation', 'reader animations'],
+  },
+  {
+    key: 'instantEntrances',
+    label: 'Menus and dialogs appear instantly',
+    description:
+      'Menus, popups, dialogs and toasts appear at once instead of fading in over a few frames. Everything else that moves is left as it is; the global Reduce motion setting also turns the fade off.',
+    kind: 'toggle',
+    category: 'accessibility',
+    aliases: ['fade in', 'fade', 'entrance animation', 'dialog animation', 'menu animation', 'animations'],
   },
   {
     key: 'disableCursorBlink',
@@ -5399,6 +5414,7 @@ function sanitize(s: Settings): Settings {
     dragInteractions: s.dragInteractions !== false,
     editorPickupChord: normalizePickupChord(s.editorPickupChord),
     readerReduceMotion: s.readerReduceMotion === true,
+    instantEntrances: s.instantEntrances === true,
     // Default-on: preserve `false` only when explicitly set so the
     // onboarding shows up for new installs and survives upgrades
     // from before this setting existed.

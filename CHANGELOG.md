@@ -19,6 +19,12 @@ see `DETAILED_CHANGELOG.md`.
   emphasis. Highlight follows "Highlight underlined text only". The key
   can be changed or removed under Settings → Accessibility → Selecting
   without dragging.
+- **Menus and dialogs fade in.** Menus, popups, dialogs and toasts now
+  arrive over a few frames instead of switching on. They still leave
+  at once, and nothing waits on the fade: you can type the moment a
+  dialog opens. Reduce motion turns it off, and so does a setting of
+  its own, Menus and dialogs appear instantly (Settings →
+  Accessibility), which leaves every other animation alone.
 
 ### Changed
 

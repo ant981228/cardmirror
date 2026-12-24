@@ -2760,6 +2760,17 @@ function loadSettingsUi(): Promise<typeof import('./settings-ui.js')> {
 settingsBtn.addEventListener('click', () => {
   void loadSettingsUi().then((m) => m.openSettings());
 });
+// The Settings code is fetched ahead of its first use, once start-up
+// has settled and the app is idle. Not for the load time, which is
+// small. A dialog whose code arrives after the frame its command ran
+// in is built inside a later frame, and by then anything animating on
+// it has lost the build time off its clock, so its entrance stutters
+// that first time. Loaded ahead, a first open is built in the
+// command's own task, like every later one. The phone layout has its
+// own settings screen.
+if (!isMobileLayout()) {
+  setTimeout(() => scheduleIdle(() => void loadSettingsUi(), Infinity), 3000);
+}
 /**
  * Tiny adapter to invoke a `RibbonCommandId` against the active view
  * with the live context. Used by every menu item and ribbon button so
@@ -3981,6 +3992,15 @@ function applyReduceMotion(pref: 'auto' | 'on' | 'off'): void {
   }
 }
 
+/** Apply the `instantEntrances` setting onto the document root as
+ *  `data-entrances="off"`, which the entrance rules in `style.css`
+ *  stand down for. Narrower than `data-motion`: nothing else that
+ *  animates is touched. */
+function applyInstantEntrances(on: boolean): void {
+  if (on) document.documentElement.setAttribute('data-entrances', 'off');
+  else document.documentElement.removeAttribute('data-entrances');
+}
+
 /** Color-vision preset: `data-cvd="friendly"` gates the Okabe-Ito
  *  token blocks in style.css. Orthogonal to `data-theme` (composes
  *  with dark); hand-set Color overrides land as inline styles on
@@ -4331,6 +4351,7 @@ settings.subscribe((s) => {
   applyShowDocNameChip(s.showDocNameChip);
   applyIconSet(s.iconSet);
   applyReduceMotion(s.reduceMotion);
+  applyInstantEntrances(s.instantEntrances);
   applyColorVision(s.colorVisionFriendly);
   applyAnnotationShapes(s.annotationShapes);
   applyDistinguishShading(s.distinguishShading);
@@ -4613,6 +4634,7 @@ applyTheme(settings.get('theme'), settings.get('themeAppliesToDocument'));
 applyShowDocNameChip(settings.get('showDocNameChip'));
 applyIconSet(settings.get('iconSet'));
 applyReduceMotion(settings.get('reduceMotion'));
+applyInstantEntrances(settings.get('instantEntrances'));
 applyColorVision(settings.get('colorVisionFriendly'));
 applyAnnotationShapes(settings.get('annotationShapes'));
 applyDistinguishShading(settings.get('distinguishShading'));

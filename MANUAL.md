@@ -3832,6 +3832,9 @@ remove one, **↺** to restore its default. A few window-level shortcuts
 
 - **Reduce motion** — turn off UI animations: follow the system, always
   on, or always off.
+- **Menus and dialogs appear instantly** — menus, popups, dialogs and
+  toasts normally fade in over a few frames. Turn this on to have them
+  appear at once, without changing any other animation. Off by default.
 - **Steady text cursor (no blinking)** — stop the text cursor blinking and
   show a steady caret instead. Off by default.
 - **Remove bold from cites** — render cite-marked text at normal weight
