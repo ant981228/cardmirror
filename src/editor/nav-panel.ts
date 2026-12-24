@@ -30,7 +30,7 @@ import {
 import { registerOpenContextMenu, clearOpenContextMenu } from './context-menu-registry.js';
 import { dragController, type DragItem, type DragSurface } from './drag-controller.js';
 import { alphabetizeSlots, type SectionSlot } from './alphabetize-headings.js';
-import { isTransclusionNode, zoneIdentity } from './transclusion.js';
+import { isTransclusionNode, mayHoldTransclusion, zoneIdentity } from './transclusion.js';
 import { isSelfRef, resolveSelfProjection, typesHoldingSelfRef } from './self-transclusion.js';
 import { transclusionDivergenceKey } from './transclusion-divergence-plugin.js';
 
@@ -939,7 +939,9 @@ export class NavigationPanel {
    *  Pass `null` or an empty array to clear all decorations. */
   setFindHitPositions(positions: number[] | null): void {
     this.findHitPositions = positions ? positions.slice() : [];
-    if (this.currentDoc) this.render(this.currentDoc);
+    // Which rows carry a hit is part of the render key, so a query
+    // that lights the same rows as the last one rebuilds nothing.
+    if (this.currentDoc) this.update(this.currentDoc);
   }
 
   /**
@@ -1016,7 +1018,7 @@ export class NavigationPanel {
     if (!diverged || diverged.size === 0) return EMPTY_POSITIONS;
     const out = new Set<number>();
     doc.descendants((node, pos) => {
-      if (!isTransclusionNode(node)) return true;
+      if (!isTransclusionNode(node)) return mayHoldTransclusion(node);
       if (diverged.has(zoneIdentity(node))) out.add(pos);
       return false; // zones never nest
     });

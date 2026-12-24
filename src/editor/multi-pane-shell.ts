@@ -1699,15 +1699,6 @@ class MultiPaneShell {
   isFocusedSlot(slot: Slot): boolean {
     return this.focusedSlot === slot;
   }
-  /** Active scroll listener for the comments-column relayout —
-   *  bound to the focused pane's `.pmd-pane-body`. Single
-   *  outstanding listener; focus changes tear down the old one
-   *  before installing the new. Null when no pane is focused. */
-  private focusedScrollSync: {
-    body: HTMLElement;
-    handler: () => void;
-    rafId: number | null;
-  } | null = null;
   private layoutMode: 'compact' | 'wide';
   /** Arrange Windows split in force (speech slot's share of the width),
    *  applied as inline flex on the two panes; cleared by refreshLayout
@@ -1763,9 +1754,8 @@ class MultiPaneShell {
     // like a narrow fourth slot that shrinks the three doc panes
     // equally. Its visibility follows the same `commentsVisible`
     // setting as single-pane (it's hidden via the `hidden` attr
-    // when the user toggles it off). Cards re-layout against the
-    // focused pane's scroll via `attachFocusedScrollSync`, since
-    // the column doesn't share a scroll container with any pane.
+    // when the user toggles it off). The column is a flow list with
+    // its own scroll, so nothing in it follows a pane's scroll.
     const commentsEl = getCommentsColumnEl();
     if (commentsEl) {
       this.shellEl.appendChild(commentsEl);
@@ -2558,7 +2548,6 @@ class MultiPaneShell {
       // lastDropCount) already keep anchors current between focus
       // changes.
       commentsColumn?.refreshFlashcardAnchors();
-      this.attachFocusedScrollSync(slot);
     }
     const activeCount = SLOT_IDS.filter((id) => this.slotShown(this.slots[id])).length;
     if (this.layoutMode === 'wide' && activeCount === 3) {
@@ -2592,44 +2581,6 @@ class MultiPaneShell {
         });
       }
     }
-  }
-
-  /** Re-point the focused-pane scroll listener at `slot`. The
-   *  shared comments column sits OUTSIDE every pane's scroll
-   *  container in multi-pane, so when the focused editor scrolls,
-   *  cards have to reposition to keep aligned with their anchored
-   *  ranges. rAF-throttled so a fast scroll doesn't queue
-   *  redundant relayouts; old listener is detached before the
-   *  new one attaches. */
-  private attachFocusedScrollSync(slot: Slot): void {
-    this.detachFocusedScrollSync();
-    const column = commentsColumn;
-    if (!column) return;
-    const body = slot.bodyElement;
-    const state: { rafId: number | null } = { rafId: null };
-    const handler = (): void => {
-      if (state.rafId !== null) return;
-      state.rafId = requestAnimationFrame(() => {
-        state.rafId = null;
-        column.relayoutCards();
-      });
-    };
-    body.addEventListener('scroll', handler, { passive: true });
-    this.focusedScrollSync = { body, handler, rafId: state.rafId };
-  }
-
-  /** Detach the scroll-sync listener (e.g. when focus transitions
-   *  to no pane). Idempotent — no-op when no listener is bound. */
-  private detachFocusedScrollSync(): void {
-    if (!this.focusedScrollSync) return;
-    this.focusedScrollSync.body.removeEventListener(
-      'scroll',
-      this.focusedScrollSync.handler,
-    );
-    if (this.focusedScrollSync.rafId !== null) {
-      cancelAnimationFrame(this.focusedScrollSync.rafId);
-    }
-    this.focusedScrollSync = null;
   }
 
   /** Flip the read-mode state of the focused pane's visible doc.
@@ -3180,10 +3131,8 @@ class MultiPaneShell {
       }
     }
     setActiveView(null);
-    // No focused doc left — tear down the scroll listener so the
-    // closed pane's body doesn't keep ferrying events, and render
-    // the column once more so it shows the no-view state (empty).
-    this.detachFocusedScrollSync();
+    // No focused doc left: render the column once more so it shows
+    // the no-view state (empty).
     commentsColumn?.render();
   }
 

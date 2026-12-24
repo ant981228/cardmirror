@@ -474,21 +474,23 @@ export class CommentsColumn {
     if (docId) {
       // Flatten the doc ONCE and resolve every descriptor against it —
       // not once per descriptor (which used to walk the whole doc N
-      // times). Flashcards, AI threads, and notes share the one flatten.
-      const flat = flattenDoc(view.state.doc);
+      // times). Flashcards, AI threads, and notes share the one flatten,
+      // and a document with nothing anchored in it is never flattened.
+      let flatDoc: ReturnType<typeof flattenDoc> | null = null;
+      const flat = (): ReturnType<typeof flattenDoc> => (flatDoc ??= flattenDoc(view.state.doc));
       for (const a of learnStore.anchorsForDoc(docId)) {
         if (!a.anchor) continue; // explicitly unanchored
-        const r = resolveDescriptorIn(flat, a.anchor);
+        const r = resolveDescriptorIn(flat(), a.anchor);
         if (r) resolved.push({ cardId: a.cardId, from: r.from, to: r.to, kind: 'flashcard' });
       }
       for (const t of learnStore.aiThreadsForDoc(docId)) {
         if (!t.anchor) continue;
-        const r = resolveDescriptorIn(flat, t.anchor);
+        const r = resolveDescriptorIn(flat(), t.anchor);
         if (r) resolved.push({ cardId: t.threadId, from: r.from, to: r.to, kind: 'ai' });
       }
       for (const n of learnStore.notesForDoc(docId)) {
         if (!n.anchor) continue;
-        const r = resolveDescriptorIn(flat, n.anchor);
+        const r = resolveDescriptorIn(flat(), n.anchor);
         if (r) resolved.push({ cardId: n.noteId, from: r.from, to: r.to, kind: 'note' });
       }
     }
@@ -835,13 +837,6 @@ export class CommentsColumn {
     }
   }
 
-  /** No-op kept for the multi-pane shell, which calls it on pane
-   *  scroll. Model 1 is a flow list — nothing to reposition on
-   *  scroll (the column scrolls its own content). */
-  relayoutCards(): void {
-    /* intentionally empty */
-  }
-
   /** Get or create the persistent card element for a thread. The
    *  click handler is attached once; it reads the thread's *current*
    *  range from `lastRanges` at click time (ranges move as the doc is
@@ -1109,7 +1104,6 @@ export class CommentsColumn {
       const ai = learnStore.aiThreadsForDoc(did).filter((t) => !map.has(t.threadId));
       const notes = learnStore.notesForDoc(did).filter((n) => !map.has(n.noteId));
       this.renderUnanchoredSection(fc, ai, notes);
-      this.relayoutCards();
     });
     el.appendChild(header);
     if (!this.unanchoredCollapsed) {

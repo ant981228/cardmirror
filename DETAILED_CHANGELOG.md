@@ -61,6 +61,73 @@ the stack records each applied format with its acronym flag
 (`Applied`), and the replay runs the same command on the moved span.
 The spoken report counts letters, not words (`reportAcronymFormat`).
 
+### Small performance fixes
+
+A pass over the cheapest items still open from the July 2026
+performance audit. None changes behavior, except that one corrects a
+count that could drift (the highlight-frequency range, below).
+
+**Replace All and other many-step transactions.** Three helpers found
+the range a transaction changed by taking a mapping slice per step
+(`changedRange` in `decoration-range.ts` and `transaction-utils.ts`,
+`affectedRange` in `highlight-frequency-plugin.ts`), which costs the
+square of the number of steps, and Replace All is one transaction with
+a step per match. Each now carries a running pair of positions through
+the maps once: mapping preserves order, so the least of the mapped
+ends is the mapped least end. A mapping with mirrored maps (a rebased
+remote transaction) keeps the slice form, since a position can be
+recovered across a mirror pair. `tests/editor/changed-range.test.ts`
+checks the single pass against the slice definition on random
+many-step transactions.
+
+`affectedRange` is now the shared `replacedRange`. Its old-document
+ends were wrong for transactions of more than one step:
+`Mapping.slice(0, i).invert()` inverts the whole mapping, not the
+slice, so the ends were taken back through steps that came after them.
+The single pass carries them back through each map's own inverse. The
+highlight-frequency counts are therefore now subtracted over the
+stretch that was actually replaced.
+
+Find/replace's incremental rescan mapped every match through every
+step. It now sorts matches by where they sit against the replaced
+stretch: before it (unmoved), after it (moved by the change in
+document size), or inside it, where a match is dropped whenever the
+rescanned zone covers the stretch. Only a match across an edge is
+mapped. Measured on 500 cards with 3,500 matches: Replace All 313 ms
+before, 57 ms after; at the 10,000-match cap on 2,000 cards, 1.3 s
+before, 0.3 s after.
+
+**Walks for linked copies.** The divergence badge decorations, the
+in-document divergence recheck that runs 500 ms after each edit, the
+navigation pane's diverged-zone lookup and the Check Live Zone Sources
+count each walked every node of the document, text included, looking
+for `transclusion_ref` nodes. They now descend only into node types
+that can hold one (`typesHolding` in the new `node-holders.ts`, the
+schema-derived set the live-view walks already used, generalized), so
+they visit top-level blocks only.
+
+**Smaller ones.**
+
+- The cross-boundary delete probe counted textblocks by visiting every
+  text node, twice; it stops at each textblock.
+- The comments column flattened the whole document before looking for
+  anything anchored in it; it flattens on the first anchored item.
+- `setHoverTarget` compared drop targets by identity, and
+  `dispatchHit` builds a new one per pointer move, so every move
+  notified every drag listener twice. Targets are compared by view,
+  position and absorber.
+- The navigation pane rebuilt its list on every find-query change; it
+  now takes the path that skips the rebuild when the same rows carry
+  hits. (This one did not show up in measurement: typing in the find
+  box is dominated by the editor redrawing its highlighted matches.)
+- Three-pane mode queued an animation frame on every scroll of the
+  focused pane to call `relayoutCards`, which has been empty since the
+  comments column became a flow list. The listener and the method are
+  gone.
+- `electron-updater` was imported at module scope in the main process.
+  It is now required on first use, which is `startAutoUpdate()`, called
+  straight after the first window is created.
+
 ## 1.22.0 — 2026-12-23
 
 ### Selecting and formatting without a pointer press

@@ -53,8 +53,10 @@ function grabsTrailingBreak(state: EditorState): boolean {
 function countTextblocks(doc: PMNode): number {
   let n = 0;
   doc.descendants((node) => {
-    if (node.isTextblock) n++;
-    return true;
+    if (!node.isTextblock) return true;
+    n++;
+    // Inline content only below here: no need to visit the text.
+    return false;
   });
   return n;
 }

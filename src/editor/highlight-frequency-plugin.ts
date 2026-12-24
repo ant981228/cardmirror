@@ -48,6 +48,7 @@ import type { EditorState, Transaction } from 'prosemirror-state';
 import { AddMarkStep, RemoveMarkStep } from 'prosemirror-transform';
 import type { Node as PMNode } from 'prosemirror-model';
 import { settings } from './settings.js';
+import { replacedRange } from './decoration-range.js';
 
 interface FreqState {
   /** color → character count (lengths of inline runs carrying the mark). */
@@ -135,47 +136,6 @@ function countMarksInRange(
   return out;
 }
 
-/** Compute the bounding range affected by a transaction, in both
- *  the OLD doc (positions in `oldState.doc`) and the NEW doc
- *  (positions in the post-transaction doc). Returns `null` when
- *  nothing changed (selection-only transactions). */
-function affectedRange(
-  tr: Transaction,
-): { oldFrom: number; oldTo: number; newFrom: number; newTo: number } | null {
-  // tr.mapping is the composition of every step's position map.
-  // Each map's forEach gives (oldStart, oldEnd, newStart, newEnd)
-  // for the affected slice, expressed at each map's CURRENT
-  // before/after positions. Compose into the overall tr's
-  // before/after positions by remapping through the slices of
-  // tr.mapping that come before/after each individual step.
-  let oldFrom = Infinity;
-  let oldTo = -Infinity;
-  let newFrom = Infinity;
-  let newTo = -Infinity;
-  let hit = false;
-  for (let i = 0; i < tr.mapping.maps.length; i++) {
-    const map = tr.mapping.maps[i]!;
-    map.forEach((stepOldStart, stepOldEnd, stepNewStart, stepNewEnd) => {
-      hit = true;
-      // Map step-time positions through the chain of earlier maps
-      // INVERSELY to get the original-old positions, and through
-      // later maps to get the final-new positions.
-      const before = tr.mapping.slice(0, i);
-      const after = tr.mapping.slice(i + 1);
-      const oA = before.invert().map(stepOldStart, -1);
-      const oB = before.invert().map(stepOldEnd, 1);
-      const nA = after.map(stepNewStart, -1);
-      const nB = after.map(stepNewEnd, 1);
-      oldFrom = Math.min(oldFrom, oA);
-      oldTo = Math.max(oldTo, oB);
-      newFrom = Math.min(newFrom, nA);
-      newTo = Math.max(newTo, nB);
-    });
-  }
-  if (!hit) return null;
-  return { oldFrom, oldTo, newFrom, newTo };
-}
-
 /** Apply (oldRangeCounts, newRangeCounts) delta to the running
  *  count map. Subtract old, add new, drop zero entries. */
 function applyDelta(
@@ -243,7 +203,7 @@ export const highlightFrequencyPlugin = new Plugin<FreqState>({
       if (!prev.initialized) return prev;
       // Doc-change / mark-step filter.
       if (!tr.docChanged && !touchesRelevantMarks(tr)) return prev;
-      const range = affectedRange(tr);
+      const range = replacedRange(tr);
       if (!range) return prev;
       // Incremental update — subtract old-range counts, add
       // new-range counts. Cost is O(affected-range length), not

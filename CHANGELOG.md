@@ -20,6 +20,19 @@ see `DETAILED_CHANGELOG.md`.
   can be changed or removed under Settings → Accessibility → Selecting
   without dragging.
 
+### Changed
+
+- **Faster in a few places.** Replace All no longer slows down with
+  the square of the number of matches: 3,500 replacements in a large
+  file took about a third of a second and now take a twentieth. A
+  document with linked copies no longer walks all of its text on every
+  keystroke while a "source changed" badge is showing, or at every
+  pause in typing. Deleting a selection that runs across lines, and
+  switching panes with the comments column open, do less work in large
+  documents. Dragging cards and headings does half the work per
+  pointer move. The app begins opening its first window slightly
+  sooner.
+
 ## 1.22.0 — 2026-12-23
 
 ### Added

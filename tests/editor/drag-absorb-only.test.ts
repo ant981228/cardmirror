@@ -107,3 +107,37 @@ describe('absorb-only drags', () => {
     expect(dragController.isActive()).toBe(false);
   });
 });
+
+describe('a drag hovering one slot', () => {
+  it('tells its listeners once when the slot changes, and not again while it stays', () => {
+    const view = makeView();
+    const slotA = document.createElement('div');
+    const slotB = document.createElement('div');
+    const surface: DragSurface = {
+      hitTest: (x) => (x < 100 ? { el: slotA, insertPos: 0, dy: 1, view } : x < 200 ? { el: slotB, insertPos: view.state.doc.child(0).nodeSize, dy: 1, view } : null),
+      highlight: () => {},
+    };
+    unregister.push(dragController.registerSurface(surface));
+    begin(view, false);
+    let moves = 0;
+    unregister.push(dragController.subscribe((event) => {
+      if (event === 'move') moves++;
+    }));
+    dragController.dispatchHit(50, 50);
+    expect(moves).toBe(1);
+    // The same slot again, as every pointer move within it reports.
+    dragController.dispatchHit(60, 50);
+    dragController.dispatchHit(70, 50);
+    expect(moves).toBe(1);
+    dragController.dispatchHit(150, 50);
+    expect(moves).toBe(2);
+    dragController.dispatchHit(300, 50);
+    expect(moves).toBe(3);
+    dragController.dispatchHit(310, 50);
+    expect(moves).toBe(3);
+    // The drop still lands where the pointer last found a slot.
+    dragController.dispatchHit(50, 50);
+    expect(dragController.commit()).toBe(true);
+    expect(order(view)).toEqual(['Three', 'One', 'Two']);
+  });
+});

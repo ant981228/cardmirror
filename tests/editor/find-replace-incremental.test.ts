@@ -285,3 +285,56 @@ describe('find-replace incremental rescan equivalence', () => {
     }
   });
 });
+
+describe('incremental rescan, many-step transactions', () => {
+  // Most matches are carried across an edit without being mapped: by
+  // where they sit against the stretch the transaction replaced. These
+  // transactions put matches before, after, inside and across that
+  // stretch in one go.
+  function rng(seed: number): () => number {
+    let s = seed >>> 0;
+    return () => {
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  }
+
+  it('equals a full rescan after random edits in several places at once', () => {
+    const r = rng(4242);
+    const texts = Array.from({ length: 14 }, (_, i) => `the cat ${i} sat on the mat and the dog the`);
+    for (let n = 0; n < 150; n++) {
+      let live = liveState(texts, 'the');
+      const tr = live.tr;
+      const steps = 1 + Math.floor(r() * 8);
+      for (let k = 0; k < steps; k++) {
+        const child = Math.floor(r() * tr.doc.childCount);
+        let pos = 0;
+        for (let i = 0; i < child; i++) pos += tr.doc.child(i).nodeSize;
+        const size = tr.doc.child(child).content.size;
+        const at = pos + 1 + Math.floor(r() * (size + 1));
+        const kind = r();
+        if (kind < 0.4) tr.insertText(r() < 0.5 ? 'the ' : 'x', at);
+        else if (kind < 0.75) {
+          const to = Math.min(pos + 1 + size, at + 1 + Math.floor(r() * 5));
+          if (to > at) tr.delete(at, to);
+        } else if (kind < 0.9) {
+          const to = Math.min(pos + 1 + size, at + 3);
+          if (to > at) tr.addMark(at, to, schema.marks['underline_mark']!.create());
+        } else if (size > 0) tr.split(at);
+      }
+      live = live.apply(tr);
+      expect(findReplaceKey.getState(live)!.matches).toEqual(oracleMatches(live, 'the'));
+    }
+  });
+
+  it('equals a full rescan after Replace All, whatever the replacement', () => {
+    const texts = Array.from({ length: 40 }, (_, i) => `the ${i} then the other, the`);
+    for (const replacement of ['', 'THE', 'a', 'the the', 'then']) {
+      let live = liveState(texts, 'the');
+      runReplaceAll(replacement)(live, (tr) => {
+        live = live.apply(tr);
+      });
+      expect(findReplaceKey.getState(live)!.matches).toEqual(oracleMatches(live, 'the'));
+    }
+  });
+});

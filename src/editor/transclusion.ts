@@ -20,6 +20,7 @@ import {
   TYPE_LABEL,
 } from './headings.js';
 import { HEADING_TYPE_NAMES } from '../schema/ids.js';
+import { typesHolding } from './node-holders.js';
 
 export const TRANSCLUSION_NODE = 'transclusion_ref';
 
@@ -59,6 +60,14 @@ export interface ExtractResult {
 
 export function isTransclusionNode(node: PMNode | null | undefined): boolean {
   return !!node && node.type.name === TRANSCLUSION_NODE;
+}
+
+/** Whether a walk looking for linked copies should go into `node`:
+ *  only a node of a type that can hold one. Returned from a
+ *  `descendants` callback, it keeps the walk to the document's blocks
+ *  and out of the text of every card (see `node-holders.ts`). */
+export function mayHoldTransclusion(node: PMNode): boolean {
+  return typesHolding(node.type.schema, TRANSCLUSION_NODE).has(node.type);
 }
 
 /** Sentinel `source_ref` marking a linked copy whose source is a section of THIS

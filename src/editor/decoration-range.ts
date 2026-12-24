@@ -10,6 +10,7 @@
 
 import type { Transaction } from 'prosemirror-state';
 import type { Node as PMNode } from 'prosemirror-model';
+import type { Mapping } from 'prosemirror-transform';
 
 /**
  * Compute the union of doc-position ranges affected by a transaction.
@@ -32,6 +33,51 @@ import type { Node as PMNode } from 'prosemirror-model';
  * recomputation.
  */
 export function changedRange(tr: Transaction): { from: number; to: number } | null {
+  const maps = tr.mapping.maps;
+  if (maps.length !== tr.steps.length || hasMirrors(tr.mapping)) return changedRangeBySlices(tr);
+  let from = Infinity;
+  let to = -Infinity;
+  // The steps' own ends, carried forward one map at a time. Mapping is
+  // order-preserving, so the least of the mapped ends is the mapped
+  // least end: one running pair stands in for a slice per step, and a
+  // transaction of many steps (Replace All) costs its length, not its
+  // square.
+  let runFrom = Infinity;
+  let runTo = -Infinity;
+  for (let i = 0; i < maps.length; i++) {
+    const map = maps[i]!;
+    if (runFrom !== Infinity) runFrom = map.map(runFrom, -1);
+    if (runTo !== -Infinity) runTo = map.map(runTo, 1);
+    map.forEach((_oldFrom, _oldTo, nFrom, nTo) => {
+      if (nFrom < from) from = nFrom;
+      if (nTo > to) to = nTo;
+    });
+    const s = tr.steps[i] as unknown as { from?: unknown; to?: unknown };
+    if (typeof s.from === 'number' && typeof s.to === 'number') {
+      if (s.from < runFrom) runFrom = s.from;
+      if (s.to > runTo) runTo = s.to;
+    }
+  }
+  if (runFrom < from) from = runFrom;
+  if (runTo > to) to = runTo;
+  if (from > to) return null;
+  return { from, to };
+}
+
+/** Whether a mapping pairs any of its maps as mirrors, as a rebased
+ *  transaction's does. A position mapped through such a mapping can be
+ *  recovered across a pair, which mapping through the maps one at a
+ *  time would not do, so the single-pass helpers here step aside. */
+export function hasMirrors(mapping: Mapping): boolean {
+  for (let i = 0; i < mapping.maps.length; i++) {
+    if (mapping.getMirror(i) !== undefined) return true;
+  }
+  return false;
+}
+
+/** `changedRange` by a mapping slice per step: the definition the
+ *  single pass reproduces, kept for mappings it does not handle. */
+function changedRangeBySlices(tr: Transaction): { from: number; to: number } | null {
   let from = Infinity;
   let to = -Infinity;
   tr.mapping.maps.forEach((map) => {
@@ -51,6 +97,62 @@ export function changedRange(tr: Transaction): { from: number; to: number } | nu
   });
   if (from > to) return null;
   return { from, to };
+}
+
+/**
+ * The stretch a transaction's replacements cover, in the document
+ * before it (`oldFrom`..`oldTo`) and in the document after it
+ * (`newFrom`..`newTo`). Null when no step moved or removed anything
+ * (a selection change, mark steps only).
+ *
+ * Positions before `oldFrom` are where they were. Positions after
+ * `oldTo` have all moved by the same amount. Everything between lands
+ * between `newFrom` and `newTo`.
+ *
+ * One pass each way, carrying a running pair through the maps, so a
+ * transaction of many steps costs its length. (`Mapping.invert()` on a
+ * slice inverts the whole mapping, not the slice, so the old ends are
+ * carried back through each map's own inverse.)
+ */
+export function replacedRange(
+  tr: Transaction,
+): { oldFrom: number; oldTo: number; newFrom: number; newTo: number } | null {
+  const maps = tr.mapping.maps;
+  if (hasMirrors(tr.mapping)) {
+    // A rebased transaction can bring deleted text back in place, which
+    // the passes below would not follow. Its replaced stretch is given
+    // as everything: true, and a caller only loses a shortcut.
+    return tr.docChanged ? { oldFrom: 0, oldTo: tr.before.content.size, newFrom: 0, newTo: tr.doc.content.size } : null;
+  }
+  let newFrom = Infinity;
+  let newTo = -Infinity;
+  for (let i = 0; i < maps.length; i++) {
+    const map = maps[i]!;
+    if (newFrom !== Infinity) newFrom = map.map(newFrom, -1);
+    if (newTo !== -Infinity) newTo = map.map(newTo, 1);
+    map.forEach((_oldStart, _oldEnd, nStart, nEnd) => {
+      if (nStart < newFrom) newFrom = nStart;
+      if (nEnd > newTo) newTo = nEnd;
+    });
+  }
+  if (newFrom === Infinity) return null;
+  // The same carried backward, through each map's inverse, for where
+  // the replaced text was.
+  let oldFrom = Infinity;
+  let oldTo = -Infinity;
+  for (let i = maps.length - 1; i >= 0; i--) {
+    const map = maps[i]!;
+    if (oldFrom !== Infinity) {
+      const back = map.invert();
+      oldFrom = back.map(oldFrom, -1);
+      oldTo = back.map(oldTo, 1);
+    }
+    map.forEach((oStart, oEnd) => {
+      if (oStart < oldFrom) oldFrom = oStart;
+      if (oEnd > oldTo) oldTo = oEnd;
+    });
+  }
+  return { oldFrom, oldTo, newFrom, newTo };
 }
 
 /**

@@ -46,7 +46,7 @@ import {
 } from 'electron';
 import { decideNavigation, decideWindowOpen } from './navigation-guard.js';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { autoUpdater } from 'electron-updater';
+import type { AppUpdater } from 'electron-updater';
 import { bundlePathFromExe, launchSwapHelper, macBundleSelfUpdatable } from './mac-swap-update.js';
 import { registerVoiceIpc } from './voice/ipc';
 import { registerFlowIpc } from './flow-bridge.js';
@@ -153,6 +153,19 @@ import { hardenStdio } from './stdio-harden.js';
 // internal error logging — can raise an uncaught EPIPE and pop the
 // main-process crash dialog. Nothing may log before this line.
 hardenStdio();
+
+let updaterInstance: AppUpdater | null = null;
+
+/** The updater, loaded the first time something asks for it and not
+ *  at module scope. Loading it costs tens of milliseconds, which at
+ *  module scope would be paid before the first window is created;
+ *  here it is paid while that window is already starting up. */
+function updater(): AppUpdater {
+  if (!updaterInstance) {
+    updaterInstance = (require('electron-updater') as typeof import('electron-updater')).autoUpdater;
+  }
+  return updaterInstance;
+}
 
 const DEV_SERVER_URL = 'http://localhost:5173';
 
@@ -892,9 +905,9 @@ ipcMain.handle('host:check-for-updates', async () => {
   if (!app.isPackaged) return { status: 'dev' };
   return new Promise<{ status: 'latest' | 'updating' | 'error'; message?: string }>((resolve) => {
     const offNotAvailable = (): void => {
-      autoUpdater.removeListener('update-not-available', notAvailable);
-      autoUpdater.removeListener('update-available', available);
-      autoUpdater.removeListener('error', errored);
+      updater().removeListener('update-not-available', notAvailable);
+      updater().removeListener('update-available', available);
+      updater().removeListener('error', errored);
     };
     const notAvailable = (): void => { offNotAvailable(); resolve({ status: 'latest' }); };
     const available = (): void => { offNotAvailable(); resolve({ status: 'updating' }); };
@@ -902,10 +915,10 @@ ipcMain.handle('host:check-for-updates', async () => {
       offNotAvailable();
       resolve({ status: 'error', message: err.message });
     };
-    autoUpdater.once('update-not-available', notAvailable);
-    autoUpdater.once('update-available', available);
-    autoUpdater.once('error', errored);
-    autoUpdater.checkForUpdates().catch((err: unknown) => {
+    updater().once('update-not-available', notAvailable);
+    updater().once('update-available', available);
+    updater().once('error', errored);
+    updater().checkForUpdates().catch((err: unknown) => {
       offNotAvailable();
       resolve({ status: 'error', message: err instanceof Error ? err.message : String(err) });
     });
@@ -3646,9 +3659,9 @@ function runUpdateCheck(opts: UpdateCheckOpts): void {
   // doesn't fire stale handlers on a *later* check.
   const cleanup = (): void => {
     updateCheckInFlight = false;
-    autoUpdater.off('update-not-available', onNotAvailable);
-    autoUpdater.off('update-available', onAvailable);
-    autoUpdater.off('error', onError);
+    updater().off('update-not-available', onNotAvailable);
+    updater().off('update-available', onAvailable);
+    updater().off('error', onError);
   };
 
   const onNotAvailable = (): void => {
@@ -3687,11 +3700,11 @@ function runUpdateCheck(opts: UpdateCheckOpts): void {
     });
   };
 
-  autoUpdater.once('update-not-available', onNotAvailable);
-  autoUpdater.once('update-available', onAvailable);
-  autoUpdater.once('error', onError);
+  updater().once('update-not-available', onNotAvailable);
+  updater().once('update-available', onAvailable);
+  updater().once('error', onError);
 
-  autoUpdater.checkForUpdates().catch((err: unknown) => {
+  updater().checkForUpdates().catch((err: unknown) => {
     onError(err instanceof Error ? err : new Error(String(err)));
   });
 }
@@ -4089,7 +4102,7 @@ ipcMain.handle('host:update-chip-action', () => {
     // relaunches the app when done — the chip promised "restart to
     // install", not "watch an installer wizard". Matches ebb's passive
     // install feel.
-    autoUpdater.quitAndInstall(true, true);
+    updater().quitAndInstall(true, true);
   } else {
     void shell.openExternal(`${RELEASES_URL}/tag/v${updateChip.version}`);
   }
@@ -4105,15 +4118,15 @@ function startAutoUpdate(): void {
   // mac (we trigger the download ourselves after the writability
   // check); install-on-quit is Windows/Linux-only.
   const isMac = process.platform === 'darwin';
-  autoUpdater.autoDownload = !isMac;
-  autoUpdater.autoInstallOnAppQuit = !isMac;
-  autoUpdater.on('error', (err) => {
+  updater().autoDownload = !isMac;
+  updater().autoInstallOnAppQuit = !isMac;
+  updater().on('error', (err) => {
     console.warn('Auto-update error:', err);
     // A download that dies mid-way must not leave a "downloading" chip
     // up forever; the next check starts the sequence over.
     if (updateChip?.state === 'downloading') setUpdateChip(null);
   });
-  autoUpdater.on('update-available', (info) => {
+  updater().on('update-available', (info) => {
     console.log(`Auto-update: ${info.version} available, downloading…`);
     if (!isMac) {
       // autoDownload handles Windows/Linux staging; say so meanwhile.
@@ -4122,7 +4135,7 @@ function startAutoUpdate(): void {
     }
     if (macBundleSelfUpdatable(app.getPath('exe'))) {
       setUpdateChip({ state: 'downloading', version: info.version, percent: 0 });
-      autoUpdater.downloadUpdate().catch((err: unknown) => {
+      updater().downloadUpdate().catch((err: unknown) => {
         // Staging failed (offline blip, or a pre-universal release with
         // no zip artifact) — fall back to an 'available' chip that opens
         // the release page, the pre-swap-updater behavior.
@@ -4137,14 +4150,14 @@ function startAutoUpdate(): void {
   // percents, so forward a change of at least one point (each push is an
   // IPC to every window).
   let lastPercent = -1;
-  autoUpdater.on('download-progress', (p: { percent: number }) => {
+  updater().on('download-progress', (p: { percent: number }) => {
     if (updateChip?.state !== 'downloading') return;
     const percent = Math.max(0, Math.min(100, Math.floor(p.percent)));
     if (percent === lastPercent) return;
     lastPercent = percent;
     setUpdateChip({ state: 'downloading', version: updateChip.version, percent });
   });
-  autoUpdater.on('update-downloaded', (info) => {
+  updater().on('update-downloaded', (info) => {
     lastPercent = -1;
     if (isMac) {
       const file = (info as { downloadedFile?: string }).downloadedFile;

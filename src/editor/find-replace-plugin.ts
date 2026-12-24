@@ -46,7 +46,7 @@ import {
 } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
-import { changedRange, expandToTopLevel } from './decoration-range.js';
+import { changedRange, expandToTopLevel, replacedRange } from './decoration-range.js';
 import { preciseScrollIntoView } from './precise-scroll.js';
 import { isWordChar, normalizeForMatch } from './word-break.js';
 
@@ -390,8 +390,37 @@ function rescanIncrementalAfterDocChange(
   // `changedRange` covers mark-only steps too), so mapping their
   // positions is exact. Anything overlapping the zone is dropped here
   // and re-found by the range scan below if it still exists.
+  //
+  // Most matches need no mapping at all. One that ends before the
+  // first replaced position has not moved; one that starts after the
+  // last has moved by the document's change in size; one inside the
+  // replaced stretch lands inside the zone whenever the zone covers
+  // that stretch, and is dropped. Only a match straddling an edge is
+  // mapped step by step. After Replace All every match is inside, so
+  // the pass costs the number of matches, not matches times steps.
+  const moved = replacedRange(tr);
+  const shift = state.doc.content.size - tr.before.content.size;
+  const zoneCoversMoved = !!moved && zone.from <= moved.newFrom && moved.newTo <= zone.to;
   const kept: FindMatch[] = [];
   for (const m of prev.matches) {
+    if (!moved) {
+      // Marks or attributes only: no position moved.
+      if (!(m.from < zone.to && m.to > zone.from)) kept.push(m);
+      continue;
+    }
+    {
+      if (m.to < moved.oldFrom) {
+        if (!(m.from < zone.to && m.to > zone.from)) kept.push(m);
+        continue;
+      }
+      if (m.from > moved.oldTo) {
+        const from = m.from + shift;
+        const to = m.to + shift;
+        if (!(from < zone.to && to > zone.from)) kept.push(shift === 0 ? m : { ...m, from, to });
+        continue;
+      }
+      if (zoneCoversMoved && m.from >= moved.oldFrom && m.to <= moved.oldTo) continue;
+    }
     const fromResult = tr.mapping.mapResult(m.from, 1);
     if (fromResult.deleted) continue;
     const from = fromResult.pos;

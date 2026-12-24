@@ -23,6 +23,7 @@ import { Fragment, type Node as PMNode } from 'prosemirror-model';
 import type { EditorView } from 'prosemirror-view';
 import {
   isTransclusionNode,
+  mayHoldTransclusion,
   isInDocCopy,
   extractSection,
   idIndependentHash,
@@ -73,7 +74,7 @@ export function inDocDivergence(doc: PMNode): { all: Set<string>; diverged: Set<
   const all = new Set<string>();
   const diverged = new Set<string>();
   doc.descendants((node) => {
-    if (!isTransclusionNode(node)) return true;
+    if (!isTransclusionNode(node)) return mayHoldTransclusion(node);
     if (!isInDocCopy(node)) return false; // cross-file copies use the async sweep
     const id = zoneIdentity(node);
     all.add(id);
@@ -113,7 +114,7 @@ export async function checkAllZoneDivergence(view: EditorView): Promise<Divergen
   const docPath = getViewDocPath(view);
   const snapshots: ZoneSnapshot[] = [];
   view.state.doc.descendants((node) => {
-    if (!isTransclusionNode(node)) return true;
+    if (!isTransclusionNode(node)) return mayHoldTransclusion(node);
     if (isInterDocZone(node)) snapshots.push({ identity: zoneIdentity(node), node });
     return false; // zones never nest — don't descend into one
   });

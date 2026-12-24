@@ -285,7 +285,14 @@ class DragControllerImpl {
   }
 
   setHoverTarget(target: DropTarget | null): void {
-    if (this.hoverTarget === target) return;
+    // Compared by what it says, not by identity: `dispatchHit` builds a
+    // new target on every pointer move, and a move that lands on the
+    // same slot has told the listeners nothing they do not know.
+    const cur = this.hoverTarget;
+    if (cur === target) return;
+    if (cur && target && cur.view === target.view && cur.insertPos === target.insertPos && cur.absorb === target.absorb) {
+      return;
+    }
     this.hoverTarget = target;
     this.notify('move');
   }

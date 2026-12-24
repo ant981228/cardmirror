@@ -15,7 +15,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
-import { isTransclusionNode, zoneIdentity } from './transclusion.js';
+import { isTransclusionNode, mayHoldTransclusion, zoneIdentity } from './transclusion.js';
 import { transclusionSupported } from './transclusion-resolve.js';
 import { isInterDocZone, checkAllZoneDivergence, inDocDivergence } from './transclusion-divergence.js';
 import { settings } from './settings.js';
@@ -54,7 +54,7 @@ function buildDecoSet(doc: PMNode, diverged: Set<string>): DecorationSet {
   if (diverged.size === 0) return DecorationSet.empty;
   const decos: Decoration[] = [];
   doc.descendants((node, pos) => {
-    if (!isTransclusionNode(node)) return true;
+    if (!isTransclusionNode(node)) return mayHoldTransclusion(node);
     if (isInterDocZone(node) && diverged.has(zoneIdentity(node))) {
       // class → CSS badge (auto-applied to the NodeView's DOM); spec.diverged →
       // the NodeView reads it to set the glyph title and the menu hint.
@@ -114,7 +114,7 @@ export interface LiveZoneCheckSummary {
 export async function checkLiveZoneSources(view: EditorView): Promise<LiveZoneCheckSummary> {
   let total = 0;
   view.state.doc.descendants((node) => {
-    if (!isTransclusionNode(node)) return true;
+    if (!isTransclusionNode(node)) return mayHoldTransclusion(node);
     if (isInterDocZone(node)) total++;
     return false; // zones never nest
   });
