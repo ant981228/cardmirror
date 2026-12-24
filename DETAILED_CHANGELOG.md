@@ -109,6 +109,40 @@ in each release, see `CHANGELOG.md`.
   hat mode open `{ category: 'accessibility', anchor }` for Selecting
   without dragging; a heading target is scrolled to the top of the
   panel, where other anchors are centred.
+- **A span's bars on lines of mixed formatting.** `lineRects` turns a
+  range's client rectangles into one per line, and `SpanPainter` keeps
+  one bar per line keyed by its top. The merge compared each box only
+  with the one before it, by vertical middles. A line that alternates
+  small text, larger underlined text and boxed emphasis reports boxes
+  of different heights; a small box between two large ones broke the
+  run, so one line came back as several rectangles, some with the same
+  top. Bars with the same key replaced one another, which left
+  stretches of the span undrawn, and rectangles that overlapped were
+  drawn over each other, which showed as darker patches. Each box now
+  joins whichever line it shares at least half of the shorter height
+  with (any line, since a wrapped inline element reports all its lines
+  before its text), and a line runs from its leftmost box to its
+  rightmost. On a test span over six lines the old merge left 241 of
+  438 selected letters without a bar; all are covered now, one bar a
+  line. The selection itself was always right. `lineRects` also serves
+  the flash after a format and hat mode's span.
+- **Hover select: the letter search no longer answers with a far-off
+  letter.** `posAtPointIn` finds the letter under the pointer by
+  bisecting a paragraph's letters in reading order. On a line of mixed
+  sizes a small letter's box does not reach the top or bottom of a
+  large letter beside it, so a point inside the large letter but above
+  or below the small one is read as being on another line and the
+  search goes the wrong way. It then ended on some letter along the
+  line, or on the line before, and returned it as "the nearest", since
+  the only check was that the letter was near the point's height. An
+  open span followed it: back to the start of the paragraph, or past
+  the end of the line. The last letter probed now counts only when the
+  point is right beside it; otherwise the function returns null and the
+  browser's hit test answers, as it already did for other cases the
+  search cannot order. It showed more after the reflow change in this
+  release, which makes the mode look afresh at the pointer after the
+  key bar resizes on the first press; 30 of 87 taps inside large words
+  ran away in a headless test before, none of 96 after.
 - **Mode boxes drifted off their words in a zoomed editor.** The
   drawing layer for hover select and hat mode sits inside the zoomed
   editor, so client coordinates are divided by the zoom to place a box.

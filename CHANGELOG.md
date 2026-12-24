@@ -55,6 +55,18 @@ see `DETAILED_CHANGELOG.md`.
 - **Hover select and hat mode: the gear on the key bar opens their own
   settings.** It opened Settings wherever you last were; it now opens
   Accessibility at Selecting without dragging.
+- **Hover select and hat mode: the whole span shows as selected.** On
+  lines that mix small text with larger underlined or boxed text,
+  stretches in the middle of a span were left without its shading and
+  others were shaded twice, though all of it was selected and a format
+  went on all of it. Every line of a span is now shaded from end to
+  end, once.
+- **Hover select: a span no longer runs away on text of mixed sizes.**
+  Starting a span on a large word among smaller text, with the pointer
+  near the top or bottom of the letters, could send the span back to
+  the start of the paragraph or on past the end of the line, and the
+  second press then formatted all of it. Most likely on a short word
+  tapped twice. The span now stays on the word.
 - **Hover select and hat mode: boxes drawn off their words when zoomed.**
   With the document zoomed to anything but 100%, the box around the
   pointed word, the span, and hat mode's marks could sit above or below

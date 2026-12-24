@@ -310,9 +310,14 @@ export function fadeOutAndRemove(el: HTMLElement, ms = 140): void {
   a.oncancel = () => el.remove();
 }
 
-/** The client rectangles of a document range, one per line of text.
- *  The browser reports a rectangle per inline box; boxes on one line
- *  are merged, so a span crossing bold and plain text is one bar. */
+/** The client rectangles of a document range, one per line of text,
+ *  top to bottom. The browser reports a rectangle per inline box, in
+ *  the order of the content: a line of small text, larger underlined
+ *  text and boxed emphasis comes back as many boxes of different
+ *  heights, and a span that wraps reports all of its lines before the
+ *  text inside it. So each box is put with the line it overlaps, any of
+ *  them and not only the one before it, and a line is everything from
+ *  its leftmost box to its rightmost. */
 export function lineRects(view: EditorView, from: number, to: number): DOMRect[] {
   if (to <= from) return [];
   let range: Range;
@@ -325,29 +330,38 @@ export function lineRects(view: EditorView, from: number, to: number): DOMRect[]
   } catch {
     return [];
   }
-  const out: DOMRect[] = [];
+  const lines: { left: number; top: number; right: number; bottom: number }[] = [];
   for (const r of range.getClientRects()) {
     if (r.width < 0.5 || r.height < 1) continue;
-    const last = out[out.length - 1];
-    // Same line: the vertical middles sit within half a line of each
-    // other. Inline boxes on one line differ in height (bold, a larger
-    // run) but overlap heavily.
-    if (last) {
-      const midA = (last.top + last.bottom) / 2;
-      const midB = (r.top + r.bottom) / 2;
-      const tol = Math.min(last.height, r.height) / 2;
-      if (Math.abs(midA - midB) < tol) {
-        const left = Math.min(last.left, r.left);
-        const top = Math.min(last.top, r.top);
-        const right = Math.max(last.right, r.right);
-        const bottom = Math.max(last.bottom, r.bottom);
-        out[out.length - 1] = new DOMRect(left, top, right - left, bottom - top);
-        continue;
+    // The line this box is on: the one it shares at least half of the
+    // shorter of the two heights with. Lines of text overlap each other
+    // by a few pixels at most. The line last added to is nearly always
+    // the one, so the search starts there.
+    let line: (typeof lines)[number] | null = null;
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const l = lines[i]!;
+      const shared = Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top);
+      if (shared > Math.min(l.bottom - l.top, r.height) * 0.5) {
+        line = l;
+        // Kept last, so the next box finds it first.
+        if (i !== lines.length - 1) {
+          lines.splice(i, 1);
+          lines.push(l);
+        }
+        break;
       }
     }
-    out.push(new DOMRect(r.left, r.top, r.width, r.height));
+    if (!line) {
+      lines.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+      continue;
+    }
+    line.left = Math.min(line.left, r.left);
+    line.top = Math.min(line.top, r.top);
+    line.right = Math.max(line.right, r.right);
+    line.bottom = Math.max(line.bottom, r.bottom);
   }
-  return out;
+  lines.sort((a, b) => a.top - b.top || a.left - b.left);
+  return lines.map((l) => new DOMRect(l.left, l.top, l.right - l.left, l.bottom - l.top));
 }
 
 let probe: Range | null = null;
@@ -387,10 +401,11 @@ export function charRectAfter(view: EditorView, pos: number): DOMRect | null {
  * probes for a long paragraph.
  *
  * Returns null when the search meets something it cannot order (an
- * inline image, a line of mixed text sizes that puts the point above
- * one character and inside its neighbour). The caller then falls back
- * to a hit test, so a wrong guess is never returned as an answer:
- * the result is checked against the point before it is trusted.
+ * inline image), or ends without a letter that contains the point or
+ * sits right beside it: a line of mixed text sizes can put the point
+ * above one letter and inside its neighbour, which sends the search
+ * the wrong way. The caller then falls back to a hit test, so a wrong
+ * guess is never returned as an answer.
  */
 export function posAtPointIn(view: EditorView, from: number, to: number, x: number, y: number): number | null {
   let lo = from;
@@ -410,12 +425,19 @@ export function posAtPointIn(view: EditorView, from: number, to: number, x: numb
     else if (x >= r.right) lo = mid + 1;
     else return mid;
   }
-  // No character contains the point: it is in a gap between lines or
-  // past the end of one. The last probe is the nearest character; it
-  // is an answer only if it is on the point's line.
+  // No character was found to contain the point. In a gap between two
+  // letters the last probe is the letter beside it, and that is the
+  // answer. Anywhere else the last probe says nothing: on a line of
+  // mixed sizes the search is sent the wrong way by a small letter whose
+  // box the point is above or below (inside a large letter next to it),
+  // and ends on some letter far along the line, or on the line before.
+  // So the last probe counts only when the point is right beside it;
+  // otherwise the caller's hit test decides.
   if (!last) return null;
   const slack = last.height * 0.6;
   if (y < last.top - slack || y > last.bottom + slack) return null;
+  const near = Math.max(4, last.width);
+  if (x < last.left - near || x > last.right + near) return null;
   return x >= last.right ? Math.min(to, lastPos + 1) : lastPos;
 }
 

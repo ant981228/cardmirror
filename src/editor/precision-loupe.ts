@@ -136,7 +136,7 @@ export class PrecisionLoupe {
     }
   }
 
-  /** The part of the open span that is on this line, as a bar under the
+  /** The part of the open span that is on this line, as a bar over the
    *  enlarged letters. */
   private placeSpan(view: EditorView, line: Line, aim: LoupeAim, left: number): void {
     const bar = this.bar;
@@ -178,8 +178,9 @@ export class PrecisionLoupe {
     const bar = document.createElement('div');
     bar.className = 'pmd-precision-loupe-span';
     bar.hidden = true;
-    // Under the letters, as the span's bar is under the text.
-    el.append(bar, strip, caret);
+    // Over the letters and their highlight, as the span's bar is over
+    // the text: it is see-through, and has to show on highlighted words.
+    el.append(strip, bar, caret);
     document.body.appendChild(el);
     this.el = el;
     this.strip = strip;
