@@ -7,8 +7,108 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Hover select: hold to apply (`hoverSelectHoldToApply`, off by
+  default).** The press that starts a span is remembered while its key
+  stays down, and the key's release applies that key's format through
+  the same commit as a second press. Whether a release applies is
+  `releaseApplies()`: yes once the far end has left the first word,
+  or after 350ms on it, so a tap still leaves the span open for the
+  two-press way. A different format key pressed during the hold
+  applies at once and ends the hold; Esc, a dropped span, and the
+  window losing focus (whose key-up never arrives) end it without
+  applying. Auto-repeat of the held key was already ignored. The wheel,
+  the phrase key, the precision key and Shift for first letters work
+  during a hold as they do on an open span, and with resting on, the
+  rest or the release applies, whichever comes first. The bar's hint
+  reads "let go of the key" while a key is held.
+- **Hover select: precision magnifier and slower aim
+  (`precisionMagnifier`: `off`, `view`, `slow`; off by default).** While
+  the precision key is on, `PrecisionLoupe` (precision-loupe.ts) draws
+  the line being aimed at in a fixed-position strip above the pointer.
+  Each letter is a box placed from that letter's own box in the
+  document, enlarged three times about the aim point (`loupeX`), with
+  its font, colour and highlight read from the element it sits in, so
+  an edge in the strip is exactly an edge in the text. Underlines and
+  emphasis boxes are drawn from the boxes of the spans that draw them
+  in the text, so a line runs unbroken through the spaces of its run
+  and a box goes round the whole of its own. The
+  line is measured once when the aim reaches it; a frame after that
+  moves the strip and its caret and reads one position. With `slow`,
+  the x used to find a letter edge is `slowAimX`: one pixel for every
+  three the pointer moves from where the key went down. The same
+  arithmetic makes the strip stand still while the pointer travels
+  along it. Up and down is not slowed. Near the strip's edge the origin
+  is moved to the pointer, which re-centres the strip without moving
+  the aim. When the key comes up with a span open, the far end stays
+  where slower aim left it until the pointer moves again. The start of
+  a span made with the precision key now takes the nearer edge of the
+  letter under the aim (it took the left one), as the far end did. A
+  span open in the text is drawn on the strip as a bar under the
+  enlarged letters, from the same positions.
+- **Hover select: a ring for the second-format window.** The window in
+  which a format key adds to the words just formatted had no sign of
+  its own beyond the bar's hint, so a press meant to start a new span
+  on the word the pointer was resting on could land as a second format
+  on the old one. `beginStackTimer()` now draws a 12px ring on the
+  mode layer at the end the span was finished at (its start, for a
+  span made backwards), in the place the resting ring uses, so a rest
+  that applies hands over to it. It arrives full with a short pop and
+  its fill scales to nothing, linearly, over the window. A window that
+  starts again (a second format, a wheel notch that moves the end)
+  refills the same ring without the pop and moves it to the new end.
+  When the window runs out the ring is simply removed; when it is cut
+  short (`endStackTimer()` with a ring still up: the pointer moved,
+  Esc, another key, a click, an edit) the outline swells and fades in
+  160ms. All of it is `transform` and `opacity` through the Web
+  Animations API, so none of it costs a layout or waits on the main
+  thread. Under Reduce motion the ring is still and leaves without a
+  burst. With the window set to 0 there is no ring. A window that runs
+  out ends with a smaller pop of the empty outline (140ms).
+
+### Changed
+
+- **Hover select: the lens glides across a line change.** Between two
+  lines there is a strip where the pointer is over neither: between
+  paragraphs, and above or below small text on a line made tall by
+  larger text beside it. For the frames the pointer spent there the
+  lens was hidden, and on the next line it started again from nothing:
+  placed without a glide and faded in from zero over 90ms. In a screen
+  recording at 60 frames a second the lens was two to four frames
+  behind the pointer on every line change, and tracked within a frame
+  along a line. Now a lens shown again within 150ms of being hidden
+  glides on from where it was and keeps its opacity, and the fade-out
+  waits 60ms before it starts, so a brief pass over the strip does not
+  dim it. A lens arriving after a longer absence still appears in
+  place, over 60ms instead of 90. Which word a key press picks is
+  unchanged.
+- **Hover select: the lens does not chase.** Every change of word
+  started an 85ms glide from wherever the lens then was, including
+  the middle of the glide before. A pointer on the move changes word
+  every frame or two, so the lens spent a whole sweep in transit: in
+  a second recording, and in a headless sweep of a line or more per
+  frame, it sat exactly on a word in 5 frames of 90 and was otherwise
+  drawn between words, two frames or so behind the pointer. A glide
+  now lasts 0.6 of the time since the lens last changed word
+  (`LENS_PACE`), up to the full 85ms, so it has arrived before the
+  next word is due and is never sent on from part-way; under 14ms it
+  is not run at all and the lens is placed. A lens already on its word
+  is also left alone, where each frame used to start its glide again.
+  The same sweep has the lens on a word in 90 frames of 90; at a word
+  every 50ms it glides and is in transit for at most two frames
+  running; word by word with rests it glides in full as before.
+- **`hoverSelectDwellSeconds` defaults to 0.5** (was 0.7). A stored
+  value is untouched; only installs that never changed it move.
+
 ### Fixed
 
+- **The key bar's gear opens the modes' own section of Settings.** It
+  called the ribbon's plain open. Section headings in Settings now
+  carry a `data-anchor` (`sectionAnchor(name)`), and hover select and
+  hat mode open `{ category: 'accessibility', anchor }` for Selecting
+  without dragging; a heading target is scrolled to the top of the
+  panel, where other anchors are centred.
 - **Mode boxes drifted off their words in a zoomed editor.** The
   drawing layer for hover select and hat mode sits inside the zoomed
   editor, so client coordinates are divided by the zoom to place a box.

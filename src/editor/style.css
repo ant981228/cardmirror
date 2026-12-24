@@ -16593,10 +16593,14 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   background: var(--pmd-c-mode-lens-fill);
   box-shadow: inset 0 0 0 1.5px var(--pmd-c-mode-lens-ring);
   opacity: 0;
-  transition: opacity 110ms ease-out;
+  /* It waits a moment before it fades: a pointer going from one line to
+     the next is over neither for a few frames, and a lens that dimmed
+     each time would flicker down the page. */
+  transition: opacity 110ms ease-out 60ms;
 }
 .pmd-hover-lens.is-on {
   opacity: 1;
+  transition-delay: 0s;
 }
 /* With the precision key held the lens is a caret at a letter edge. */
 .pmd-hover-lens.is-caret {
@@ -16619,6 +16623,91 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
   border-radius: 50%;
   background: var(--pmd-c-mode-accent);
   transform: scale(0);
+  will-change: transform;
+}
+
+/* The window for another format on the words just formatted: a full
+   ring at their end that drains as the window runs out, and bursts
+   when the window is cut short. The box that is placed holds a ring
+   of its own, so the ring can swell without moving. */
+.pmd-hover-window > b {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--pmd-c-bg);
+  box-shadow: 0 0 0 1.5px var(--pmd-c-mode-accent);
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+.pmd-hover-window > b > i {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--pmd-c-mode-accent);
+  will-change: transform;
+}
+.pmd-hover-window > b.is-burst {
+  background: transparent;
+}
+.pmd-hover-window > b.is-burst > i {
+  display: none;
+}
+
+/* The precision key's magnifier (precision-loupe.ts): the line being
+   aimed at, enlarged, above the pointer. Each letter is a box of its
+   own, placed from the letter's box in the text. */
+.pmd-precision-loupe {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 205;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  box-sizing: border-box;
+  border: 1px solid var(--pmd-c-border-soft);
+  border-radius: 10px;
+  background: var(--pmd-c-bg);
+  box-shadow: 0 8px 28px var(--pmd-c-mode-panel-shadow);
+  will-change: transform;
+}
+.pmd-precision-loupe[hidden] {
+  display: none;
+}
+.pmd-precision-loupe-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+.pmd-precision-loupe-strip > span {
+  position: absolute;
+  white-space: pre;
+  text-align: center;
+  overflow: visible;
+}
+.pmd-precision-loupe-strip > i {
+  position: absolute;
+  box-sizing: border-box;
+}
+.pmd-precision-loupe-span {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 4px;
+  background: var(--pmd-c-mode-span);
+  will-change: transform;
+}
+.pmd-precision-loupe-span[hidden] {
+  display: none;
+}
+.pmd-precision-loupe-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--pmd-c-mode-accent);
   will-change: transform;
 }
 

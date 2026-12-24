@@ -61,6 +61,12 @@ export function visibleCategoryTabs(): { id: SettingsCategory; label: string }[]
   );
 }
 
+/** The `data-anchor` of a section heading inside a tab, for
+ *  `SettingsTarget.anchor`: `sectionAnchor('Selecting without dragging')`. */
+export function sectionAnchor(section: string): string {
+  return `section-${section.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+}
+
 /** Deep-link target for `openSettings(target)` — jump to a tab and
  *  (optionally) scroll to one setting or a named non-setting section. */
 export interface SettingsTarget {

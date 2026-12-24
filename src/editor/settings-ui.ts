@@ -54,7 +54,7 @@ import {
 } from './settings.js';
 import { HOME_ROW_STARTS, resolveSlots } from './hover-select-core.js';
 import { buildAppThemePicker } from './app-theme-picker.js';
-import { CATEGORY_TABS, visibleCategoryTabs, type SettingsTarget } from './settings-categories.js';
+import { CATEGORY_TABS, sectionAnchor, visibleCategoryTabs, type SettingsTarget } from './settings-categories.js';
 import { compileSettingsQuery } from './settings-search.js';
 import { generateGroupId, normalizePairingCode } from './pairing/pairing-ids.js';
 import { exportContacts, importContacts } from './pairing/contacts-ui.js';
@@ -491,7 +491,10 @@ class SettingsModal {
     );
     if (!el) return;
     requestAnimationFrame(() => {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // A section's heading goes to the top, with its settings below it;
+      // anything else is centred.
+      const heading = el.classList.contains('pmd-settings-section-title');
+      el.scrollIntoView({ block: heading ? 'start' : 'center', behavior: heading ? 'auto' : 'smooth' });
       el.classList.remove('pmd-settings-row-flash');
       void el.offsetWidth; // restart the animation if already applied
       el.classList.add('pmd-settings-row-flash');
@@ -689,6 +692,7 @@ class SettingsModal {
           const heading = document.createElement('h3');
           heading.className = 'pmd-settings-section-title';
           heading.textContent = meta.section;
+          heading.dataset['anchor'] = sectionAnchor(meta.section);
           panel.appendChild(heading);
         }
         lastSection = meta.section;
@@ -1209,6 +1213,16 @@ class SettingsModal {
           { value: 'auto', label: 'Auto' },
           { value: 'on', label: 'On' },
           { value: 'off', label: 'Off' },
+        ]),
+      );
+      return row;
+    } else if (meta.kind === 'precisionMagnifier') {
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('precisionMagnifier', [
+          { value: 'off', label: 'Off' },
+          { value: 'view', label: 'Magnified view' },
+          { value: 'slow', label: 'Magnified view, slower aim' },
         ]),
       );
       return row;
@@ -5559,7 +5573,7 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
 
 /** A row of buttons for a setting with a few named values. */
 function buildChoiceEditor<
-  K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset' | 'hoverSelectGrip' | 'hatModeWheel',
+  K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset' | 'hoverSelectGrip' | 'hatModeWheel' | 'precisionMagnifier',
 >(
   key: K,
   options: { value: Settings[K]; label: string }[],

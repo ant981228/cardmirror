@@ -7,8 +7,54 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Hover select: hold a key, let go to apply.** A new setting for
+  anyone who is comfortable holding a key down but not pressing and
+  dragging: hold a format key on the first word, glide or roll to the
+  last, and let go, and that format is applied. A quick tap still
+  starts a span the two-press way, and holding the key for about a
+  third of a second applies to one word. Off by default, under
+  Settings → Accessibility → Selecting without dragging.
+- **Hover select: a magnifier for the precision key.** A new setting,
+  Precision key magnifier, for aiming at a letter edge. Magnified view
+  draws the line you are aiming at three times its size, just above
+  the pointer, with a caret at the edge a press would take and any
+  span you have open shown on it. Magnified
+  view, slower aim also moves the end a third as far as the pointer,
+  so each letter is three times as wide to your hand. Off by default,
+  under Settings → Accessibility → Selecting without dragging.
+- **Hover select: a ring shows how long a second format still goes on
+  the same words.** After a format is applied, a small full ring sits
+  at the end of the words and drains over the time set by Seconds to
+  add a second format. While any of it is left, a format key adds to
+  the same words; once it is gone, a format key starts a new span.
+  Moving the pointer or pressing Esc ends the time early, and the ring
+  bursts. With Reduce motion it is a still dot that disappears.
+
+### Changed
+
+- **Hover select: the box keeps up with a fast pointer.** Swept quickly
+  across or down the page, the box around the pointed word used to
+  trail behind, part-way between words and sitting on none of them.
+  Its glide is now as long as the pointer's pace allows: a full glide
+  from a word it has rested on, a shorter one at a steady run of
+  words, and none in a fast sweep, where it is put straight on each
+  word. Moving from one line to the next, it no longer vanishes and
+  fades back in.
+- **Hover select: the precision key takes the nearer letter edge.**
+  Starting a span with the precision key held used to take the edge to
+  the left of the letter under the pointer; it now takes whichever
+  edge of that letter is nearer, as the far end already did.
+- **Hover select: resting applies after half a second.** The default
+  for Seconds of rest before it applies is now 0.5, down from 0.7. A
+  time you have set yourself is kept.
+
 ### Fixed
 
+- **Hover select and hat mode: the gear on the key bar opens their own
+  settings.** It opened Settings wherever you last were; it now opens
+  Accessibility at Selecting without dragging.
 - **Hover select and hat mode: boxes drawn off their words when zoomed.**
   With the document zoomed to anything but 100%, the box around the
   pointed word, the span, and hat mode's marks could sit above or below

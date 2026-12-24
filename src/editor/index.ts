@@ -183,6 +183,7 @@ import {
   CHROME_SCALE_MIN_PCT,
   CHROME_SCALE_MAX_PCT,
   migrateAutoUpdateOptOut, migrateDistinguishShadingDefault, effectiveDocTypeFormat } from './settings.js';
+import { sectionAnchor } from './settings-categories.js';
 import { customTitleBarAvailable, initTitleBar, titleBarOverlayColors } from './title-bar.js';
 import {
   APP_THEME_DOC_TOKEN_NAMES,
@@ -5971,7 +5972,7 @@ configureHoverSelect({
     if (name === null) return null;
     return '#' + (highlightRgbFor(name) ?? 'ffff00');
   },
-  openSettings: () => ribbonContext.openSettings(),
+  openSettings: openDragFreeSettings,
 });
 if (settings.get('hoverSelectArmOnOpen')) setHoverSelectArmed(true);
 configureHatMode({
@@ -5983,8 +5984,16 @@ configureHatMode({
     if (name === null) return null;
     return '#' + (highlightRgbFor(name) ?? 'ffff00');
   },
-  openSettings: () => ribbonContext.openSettings(),
+  openSettings: openDragFreeSettings,
 });
+
+/** Settings, opened where the settings of hover select and hat mode
+ *  are: the gear on their key bar is asking about them. */
+function openDragFreeSettings(): void {
+  void loadSettingsUi().then((m) =>
+    m.openSettings({ category: 'accessibility', anchor: sectionAnchor('Selecting without dragging') }),
+  );
+}
 
 /**
  * Build the editor's plugin list. Extracted so that `mountView` and

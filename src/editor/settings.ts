@@ -1135,6 +1135,10 @@ export interface Settings {
   /** A press of the precision key latches it for one span, for a hand
    *  that cannot hold a key. */
   precisionKeyLatches: boolean;
+  /** Hover select, with the precision key on: `view` draws the line
+   *  enlarged above the pointer; `slow` also moves the far end a third
+   *  of the pointer's distance, matched to that view. */
+  precisionMagnifier: 'off' | 'view' | 'slow';
   /** Whether the wheel moves a pending span's far end. `auto` extends
    *  only for a stream that looks like a notched wheel. */
   hoverSelectWheel: 'auto' | 'on' | 'off';
@@ -1173,6 +1177,9 @@ export interface Settings {
   /** Hover select: a wheel notch straight after a format moves the end
    *  of the span just formatted. */
   hoverSelectNudge: boolean;
+  /** Hover select: a format key held from the first word applies when
+   *  it is let go. */
+  hoverSelectHoldToApply: boolean;
   /** Hover select: resting the pointer on the far end applies the
    *  format of the key that started the span. */
   hoverSelectDwell: boolean;
@@ -2126,6 +2133,7 @@ const DEFAULTS: Settings = {
   hoverSelectKeyDisplay: true,
   dragPrecisionKey: '',
   precisionKeyLatches: false,
+  precisionMagnifier: 'off',
   hoverSelectWheel: 'auto',
   hoverSelectWheelStep: 100,
   hoverSelectStackSeconds: 1.5,
@@ -2138,8 +2146,9 @@ const DEFAULTS: Settings = {
   hoverSelectGrip: 'off',
   hoverSelectStickyEnds: true,
   hoverSelectNudge: true,
+  hoverSelectHoldToApply: false,
   hoverSelectDwell: false,
-  hoverSelectDwellSeconds: 0.7,
+  hoverSelectDwellSeconds: 0.5,
   dragFreeTally: false,
   markUnreadAfterMarker: false,
   defaultZoomPct: 100,
@@ -2471,6 +2480,7 @@ export interface SettingMeta {
     | 'hoverSelectAcronymKey'
     | 'dragPrecisionKey'
     | 'hoverSelectGrip'
+    | 'precisionMagnifier'
     | 'hatModeOrder'
     | 'hatModeWheel'
     | 'pickupChord'
@@ -3537,6 +3547,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['steady', 'shaky', 'tremor', 'jitter', 'hysteresis', 'hover select', 'drift'],
   },
   {
+    key: 'hoverSelectHoldToApply',
+    label: 'Hold a format key, let go to apply',
+    description:
+      'Press and hold a format key on the first word, glide or roll to the last word, and let go: the format of that key is applied. It saves the second key press for anyone who is comfortable holding a key down but not pressing and dragging. A quick tap still starts a span the usual way, to be finished with a second press. For one word, hold the key for about a third of a second before letting go. Off by default: holding a key is a load on the hand that the two-press way avoids.',
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hold', 'release', 'let go', 'hover select', 'one key', 'press and hold'],
+  },
+  {
     key: 'hoverSelectDwell',
     label: 'Resting the pointer applies the format',
     description:
@@ -3550,7 +3570,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'hoverSelectDwellSeconds',
     label: 'Seconds of rest before it applies',
     description:
-      'How long the pointer has to rest for the setting above. 0.3 to 2, default 0.7.',
+      'How long the pointer has to rest for the setting above. 0.3 to 2, default 0.5.',
     kind: 'number',
     min: 0.3,
     max: 2,
@@ -3568,6 +3588,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'accessibility',
     section: 'Selecting without dragging',
     aliases: ['precision key', 'character selection', 'drag selection', 'whole words'],
+  },
+  {
+    key: 'precisionMagnifier',
+    label: 'Precision key magnifier',
+    description:
+      'What hover select shows while its precision key is on. Magnified view draws the line you are aiming at three times its size, just above the pointer, with a caret at the letter edge a key press would take. Slower aim adds to that: the far end moves a third as far as the pointer does, so each letter is three times as wide to your hand, and the enlarged line stays still while the pointer travels along it. With slower aim the pointer and the caret in the text drift apart while the key is down; the enlarged line is what to watch. Off by default.',
+    kind: 'precisionMagnifier',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['magnifier', 'loupe', 'zoom', 'precision', 'aim', 'letters', 'hover select', 'slow'],
   },
   {
     key: 'precisionKeyLatches',
@@ -5659,6 +5689,7 @@ function sanitize(s: Settings): Settings {
     hoverSelectKeyDisplay: s.hoverSelectKeyDisplay !== false,
     dragPrecisionKey: typeof s.dragPrecisionKey === 'string' ? s.dragPrecisionKey : '',
     precisionKeyLatches: !!s.precisionKeyLatches,
+    precisionMagnifier: s.precisionMagnifier === 'view' || s.precisionMagnifier === 'slow' ? s.precisionMagnifier : 'off',
     hoverSelectWheel: s.hoverSelectWheel === 'on' || s.hoverSelectWheel === 'off' ? s.hoverSelectWheel : 'auto',
     hoverSelectWheelStep: Number.isFinite(s.hoverSelectWheelStep) ? clamp(Math.round(s.hoverSelectWheelStep), 40, 200) : 100,
     hoverSelectStackSeconds: Number.isFinite(s.hoverSelectStackSeconds)
@@ -5673,10 +5704,11 @@ function sanitize(s: Settings): Settings {
     hoverSelectGrip: s.hoverSelectGrip === 'light' || s.hoverSelectGrip === 'firm' ? s.hoverSelectGrip : 'off',
     hoverSelectStickyEnds: s.hoverSelectStickyEnds !== false,
     hoverSelectNudge: s.hoverSelectNudge !== false,
+    hoverSelectHoldToApply: !!s.hoverSelectHoldToApply,
     hoverSelectDwell: !!s.hoverSelectDwell,
     hoverSelectDwellSeconds: Number.isFinite(s.hoverSelectDwellSeconds)
       ? clamp(Math.round(s.hoverSelectDwellSeconds * 10) / 10, 0.3, 2)
-      : 0.7,
+      : 0.5,
     dragFreeTally: !!s.dragFreeTally,
     markUnreadAfterMarker: !!s.markUnreadAfterMarker,
     // A legacy persisted `zoomPct` is deliberately ignored — live body

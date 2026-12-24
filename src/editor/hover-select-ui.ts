@@ -45,10 +45,14 @@ import {
   headOnAnchor,
   isTypingKey,
   movedBeyond,
+  releaseApplies,
+  slowAimX,
   spanFor,
   typingLocked,
   restsOnBoundary,
   wheelStep,
+  AIM_GAIN,
+  type AimOrigin,
   type ChunkModel,
   type FormatSlot,
   type KeyLike,
@@ -62,6 +66,7 @@ import { formatDirection, refusalText, reportAcronymFormat, reportFormat } from 
 import { blocksAround, changedRanges, markDiff, restoreMarks } from './mark-diff.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import { tallyKey, tallyNotches, tallyNudge, tallyRows, tallySpan } from './mode-stats.js';
+import { PrecisionLoupe } from './precision-loupe.js';
 import {
   SpanPainter,
   charRectAfter,
@@ -73,6 +78,7 @@ import {
   onContentReflow,
   overlayFor,
   placeBox,
+  type Box,
   popIn,
   posAtPointIn,
   type OverlayLayer,
@@ -158,6 +164,19 @@ function chordTypes(chord: string): boolean {
  *  it never trails the pointer by a visible distance; long enough to
  *  read as motion, not a jump. */
 const LENS_MS = 85;
+/** A lens shown again within this long of being taken away glides on
+ *  from where it was. About the length of its wait and fade-out
+ *  (style.css), so one that has gone from sight arrives in place
+ *  instead. */
+const LENS_BACK_MS = 150;
+/** The share of the time since the lens last changed word that its
+ *  next glide may take. */
+const LENS_PACE = 0.6;
+/** A glide shorter than this is not worth a frame: the lens is put on
+ *  the word at once. */
+const LENS_MIN_MS = 14;
+/** The fade-in of a lens arriving from nothing. */
+const LENS_IN_MS = 60;
 /** The pointer counts as over a word this far outside its box, so the
  *  gaps between words and lines are not dead zones. */
 const SLOP_X = 14;
@@ -196,6 +215,26 @@ const views = new Set<EditorView>();
 const ptr = { x: 0, y: 0, has: false, target: null as EventTarget | null, lastY: 0, towardBottomAt: -Infinity, towardTopAt: -Infinity };
 let rafId = 0;
 let scrollStamp = 0;
+
+// ─── Slower aim ───────────────────────────────────────────────────
+
+const loupe = new PrecisionLoupe();
+/** Where slower aim began or was last re-centred; null while it is off. */
+let aimOrigin: AimOrigin | null = null;
+
+function slowAim(): boolean {
+  return precisionHeld() && settings.get('precisionMagnifier') === 'slow';
+}
+
+/** The x the pointer stands for when looking for a letter edge. With
+ *  the precision key on and slower aim chosen it moves a third as far
+ *  as the pointer; otherwise it is the pointer's own. Up and down is
+ *  always the pointer's own, so the next line is no further away. */
+function aimX(): number {
+  if (!slowAim()) return ptr.x;
+  aimOrigin ??= { docX: ptr.x, ptrX: ptr.x };
+  return slowAimX(aimOrigin, ptr.x);
+}
 
 /** The view holding a pending or just-committed span. */
 let spanView: EditorView | null = null;
@@ -302,6 +341,15 @@ setHoverViewHooks({
 
 onPrecisionChange(() => {
   if (!armed) return;
+  if (slowAim()) {
+    aimOrigin = { docX: ptr.x, ptrX: ptr.x };
+  } else {
+    // The pointer is now somewhere the far end is not: the far end
+    // stays where slower aim left it until the pointer moves again.
+    if (aimOrigin && spanIsPending() && Math.abs(ptr.x - slowAimX(aimOrigin, ptr.x)) > 1) wheelHold = { x: ptr.x, y: ptr.y };
+    aimOrigin = null;
+    if (!precisionHeld()) loupe.hide();
+  }
   for (const v of views) v.dom.classList.toggle('pmd-hover-precise', precisionHeld());
   hit = null;
   syncLetters();
@@ -315,6 +363,9 @@ settings.subscribe(() => {
   display?.setCapsVisible(settings.get('hoverSelectKeyDisplay'));
   display?.setTallyVisible(settings.get('dragFreeTally'));
   if (!settings.get('hoverSelectDwell')) cancelDwell();
+  if (!settings.get('hoverSelectHoldToApply')) holding = null;
+  if (settings.get('precisionMagnifier') !== 'slow') aimOrigin = null;
+  schedule();
   signature = '';
   syncTextEntry();
   syncDisplay();
@@ -351,6 +402,9 @@ function removeListeners(): void {
   window.removeEventListener('click', onClick, true);
   stopReflowWatch?.();
   stopReflowWatch = null;
+  holding = null;
+  aimOrigin = null;
+  loupe.destroy();
   setWheelListening(false);
   if (rafId) cancelAnimationFrame(rafId);
   rafId = 0;
@@ -395,6 +449,8 @@ function onPointerGone(e: PointerEvent): void {
 
 function onBlur(): void {
   flushHead();
+  // Nor does the key-up of a held format key: its span stays open.
+  holding = null;
   // The key-up of a key held across a focus change never arrives.
   releasePrecision();
 }
@@ -422,6 +478,10 @@ function textMoved(): void {
   dockedTo = null;
   flushHead();
   if (spanView && hoverStateOf(spanView.state).phase === 'pending') drawSelectionSpan(spanView, false);
+  if (windowRing) {
+    const box = windowRingBox(windowRing.view);
+    if (box) placeBox(windowRing.el, box);
+  }
   schedule();
 }
 
@@ -570,15 +630,23 @@ function blockUnderPointer(view: EditorView, doc: EditorState['doc']): { from: n
 function posUnderPointer(view: EditorView, doc: EditorState['doc']): number | null {
   const block = blockUnderPointer(view, doc);
   if (block) {
-    const fast = posAtPointIn(view, block.from, block.to, ptr.x, ptr.y);
+    const fast = posAtPointIn(view, block.from, block.to, aimX(), ptr.y);
     if (fast !== null) return fast;
   }
-  return view.posAtCoords({ left: ptr.x, top: ptr.y })?.pos ?? null;
+  return view.posAtCoords({ left: aimX(), top: ptr.y })?.pos ?? null;
 }
 
 function hitTest(view: EditorView, doc: EditorState['doc'], precise: boolean): Hit | null {
-  const pos = posUnderPointer(view, doc);
-  if (pos === null || besideAtom(doc, pos)) return null;
+  let pos = posUnderPointer(view, doc);
+  if (pos === null) return null;
+  if (precise) {
+    // The search answers with the letter under the point, which is the
+    // edge on its left; the edge wanted is the nearer of its two.
+    const r = charRectAfter(view, pos);
+    const x = aimX();
+    if (r && x > (r.left + r.right) / 2 && x <= r.right + 1 && ptr.y >= r.top && ptr.y <= r.bottom && pos < doc.content.size) pos += 1;
+  }
+  if (besideAtom(doc, pos)) return null;
   const at = { pos };
   const stamp = { view, doc, scroll: scrollStamp, layout: layoutStamp, precise, beyond: false };
   if (precise) {
@@ -589,7 +657,7 @@ function hitTest(view: EditorView, doc: EditorState['doc'], precise: boolean): H
     } catch {
       return null;
     }
-    if (ptr.y < c.top - SLOP_Y || ptr.y > c.bottom + SLOP_Y || Math.abs(ptr.x - c.left) > SLOP_X * 2) return null;
+    if (ptr.y < c.top - SLOP_Y || ptr.y > c.bottom + SLOP_Y || Math.abs(aimX() - c.left) > SLOP_X * 2) return null;
     return { ...stamp, from: at.pos, to: at.pos, rect: { left: c.left - 1, top: c.top, right: c.left + 1, bottom: c.bottom } };
   }
   const unit = pointedUnit(doc, at.pos);
@@ -647,10 +715,45 @@ function frame(now: number): void {
     if (target && !target.beyond) showLens(target);
     else hideLens(false);
   }
+  syncLoupe(under, sv, st);
   // With the pointer outside every pane and none focused, the bar still
   // needs a pane to sit in.
   dockDisplay(under ?? sv ?? focusedView() ?? views.values().next().value ?? null);
   syncDisplay();
+}
+
+/** The pointer keeps this far inside the magnifier under slower aim;
+ *  nearer its edge, the enlarged line is re-centred on the pointer. */
+const LOUPE_EDGE = 40;
+
+/** Show the precision key's magnifier on the line being aimed at, or
+ *  take it away. */
+function syncLoupe(under: EditorView | null, sv: EditorView | null, st: HoverSelectState | null): void {
+  const mode = settings.get('precisionMagnifier');
+  if (mode === 'off' || !precisionHeld() || !ptr.has || !under) {
+    loupe.hide();
+    return;
+  }
+  let pos: number | null = null;
+  if (sv && st && st.phase === 'pending') pos = under === sv ? currentHead(sv, st) : null;
+  else if (hit && hit.precise && hit.view === under) pos = hit.from;
+  if (pos === null) {
+    loupe.hide();
+    return;
+  }
+  if (mode === 'slow' && aimOrigin && Math.abs(ptr.x - aimOrigin.ptrX) > loupe.halfWidth() - LOUPE_EDGE) {
+    aimOrigin = { docX: slowAimX(aimOrigin, ptr.x), ptrX: ptr.x };
+  }
+  loupe.show(under, pos, {
+    ptrX: ptr.x,
+    aimX: aimX(),
+    centerX: mode === 'slow' && aimOrigin ? aimOrigin.ptrX : ptr.x,
+    gain: AIM_GAIN,
+    scale: overlayFor(under).frame().scale,
+    stamp: `${scrollStamp}|${layoutStamp}`,
+    minTop: scrollerOf(under)?.getBoundingClientRect().top ?? 0,
+    span: spanShown && spanShown.view === under ? { from: spanShown.from, to: spanShown.to } : null,
+  });
 }
 
 /**
@@ -708,7 +811,7 @@ function followPointer(view: EditorView, st: HoverSelectState, under: EditorView
       const r = scroller.getBoundingClientRect();
       y = Math.max(r.top + 1, Math.min(r.bottom - 1, y));
     }
-    const at = view.posAtCoords({ left: ptr.x, top: y });
+    const at = view.posAtCoords({ left: aimX(), top: y });
     if (!at) return;
     head = headForPointer(view.state.doc, a, at.pos, precise);
   }
@@ -789,13 +892,27 @@ function focusedView(): EditorView | null {
 
 // ─── The lens ─────────────────────────────────────────────────────
 
-let lens: { layer: OverlayLayer; el: HTMLDivElement; shown: boolean } | null = null;
+let lens: {
+  layer: OverlayLayer;
+  el: HTMLDivElement;
+  shown: boolean;
+  hiddenAt: number;
+  /** The word it was last put on, when it moved there, and its box. */
+  from: number;
+  to: number;
+  movedAt: number;
+  box: Box | null;
+} | null = null;
+
+function sameBox(a: Box, b: Box): boolean {
+  return Math.abs(a.left - b.left) < 0.25 && Math.abs(a.top - b.top) < 0.25 && Math.abs(a.width - b.width) < 0.25 && Math.abs(a.height - b.height) < 0.25;
+}
 
 function showLens(h: Hit): void {
   const layer = overlayFor(h.view);
   if (!lens || lens.layer !== layer || !lens.el.isConnected) {
     lens?.el.remove();
-    lens = { layer, el: layer.make('pmd-hover-lens'), shown: false };
+    lens = { layer, el: layer.make('pmd-hover-lens'), shown: false, hiddenAt: 0, from: -1, to: -1, movedAt: 0, box: null };
   }
   const f = layer.frame();
   const pad = h.precise ? { x: 0, y: 1 } : { x: 3, y: 1 };
@@ -807,11 +924,38 @@ function showLens(h: Hit): void {
   });
   lens.el.classList.toggle('is-caret', h.precise);
   const wasShown = lens.shown;
-  placeBox(lens.el, box, wasShown ? LENS_MS : 0);
+  const now = performance.now();
+  // Taken away a moment ago, it is still fading where it was: the
+  // pointer crossed a strip that belongs to no line (between two
+  // paragraphs, above small text on a tall line). It carries on from
+  // there, where a lens that started again from nothing would blink on
+  // every line the pointer changes.
+  const back = !wasShown && lens.hiddenAt > 0 && now - lens.hiddenAt < LENS_BACK_MS;
+  // A glide is as long as the pointer's pace allows: a share of the
+  // time since the lens last changed word, up to the full glide for a
+  // lens at rest. It has then arrived before the next word is due, so
+  // it is never sent on again from part-way there, which is what left
+  // it between words for the whole of a fast sweep. At that speed the
+  // share comes to less than a frame and the lens is simply put on
+  // each word.
+  const moved = h.from !== lens.from || h.to !== lens.to;
+  const same = !moved && !!lens.box && sameBox(lens.box, box);
+  const pace = Math.min(LENS_MS, (now - lens.movedAt) * LENS_PACE);
+  if (moved) {
+    lens.from = h.from;
+    lens.to = h.to;
+    lens.movedAt = now;
+  }
+  lens.box = box;
+  // On the word it is already on (or heading for), it is left alone: a
+  // glide under way runs out instead of being started again each frame.
+  if (!same || !wasShown) {
+    placeBox(lens.el, box, (wasShown || back) && moved && pace >= LENS_MIN_MS ? pace : 0);
+  }
   if (!wasShown) {
     lens.shown = true;
     lens.el.classList.add('is-on');
-    popIn(lens.el, 90);
+    if (!back) popIn(lens.el, LENS_IN_MS);
   }
 }
 
@@ -824,6 +968,7 @@ function hideLens(remove: boolean): void {
   }
   if (!lens.shown) return;
   lens.shown = false;
+  lens.hiddenAt = performance.now();
   lens.el.classList.remove('is-on');
 }
 
@@ -943,6 +1088,7 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
     live = null;
     wheelHold = null;
     press = null;
+    holding = null;
     headSticky = false;
     cancelDwell();
     resetPrecisionLatch();
@@ -983,6 +1129,21 @@ function syncTextEntry(): void {
 let startSlot: FormatSlot | null = null;
 let dwell: { view: EditorView; head: number; x: number; y: number; timer: number; el: HTMLDivElement } | null = null;
 
+/** Where a ring at an end of a span goes, in its layer's own pixels:
+ *  just past the end, level with the top of the line. */
+function endRingBox(view: EditorView, pos: number, forward: boolean): Box | null {
+  let c: { left: number; top: number };
+  try {
+    c = view.coordsAtPos(pos, forward ? -1 : 1);
+  } catch {
+    return null;
+  }
+  const f = overlayFor(view).frame();
+  const x = c.left + (forward ? 3 : -3 - END_RING_PX);
+  return { left: (x - f.left) / f.scale, top: (c.top - 6 - f.top) / f.scale, width: END_RING_PX / f.scale, height: END_RING_PX / f.scale };
+}
+const END_RING_PX = 12;
+
 function cancelDwell(): void {
   if (!dwell) return;
   window.clearTimeout(dwell.timer);
@@ -1007,22 +1168,12 @@ function updateDwell(view: EditorView, st: HoverSelectState): void {
   cancelDwell();
   const ms = Math.max(300, settings.get('hoverSelectDwellSeconds') * 1000);
   const layer = overlayFor(view);
-  const f = layer.frame();
   const forward = head > st.anchor.to;
   const el = layer.make('pmd-hover-dwell');
   const fill = document.createElement('i');
   el.appendChild(fill);
-  let c: { left: number; top: number } | null = null;
-  try {
-    c = view.coordsAtPos(head, forward ? -1 : 1);
-  } catch {
-    c = null;
-  }
-  if (c) {
-    const size = 12;
-    const x = c.left + (forward ? 3 : -3 - size);
-    placeBox(el, { left: (x - f.left) / f.scale, top: (c.top - 6 - f.top) / f.scale, width: size / f.scale, height: size / f.scale });
-  }
+  const box = endRingBox(view, head, forward);
+  if (box) placeBox(el, box);
   if (!motionReduced()) {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 90, delay: DWELL_GRACE_MS, fill: 'backwards' });
     fill.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], {
@@ -1091,7 +1242,15 @@ function onKeyDown(e: KeyboardEvent): void {
     if (e.repeat) return;
     tallyKey('hover');
     display?.press(slot);
+    const wasPending = spanIsPending();
     onFormatKey(slot as FormatSlot);
+    // Only the press that started the span is held for its release; any
+    // other format key ends a hold.
+    holding =
+      !wasPending && spanIsPending() && spanView && settings.get('hoverSelectHoldToApply')
+        ? { slot: slot as FormatSlot, view: spanView, since: e.timeStamp }
+        : null;
+    schedule();
     return;
   }
   const sv = spanView;
@@ -1179,6 +1338,13 @@ function acronymKeyLive(phase: HoverSelectState['phase'], slots: readonly SlotKe
 
 function onKeyUp(e: KeyboardEvent): void {
   if (!armed) return;
+  const h = holding;
+  const heldKey = h ? currentSlots()[h.slot] : undefined;
+  if (h && heldKey && releasesSlot(e, heldKey)) {
+    holding = null;
+    letGo(h, e.timeStamp);
+    schedule();
+  }
   const latches = settings.get('precisionKeyLatches');
   const slot = currentSlots()[SLOT_PRECISION];
   if (slot && releasesSlot(e, slot) && !latches) precisionKeyUp();
@@ -1192,6 +1358,24 @@ function onKeyUp(e: KeyboardEvent): void {
     acronymKeyIsDown = false;
     if (!latches) acronymKeyUp();
   }
+}
+
+/** With "Hold a format key, let go to apply" on: the key whose press
+ *  started the pending span, for as long as it stays down. */
+let holding: { slot: FormatSlot; view: EditorView; since: number } | null = null;
+
+function spanIsPending(): boolean {
+  return !!spanView && hoverStateOf(spanView.state).phase === 'pending';
+}
+
+/** The key that started the span has come up: apply its format, unless
+ *  that was a tap on the first word. */
+function letGo(h: { slot: FormatSlot; view: EditorView; since: number }, now: number): void {
+  flushHead();
+  const st = hoverStateOf(h.view.state);
+  if (spanView !== h.view || st.phase !== 'pending' || !st.anchor || st.head === null) return;
+  if (!releaseApplies(!headOnAnchor(st.anchor, st.head), now - h.since)) return;
+  commit(h.view, h.slot);
 }
 
 function isModifierKey(e: KeyboardEvent): boolean {
@@ -1360,20 +1544,119 @@ function restack(view: EditorView, span: { from: number; to: number }, slot: For
 }
 
 function beginStackTimer(): void {
+  // A window that starts again keeps its ring.
+  const ring = windowRing;
+  windowRing = null;
   endStackTimer();
+  windowRing = ring;
   const ms = Math.max(0, settings.get('hoverSelectStackSeconds')) * 1000;
   if (ms === 0) {
     endStacking();
     return;
   }
   stackOrigin = { x: ptr.x, y: ptr.y };
-  stackTimer = window.setTimeout(endStacking, ms);
+  stackTimer = window.setTimeout(() => {
+    // Run out: the ring has drained, and its empty outline goes with a
+    // smaller pop than a window cut short.
+    closeWindowRing('spent');
+    endStacking();
+  }, ms);
+  showWindowRing(ms);
 }
 
+/** Stop the window's clock. A ring still on screen bursts: the window
+ *  was cut short (the pointer moved, Esc, a click, an edit). */
 function endStackTimer(): void {
   window.clearTimeout(stackTimer);
   stackTimer = 0;
   stackOrigin = null;
+  closeWindowRing('burst');
+}
+
+// ─── The ring that shows the window for another format ────────────
+
+/** A full ring at the end of the words just formatted, draining for as
+ *  long as another format key would go on the same words. Gone means
+ *  the next press starts a new span. */
+let windowRing: { view: EditorView; el: HTMLDivElement; ring: HTMLElement; fill: HTMLElement; drain: Animation | null } | null = null;
+const RING_POP_MS = 130;
+const RING_BURST_MS = 160;
+const RING_SPENT_MS = 140;
+
+/** The end of the formatted words the ring sits at: where the span was
+ *  ended, which is its start when it was made backwards. */
+function windowRingBox(view: EditorView): Box | null {
+  const st = hoverStateOf(view.state);
+  const span = st.lastSpan;
+  if (st.phase !== 'stacking' || !span) return null;
+  const backward = !!st.anchor && st.head !== null && st.head < st.anchor.from;
+  return backward ? endRingBox(view, span.from, false) : endRingBox(view, span.to, true);
+}
+
+function showWindowRing(ms: number): void {
+  const view = spanView;
+  const box = view ? windowRingBox(view) : null;
+  if (!view || !box) {
+    closeWindowRing('drop');
+    return;
+  }
+  const layer = overlayFor(view);
+  let w = windowRing;
+  const fresh = !w || w.view !== view || w.el.parentElement !== layer.el;
+  if (!w || fresh) {
+    closeWindowRing('drop');
+    const el = layer.make('pmd-hover-window');
+    const ring = document.createElement('b');
+    const fill = document.createElement('i');
+    ring.appendChild(fill);
+    el.appendChild(ring);
+    w = windowRing = { view, el, ring, fill, drain: null };
+  }
+  placeBox(w.el, box);
+  w.drain?.cancel();
+  w.drain = null;
+  if (motionReduced()) return;
+  // The pop is for a ring arriving, full; a window that starts again
+  // (a second format, a wheel notch) only refills it.
+  const pop = fresh ? RING_POP_MS : 0;
+  if (fresh) {
+    w.ring.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)', offset: 0.45 }, { transform: 'scale(1)' }], {
+      duration: RING_POP_MS,
+      easing: 'ease-out',
+    });
+  }
+  w.drain = w.fill.animate([{ transform: 'scale(1)' }, { transform: 'scale(0)' }], {
+    duration: Math.max(1, ms - pop),
+    delay: pop,
+    fill: 'both',
+    easing: 'linear',
+  });
+}
+
+/** Take the ring away. `drop` removes it and nothing more. `burst` is a
+ *  window cut short, and goes as a bubble does: the fill vanishes and
+ *  the outline swells and fades. `spent` is a window run out: the
+ *  outline, empty by then, swells a little and fades. Both run on the
+ *  compositor and nothing waits on them. */
+function closeWindowRing(how: 'drop' | 'burst' | 'spent'): void {
+  const w = windowRing;
+  if (!w) return;
+  windowRing = null;
+  if (how === 'drop' || motionReduced() || !w.el.isConnected) {
+    w.el.remove();
+    return;
+  }
+  w.drain?.cancel();
+  w.ring.classList.add('is-burst');
+  const spent = how === 'spent';
+  const a = w.ring.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: `scale(${spent ? 1.7 : 2.2})`, opacity: 0 }], {
+    duration: spent ? RING_SPENT_MS : RING_BURST_MS,
+    easing: 'cubic-bezier(0.2, 0.9, 0.25, 1)',
+    fill: 'forwards',
+  });
+  const done = (): void => w.el.remove();
+  a.onfinish = done;
+  a.oncancel = done;
 }
 
 function endStacking(): void {
@@ -1730,7 +2013,9 @@ function syncDisplay(): void {
   const latches = settings.get('precisionKeyLatches');
   const nudges = phase === 'stacking' && !!stack && settings.get('hoverSelectNudge');
   const dwells = settings.get('hoverSelectDwell');
-  const sig = `${phase}|${precise}|${byChunk}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${latches}|${chunkKey}|${nudges}|${dwells}|${initials}|${acronymKey}|${acronymLive}`;
+  const holds = settings.get('hoverSelectHoldToApply');
+  const held = !!holding;
+  const sig = `${phase}|${precise}|${byChunk}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${latches}|${chunkKey}|${nudges}|${dwells}|${initials}|${acronymKey}|${acronymLive}|${holds}|${held}`;
   if (sig === signature) return;
   signature = sig;
 
@@ -1795,7 +2080,9 @@ function syncDisplay(): void {
             ? 'Acronym: another format now goes on the first letter of each of these words.'
             : 'Acronym: a format now goes on the first letter of each selected word.'
         : phase === 'pending'
-        ? dwells
+        ? held
+          ? 'Glide or roll to the last word, then let go of the key. Q or Esc drops the span.'
+          : dwells
           ? 'Glide or roll to the last word, then press a format or rest there. Q or Esc drops the span.'
           : 'Glide or roll to the last word, then press a format. Q or Esc drops the span.'
         : phase === 'stacking'
@@ -1805,7 +2092,9 @@ function syncDisplay(): void {
           : selected
             ? 'A format key applies to the selection.'
             : overText
-              ? 'Press a key to start a span on this word.'
+              ? holds
+                ? 'Hold a key and glide, or tap it to start a span on this word.'
+                : 'Press a key to start a span on this word.'
               : 'Point at text.',
   });
 }

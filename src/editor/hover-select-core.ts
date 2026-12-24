@@ -190,6 +190,42 @@ export function headOnAnchor(a: HoverAnchor, head: number): boolean {
   return head >= leftEdge(a) && head <= rightEdge(a);
 }
 
+/** How many times its size the precision magnifier draws text, and,
+ *  with slower aim, how many pixels the pointer travels for one of the
+ *  far end's. */
+export const AIM_GAIN = 3;
+
+/** Where slower aim began: a document x, and the pointer x that stood
+ *  for it. */
+export interface AimOrigin {
+  docX: number;
+  ptrX: number;
+}
+
+/** The document x the pointer stands for under slower aim: it moves
+ *  one pixel for every `gain` the pointer moves from the origin. */
+export function slowAimX(o: AimOrigin, ptrX: number, gain = AIM_GAIN): number {
+  return o.docX + (ptrX - o.ptrX) / gain;
+}
+
+/** Where the magnifier draws document x on screen: enlarged `gain`
+ *  times about the aim, which it puts at the pointer. */
+export function loupeX(docX: number, aimX: number, ptrX: number, gain = AIM_GAIN): number {
+  return ptrX + (docX - aimX) * gain;
+}
+
+/** How long a format key has to stay down on the first word for its
+ *  release to apply there. Under it, a press and release with the far
+ *  end still on that word is a tap, which leaves the span open. */
+export const HOLD_ONE_WORD_MS = 350;
+
+/** Whether letting go of the key that started a span applies its
+ *  format ("hold to apply"). It does once the far end has left the
+ *  first word, or after a deliberate hold on that word. */
+export function releaseApplies(farEndMoved: boolean, heldMs: number): boolean {
+  return farEndMoved || heldMs >= HOLD_ONE_WORD_MS;
+}
+
 /** The far end a pointer at `pos` asks for. With `precise` it is the
  *  position itself; otherwise the outer edge of the word under the
  *  pointer, on the side away from the anchor. */
