@@ -63,20 +63,71 @@ export function geometryChanged(): void {
 
 let watching = false;
 let sizeWatcher: ResizeObserver | null = null;
+const reflowListeners = new Set<() => void>();
+
+/**
+ * Run `fn` when the box that holds an editor's content changes size:
+ * its text has reflowed with no scroll and perhaps no edit (a zoom, a
+ * pane made narrower, an image arriving above). Boxes already drawn
+ * are then over the wrong text until they are measured again. Editors
+ * are watched from the first box drawn in them. Returns the undo.
+ */
+export function onContentReflow(fn: () => void): () => void {
+  reflowListeners.add(fn);
+  return () => {
+    reflowListeners.delete(fn);
+  };
+}
+
+function contentResized(): void {
+  geometryChanged();
+  for (const fn of [...reflowListeners]) fn();
+}
 
 /** A layer's remembered position is in window coordinates, so any
  *  scroll or resize anywhere makes it stale. One passive listener for
  *  the whole window covers every layer. */
-function watchGeometry(host: HTMLElement): void {
+function watchGeometry(host: HTMLElement, content: HTMLElement): void {
   if (!watching && typeof window !== 'undefined') {
     watching = true;
     window.addEventListener('scroll', geometryChanged, { capture: true, passive: true });
     window.addEventListener('resize', geometryChanged, { passive: true });
   }
   if (typeof ResizeObserver !== 'undefined') {
-    sizeWatcher ??= new ResizeObserver(geometryChanged);
+    sizeWatcher ??= new ResizeObserver(contentResized);
+    // Both boxes: a pane's holder keeps the pane's height however long
+    // its text is, and the text's own box keeps its size when only the
+    // holder is zoomed.
     sizeWatcher.observe(host);
+    if (content !== host) sizeWatcher.observe(content);
   }
+}
+
+/** How far the measured factor may sit from the reported one and still
+ *  be the same zoom: wider than the rounding of a narrow pane's width,
+ *  far narrower than a step of zoom. */
+const SCALE_AGREES = 0.004;
+
+/**
+ * How many client pixels one of a layer's own pixels covers, from the
+ * layer's width in both.
+ *
+ * The measured ratio is right in every browser but only as fine as the
+ * local width it is given, and the error it carries is multiplied by a
+ * box's distance from the top of the document: a factor out by one part
+ * in two thousand puts a box 70px off its word 140,000px down. So where
+ * the browser reports the zoom itself (`reported`) and the measurement
+ * agrees with it, the reported value is used: it is exact. Where they
+ * disagree the measurement stands, since it also sees what the reported
+ * zoom does not (a scaled ancestor, an engine whose client rectangles
+ * are not multiplied by zoom).
+ */
+export function layerScale(clientWidth: number, localWidth: number, reported: number | undefined): number {
+  const measured = localWidth > 0 && clientWidth > 0 ? clientWidth / localWidth : 0;
+  const known = typeof reported === 'number' && Number.isFinite(reported) && reported > 0 ? reported : 0;
+  if (!measured) return known || 1;
+  if (known && Math.abs(measured - known) <= known * SCALE_AGREES) return known;
+  return measured;
 }
 
 export class OverlayLayer {
@@ -89,7 +140,7 @@ export class OverlayLayer {
     this.el.className = 'pmd-mode-layer';
     this.el.setAttribute('aria-hidden', 'true');
     this.host.appendChild(this.el);
-    watchGeometry(this.host);
+    watchGeometry(this.host, view.dom);
   }
 
   /** False once the pane's DOM was rebuilt around the view. */
@@ -100,6 +151,7 @@ export class OverlayLayer {
   destroy(): void {
     this.el.remove();
     sizeWatcher?.unobserve(this.host);
+    sizeWatcher?.unobserve(this.view.dom);
   }
 
   private cached: { left: number; top: number; scale: number } | null = null;
@@ -112,9 +164,11 @@ export class OverlayLayer {
   frame(): { left: number; top: number; scale: number } {
     if (this.cached && this.cachedAt === geometryEpoch) return this.cached;
     const r = this.el.getBoundingClientRect();
-    const w = this.el.offsetWidth;
-    // A zoomed editor reports client sizes multiplied by its zoom.
-    const scale = w > 0 && r.width > 0 ? r.width / w : 1;
+    // The used width keeps its fraction; `offsetWidth` is rounded to a
+    // whole pixel.
+    const used = typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(this.el).width) : NaN;
+    const local = used > 0 ? used : this.el.offsetWidth;
+    const scale = layerScale(r.width, local, (this.el as { currentCSSZoom?: number }).currentCSSZoom);
     this.cached = { left: r.left, top: r.top, scale };
     this.cachedAt = geometryEpoch;
     return this.cached;

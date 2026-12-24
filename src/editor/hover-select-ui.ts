@@ -70,6 +70,7 @@ import {
   inkRange,
   lineRects,
   motionReduced,
+  onContentReflow,
   overlayFor,
   placeBox,
   popIn,
@@ -332,7 +333,10 @@ function addListeners(): void {
   window.addEventListener('mousedown', onMouseDown, true);
   window.addEventListener('mouseup', onMouseUp, true);
   window.addEventListener('click', onClick, true);
+  stopReflowWatch = onContentReflow(textMoved);
 }
+
+let stopReflowWatch: (() => void) | null = null;
 
 function removeListeners(): void {
   window.removeEventListener('pointermove', onPointerMove, { capture: true });
@@ -345,6 +349,8 @@ function removeListeners(): void {
   window.removeEventListener('mousedown', onMouseDown, true);
   window.removeEventListener('mouseup', onMouseUp, true);
   window.removeEventListener('click', onClick, true);
+  stopReflowWatch?.();
+  stopReflowWatch = null;
   setWheelListening(false);
   if (rafId) cancelAnimationFrame(rafId);
   rafId = 0;
@@ -402,8 +408,16 @@ function onScroll(): void {
 }
 
 function onResize(): void {
-  layoutStamp++;
   geometryChanged();
+  textMoved();
+}
+
+/** Text has moved on screen with no scroll and perhaps no edit (the
+ *  window or a pane resized, a zoom, text above changing height): what
+ *  is remembered about the pointed word is void, and a span on screen
+ *  is measured again. */
+function textMoved(): void {
+  layoutStamp++;
   hit = null;
   dockedTo = null;
   flushHead();
@@ -441,7 +455,7 @@ interface Hit {
 }
 let hit: Hit | null = null;
 /** Bumped when text may have moved without a scroll or an edit: a
- *  resize, a zoom, a pane rearranged. */
+ *  resize, a zoom, a pane rearranged (`textMoved`). */
 let layoutStamp = 0;
 
 function unitRect(view: EditorView, from: number, to: number): Rect | null {

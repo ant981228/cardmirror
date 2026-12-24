@@ -5,6 +5,43 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed
+
+- **Mode boxes drifted off their words in a zoomed editor.** The
+  drawing layer for hover select and hat mode sits inside the zoomed
+  editor, so client coordinates are divided by the zoom to place a box.
+  `OverlayLayer.frame()` worked the zoom out as the layer's client
+  width over its `offsetWidth`, and `offsetWidth` is a whole number:
+  at 130% a 980px pane is 753.85 local pixels, read as 754, giving
+  1.29973. The error is multiplied by a box's distance from the top of
+  the document, so it was nothing near the top and tens of pixels deep
+  in a long file (measured: 71px at 150% and 137,000px down; none at
+  100%, or at a zoom the pane's width happens to divide by). It was
+  vertical in practice, since a box is never more than a pane's width
+  from the layer's left edge, and it changed with pane width. Every
+  box on the layer shared it: the lens, the span, the dwell ring, the
+  acronym letter boxes, the flash after a format, hat mode's hats and
+  marks. The targets were unaffected, as they never go through the
+  layer. The factor now comes from `layerScale()`: the measured ratio,
+  taken from the used width with its fraction, and replaced by the
+  zoom the browser reports (`currentCSSZoom`) whenever the two agree
+  to within 0.4%. Where they disagree the measurement stands, which
+  keeps a scaled ancestor, or an engine whose client rectangles are
+  not multiplied by zoom, working as before.
+- **Hover select re-reads the pointed word when text reflows.** What
+  hover select remembers about the word under the pointer was dropped
+  on a scroll, a window resize or an edit. Text can move for other
+  reasons (a zoom with the document at its top, where no scroll
+  follows; a card above taking its real height; an image arriving),
+  and the lens and an open span then stayed where the words had been
+  until the pointer left the line. The layer's `ResizeObserver` now
+  tells hover select (`onContentReflow`), which treats it as it does a
+  window resize. The observer watches the text's own box as well as
+  its holder: in three-pane mode the holder keeps the pane's height
+  however long the text is.
+
 ## 1.22.1 — 2026-12-24
 
 ### Hover select: an acronym key

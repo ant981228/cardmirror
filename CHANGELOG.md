@@ -5,6 +5,23 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Fixed
+
+- **Hover select and hat mode: boxes drawn off their words when zoomed.**
+  With the document zoomed to anything but 100%, the box around the
+  pointed word, the span, and hat mode's marks could sit above or below
+  the text they belonged to, by more the further down a long document
+  you were. The words acted on were always the right ones; only the
+  drawing was off. The boxes now sit on their words at every zoom and
+  depth.
+- **Hover select: the box follows text that moves under a resting
+  pointer.** When text shifted without a scroll or an edit (a zoom at
+  the top of a document, text above changing height), the box and an
+  open span stayed where the words had been until the pointer moved to
+  another line. They are now redrawn at once.
+
 ## 1.22.1 — 2026-12-24
 
 ### Added
