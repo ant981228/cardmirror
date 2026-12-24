@@ -5,7 +5,7 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
-## 1.23.0 — 2026-12-24
+## 1.22.1 — 2026-12-24
 
 ### Hover select: an acronym key
 
