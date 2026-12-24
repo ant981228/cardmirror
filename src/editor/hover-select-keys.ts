@@ -4,7 +4,7 @@
  * `hover-select-core.ts`.
  */
 import { settings } from './settings.js';
-import { ribbonKeyStringFor } from './ribbon-commands.js';
+import { formatKeyForDisplay, ribbonKeyStringFor } from './ribbon-commands.js';
 import { resolveSlots, slotOf, type HoverKeyConfig, type KeyLike, type SlotKey } from './hover-select-core.js';
 
 export function hoverKeyConfig(): HoverKeyConfig {
@@ -60,4 +60,13 @@ export function releasesSlot(e: KeyboardEvent, slot: SlotKey): boolean {
   if (e.key === 'Control' || e.key === 'Meta') return parts.includes('Mod');
   const released = e.code === 'Space' || e.key === ' ' ? 'space' : /^Digit[0-9]$/.test(e.code) ? e.code.slice(5) : e.key.toLowerCase();
   return released === main;
+}
+
+/** A key or chord as a key cap shows it: the ribbon's display form,
+ *  with a letter key in capitals as it is printed on the keyboard. */
+export function keyCapLabel(chord: string): string {
+  const shown = formatKeyForDisplay(chord);
+  const i = chord.lastIndexOf('-');
+  const main = i < 0 ? chord : chord.slice(i + 1);
+  return main.length === 1 ? shown.slice(0, -1) + main.toUpperCase() : shown;
 }

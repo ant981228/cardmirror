@@ -1154,6 +1154,11 @@ export interface Settings {
    *  its far end a phrase at a time. Ribbon key-string format; '' =
    *  none. */
   hoverSelectChunkKey: string;
+  /** Hover select: the key that, held when a format key is pressed,
+   *  puts the format on the first letter of each word of the span.
+   *  Ribbon key-string format, or `Shift` for the Shift key alone;
+   *  '' = none. */
+  hoverSelectAcronymKey: string;
   /** Hover select: how far into the next word the pointer has to go
    *  before the outlined word changes. */
   hoverSelectGrip: 'off' | 'light' | 'firm';
@@ -2123,6 +2128,7 @@ const DEFAULTS: Settings = {
   hatModeSentenceTrim: true,
   hatModeWheel: 'window',
   hoverSelectChunkKey: 'Space',
+  hoverSelectAcronymKey: 'Shift',
   hoverSelectGrip: 'off',
   hoverSelectStickyEnds: true,
   hoverSelectNudge: true,
@@ -2456,6 +2462,7 @@ export interface SettingMeta {
     | 'hoverSelectKeys'
     | 'hoverSelectWheel'
     | 'hoverSelectChunkKey'
+    | 'hoverSelectAcronymKey'
     | 'dragPrecisionKey'
     | 'hoverSelectGrip'
     | 'hatModeOrder'
@@ -3475,6 +3482,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     aliases: ['chunk', 'phrase', 'clause', 'sentence', 'wheel', 'hover select', 'granularity'],
   },
   {
+    key: 'hoverSelectAcronymKey',
+    label: 'Acronym key',
+    description:
+      'Held when a hover select format key is pressed, this key puts the format on the first letter of each word and leaves the rest of each word alone: underline, emphasis or highlight on the U and S of "United States". Shift by default, so Shift with a format key is the acronym version of that format, on a span or on an ordinary selection. It marks what the acronym commands mark, so a phrase taught under Custom acronym letters gets the letters picked for it. It only ever adds the format; undo takes it back. Highlight follows "Highlight underlined text only". While the key is down and a span is open, the letters that will be marked are shaded darker inside the span. Click the button and press a key to change it (Shift alone counts); Backspace sets none. With a letter key instead of Shift, the key works only while a span is open.',
+    kind: 'hoverSelectAcronymKey',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['acronym', 'initials', 'first letter', 'first letters', 'abbreviation', 'hover select'],
+  },
+  {
     key: 'hoverSelectNudge',
     label: 'Wheel adjusts a span just formatted',
     description:
@@ -3541,7 +3558,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     key: 'precisionKeyLatches',
     label: 'Precision key stays on after one press',
     description:
-      'For a hand that cannot hold a key: one press of a precision key (hover select\'s, or the one for mouse drags) turns letter-exact ends on, another press turns them off, and they turn off by themselves after each span or drag. The chunk key works the same way. Off by default, so the keys work only while held.',
+      'For a hand that cannot hold a key: one press of a precision key (hover select\'s, or the one for mouse drags) turns letter-exact ends on, another press turns them off, and they turn off by themselves after each span or drag. The chunk key and the acronym key work the same way. Off by default, so the keys work only while held.',
     kind: 'toggle',
     category: 'accessibility',
     section: 'Selecting without dragging',
@@ -5636,6 +5653,7 @@ function sanitize(s: Settings): Settings {
     hatModeSentenceTrim: s.hatModeSentenceTrim !== false,
     hatModeWheel: s.hatModeWheel === 'scroll' ? 'scroll' : 'window',
     hoverSelectChunkKey: typeof s.hoverSelectChunkKey === 'string' ? s.hoverSelectChunkKey : 'Space',
+    hoverSelectAcronymKey: typeof s.hoverSelectAcronymKey === 'string' ? s.hoverSelectAcronymKey : 'Shift',
     hoverSelectGrip: s.hoverSelectGrip === 'light' || s.hoverSelectGrip === 'firm' ? s.hoverSelectGrip : 'off',
     hoverSelectStickyEnds: s.hoverSelectStickyEnds !== false,
     hoverSelectNudge: s.hoverSelectNudge !== false,

@@ -70,6 +70,33 @@ export function reportFormat(
   return { text, words: total, dir };
 }
 
+/**
+ * The same for a format put on the acronym letters of `span`: ink on
+ * each letter that changed, and a sentence counting them. Letters, not
+ * words, since a phrase with letters picked for it marks other than one
+ * a word.
+ */
+export function reportAcronymFormat(
+  view: EditorView,
+  before: PMNode,
+  span: { from: number; to: number },
+  f: FormatInfo,
+): { text: string; words: number; dir: number } {
+  const after = view.state.doc;
+  const reach = blocksAround(after, span.from, span.to);
+  const changed = changedRanges(markDiff(before, after, reach.from, reach.to) ?? []);
+  let letters = 0;
+  for (const r of changed) {
+    inkRange(view, r.from, r.to, f.tone);
+    letters += r.to - r.from;
+  }
+  return {
+    text: `${f.past} ${letters} ${letters === 1 ? 'letter' : 'letters'}`,
+    words: countWords(after, span.from, span.to),
+    dir: formatDirection(before, after, span, f.bit),
+  };
+}
+
 /** Why a format key did nothing to a span. */
 export function refusalText(f: FormatInfo): string {
   return f.bit === FMT_HIGHLIGHT && settings.get('highlightUnderlinedOnly')

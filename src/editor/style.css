@@ -671,6 +671,7 @@ button {
   --pmd-c-mode-lens-fill: color-mix(in srgb, var(--pmd-c-accent) 12%, transparent);
   --pmd-c-mode-lens-ring: color-mix(in srgb, var(--pmd-c-accent) 70%, transparent);
   --pmd-c-mode-span: color-mix(in srgb, var(--pmd-c-accent) 26%, transparent);
+  --pmd-c-mode-span-letter: color-mix(in srgb, var(--pmd-c-accent) 30%, transparent);
   --pmd-c-mode-shine: color-mix(in srgb, var(--pmd-c-bg) 70%, transparent);
   --pmd-c-mode-cap-edge: color-mix(in srgb, var(--pmd-c-text-strong) 22%, transparent);
   --pmd-c-mode-panel: color-mix(in srgb, var(--pmd-c-bg) 96%, var(--pmd-c-accent));
@@ -16551,6 +16552,12 @@ body.pmd-mobile-tablet.pmd-mobile-rail-collapsed .pmd-mobile-movesheet {
 .pmd-mode-span {
   border-radius: 3px;
   background: var(--pmd-c-mode-span);
+}
+/* With the acronym key down: a second, darker box on each letter the
+   format would mark, over the span's own bar. */
+.pmd-mode-span-letter {
+  border-radius: 2px;
+  background: var(--pmd-c-mode-span-letter);
 }
 /* Outweighs the editor's own `::selection` rule, which is keyed on an id. */
 :is(#editor, .pmd-pane-editor) .ProseMirror.pmd-mode-span-on ::selection,

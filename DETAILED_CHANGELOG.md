@@ -5,6 +5,62 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Hover select: an acronym key
+
+A fifth hover-select key (`hoverSelectAcronymKey`, Shift by default,
+set with the same one-key editor as the chunk key, which for this
+setting also takes Shift pressed and released alone). Held when a
+format key ends a span, adds a second format to words just formatted,
+or is pressed over an ordinary selection, the format goes on the
+acronym letters instead of the whole of it. The letters come from the walk the acronym commands already use
+(`acronymLetterRanges` in `ribbon-commands.ts`, the body of the old
+`acronymTargetRanges`), so the custom acronym table applies, and
+underline and emphasis run the existing `underlineAcronym` and
+`emphasizeAcronym` commands unchanged.
+
+Highlight is the one difference from the ribbon commands. Alt-F11
+marks first letters whatever "Highlight underlined text only" says;
+hover select's plain highlight obeys that setting, so its acronym
+highlight does too: `highlightAcronym` takes an `underlinedOnly`
+option that passes the letters through `paintRanges`. Alt-F11 itself
+is unchanged.
+
+The acronym commands only add. A plain hover-select format toggles,
+and a toggle here would strip underline from the first letters of an
+already-underlined span. So an acronym format that
+changes nothing is treated as a refusal: the span stays open and the
+bar says the letters already have the format.
+
+With Shift as the key, a slot key pressed with Shift down has to
+remain that slot key. The F-row and home-row presets match the bare key
+only, so the match is tried again on the event with Shift taken off
+(`withoutShift`); a custom slot that is itself a Shift chord has
+matched first. Shift is never consumed, and it is tracked from before a
+span starts, so it can be held for the whole of one. Held to type a
+capital it shows nothing on the bar.
+
+Key state lives with the precision and chunk keys in
+`precision-key.ts` and shares the latch setting. Its latch outlasts
+theirs: it is dropped when the span's words are done with (the stacking
+window closes or the span is dropped), not when the first format lands,
+so a latched key still covers a second format. A key other than
+Shift is listened for while a span is open, and during the stacking
+window when typing is locked anyway or the key does not type; under the
+F-row preset a letter key is left to type there.
+
+While the key is on and a span is open, each target letter gets a
+second, darker box on the overlay layer (`syncLetters` in
+`hover-select-ui.ts`), keyed by position so a far end moving along the
+span measures only the letters it adds. The preview uses the format of
+the key that started the span, since highlight's letters can differ.
+
+The wheel nudge replays an acronym format as it replays a plain one:
+the stack records each applied format with its acronym flag
+(`Applied`), and the replay runs the same command on the moved span.
+The spoken report counts letters, not words (`reportAcronymFormat`).
+
 ## 1.22.0 — 2026-12-23
 
 ### Selecting and formatting without a pointer press

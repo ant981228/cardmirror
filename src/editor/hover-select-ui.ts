@@ -4,9 +4,10 @@
  * key starts a span at the word under the pointer, the pointer glides
  * (or the wheel rolls) to the last word, and a second format key
  * applies that format from one to the other. Around that: a held
- * chunk key moves the far end a phrase at a time, a rest of the pointer
- * can stand in for the second press, and a wheel notch straight after
- * a format moves the end of the span that was just formatted.
+ * chunk key moves the far end a phrase at a time, a held acronym key
+ * puts the format on the first letter of each word only, a rest of the
+ * pointer can stand in for the second press, and a wheel notch straight
+ * after a format moves the end of the span that was just formatted.
  *
  * This module is the mode's one controller for the whole window. It
  * tracks the pointer, reads the four slot keys and the wheel, draws
@@ -50,17 +51,20 @@ import {
   wheelStep,
   type ChunkModel,
   type FormatSlot,
+  type KeyLike,
+  type SlotKey,
   type StepUnit,
 } from './hover-select-core.js';
-import { currentSlots, keyLike, releasesSlot } from './hover-select-keys.js';
+import { currentSlots, keyCapLabel, keyLike, releasesSlot } from './hover-select-keys.js';
 import { slotOf } from './hover-select-core.js';
 import { hoverStateOf, setHoverViewHooks, withHoverMeta, type HoverSelectState } from './hover-select-plugin.js';
-import { formatDirection, refusalText, reportFormat } from './format-report.js';
+import { formatDirection, refusalText, reportAcronymFormat, reportFormat } from './format-report.js';
 import { blocksAround, changedRanges, markDiff, restoreMarks } from './mark-diff.js';
 import { ModeKeyDisplay, type KeyCapModel } from './mode-key-display.js';
 import { tallyKey, tallyNotches, tallyNudge, tallyRows, tallySpan } from './mode-stats.js';
 import {
   SpanPainter,
+  charRectAfter,
   dropOverlay,
   geometryChanged,
   inkRange,
@@ -73,6 +77,9 @@ import {
   type OverlayLayer,
 } from './mode-overlay.js';
 import {
+  acronymHeld,
+  acronymKeyDown,
+  acronymKeyUp,
   chunkHeld,
   chunkKeyDown,
   chunkKeyUp,
@@ -81,6 +88,7 @@ import {
   precisionKeyDown,
   precisionKeyUp,
   releasePrecision,
+  resetAcronymLatch,
   resetPrecisionLatch,
 } from './precision-key.js';
 import {
@@ -96,7 +104,7 @@ import {
   type Unit,
 } from './text-units.js';
 import { setTextEntry } from './typing-surface.js';
-import { formatKeyForDisplay } from './ribbon-commands.js';
+import { acronymRangesFor } from './ribbon-commands.js';
 import { edgeAutoscrollDelta, startDragSelection } from './word-selection-plugin.js';
 import { getSimilarSelectionState } from './similar-selection-plugin.js';
 
@@ -105,6 +113,9 @@ export type HoverFormatCommand = 'applyUnderline' | 'applyEmphasis' | 'applyHigh
 export interface HoverSelectDeps {
   /** The ribbon command for a format, bound to the app's context. */
   buildCommand(id: HoverFormatCommand): Command;
+  /** The command that puts a format on the acronym letters of the
+   *  selection. Highlight's obeys "Highlight underlined text only". */
+  buildAcronymCommand(format: 'underline' | 'emphasis' | 'highlight'): Command;
   /** The active highlight color as CSS, for the key cap's swatch. */
   highlightCss?: () => string | null;
   /** Open Settings, for the bar's settings button. */
@@ -119,6 +130,28 @@ const FORMAT: Record<
   2: { id: 'applyEmphasis', name: 'Emphasis', past: 'Emphasized', tone: 'emphasis', bit: FMT_EMPHASIS },
   3: { id: 'applyHighlight', name: 'Highlight', past: 'Highlighted', tone: 'highlight', bit: FMT_HIGHLIGHT },
 };
+
+/** One format applied to a span: which, and whether to the whole of it
+ *  or to its acronym letters. */
+interface Applied {
+  slot: FormatSlot;
+  acronym: boolean;
+}
+
+const appliedKey = (a: Applied): string => `${a.slot}${a.acronym ? 'a' : ''}`;
+
+function commandFor(a: Applied): Command | undefined {
+  return a.acronym ? deps?.buildAcronymCommand(FORMAT[a.slot].tone) : deps?.buildCommand(FORMAT[a.slot].id);
+}
+
+/** Whether a key or chord, in the ribbon's key-string form, types a
+ *  character when nothing takes it first. */
+function chordTypes(chord: string): boolean {
+  const parts = chord.split('-');
+  if (parts.includes('Mod') || parts.includes('Alt')) return false;
+  const main = parts[parts.length - 1] ?? '';
+  return main.length === 1 || main === 'Space' || main === 'Enter';
+}
 
 /** How long the lens takes to settle on a new word. Short enough that
  *  it never trails the pointer by a visible distance; long enough to
@@ -222,6 +255,7 @@ export function setHoverSelectArmed(on: boolean): void {
     }
     releasePrecision();
     resetPrecisionLatch();
+    resetAcronymLatch();
     display?.announce('Hover select off');
     display?.show(false);
   }
@@ -269,6 +303,7 @@ onPrecisionChange(() => {
   if (!armed) return;
   for (const v of views) v.dom.classList.toggle('pmd-hover-precise', precisionHeld());
   hit = null;
+  syncLetters();
   // The far end is placed again under the new unit without waiting for
   // the pointer to move.
   schedule();
@@ -784,18 +819,79 @@ const spanPainter = new SpanPainter();
 /** The layout stamp the span was last drawn at. */
 let spanLayout = -1;
 
+/** The span as it is on screen, which may be ahead of the selection. */
+let spanShown: { view: EditorView; from: number; to: number } | null = null;
+
 function clearSpanBoxes(): void {
   spanPainter.clear();
+  spanShown = null;
+  clearLetters();
 }
 
 function drawSpan(view: EditorView, from: number, to: number, forward: boolean, animate: boolean): void {
   spanPainter.draw(view, from, to, forward, animate);
   spanLayout = layoutStamp;
+  spanShown = { view, from, to };
+  syncLetters();
 }
 
 function extendSpanOnLine(view: EditorView, from: number, to: number, forward: boolean, wordRect: Rect): boolean {
   if (spanLayout !== layoutStamp) return false;
-  return spanPainter.extendOnLine(view, from, to, forward, wordRect);
+  if (!spanPainter.extendOnLine(view, from, to, forward, wordRect)) return false;
+  spanShown = { view, from, to };
+  syncLetters();
+  return true;
+}
+
+// ─── The letters an acronym format would mark ─────────────────────
+
+/** With the acronym key down, each letter the format would land on is
+ *  shaded darker inside the span: one box per letter, keyed by its
+ *  position, so a far end moving along the span measures only the
+ *  letters it adds. The boxes hold for one document and one layout. */
+const letterBoxes = new Map<number, HTMLDivElement>();
+let lettersOn: { layer: OverlayLayer; doc: PMNode; layout: number } | null = null;
+
+function clearLetters(): void {
+  for (const el of letterBoxes.values()) el.remove();
+  letterBoxes.clear();
+  lettersOn = null;
+}
+
+function syncLetters(): void {
+  const s = spanShown;
+  // Which letters depends on the format (highlight may be held to
+  // underlined text); the key that started the span is the likeliest
+  // one to end it, and is the one a rest applies.
+  if (!s || startSlot === null || !acronymHeld()) {
+    if (letterBoxes.size > 0) clearLetters();
+    return;
+  }
+  const layer = overlayFor(s.view);
+  const doc = s.view.state.doc;
+  if (!lettersOn || lettersOn.layer !== layer || lettersOn.doc !== doc || lettersOn.layout !== layoutStamp) {
+    clearLetters();
+    lettersOn = { layer, doc, layout: layoutStamp };
+  }
+  const want = new Set<number>();
+  let f: ReturnType<OverlayLayer['frame']> | null = null;
+  for (const r of acronymRangesFor(doc, s.from, s.to, FORMAT[startSlot].tone)) {
+    for (let pos = r.from; pos < r.to; pos++) {
+      want.add(pos);
+      if (letterBoxes.has(pos)) continue;
+      const rect = charRectAfter(s.view, pos);
+      if (!rect) continue;
+      f ??= layer.frame();
+      const el = layer.make('pmd-mode-span-letter');
+      placeBox(el, layer.toLocal(f, { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }));
+      letterBoxes.set(pos, el);
+    }
+  }
+  for (const [pos, el] of letterBoxes) {
+    if (want.has(pos)) continue;
+    el.remove();
+    letterBoxes.delete(pos);
+  }
 }
 
 /** Draw the span the selection holds. */
@@ -836,6 +932,7 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
     headSticky = false;
     cancelDwell();
     resetPrecisionLatch();
+    if (st.phase === 'idle') resetAcronymLatch();
     reader.reset();
     if (st.phase === 'idle' && spanView === view) spanView = null;
     if (st.lostAnchor) announce('Span dropped: its text was deleted');
@@ -844,6 +941,7 @@ function onViewUpdate(view: EditorView, prev: EditorState): void {
     if (spanView === view) spanView = null;
     endStackTimer();
     stack = null;
+    resetAcronymLatch();
   }
   syncWheelListening();
   syncDisplay();
@@ -956,8 +1054,15 @@ function onKeyDown(e: KeyboardEvent): void {
   flushHead();
   if (e.isComposing || keysBelongElsewhere()) return;
   const slots = currentSlots();
-  const k = keyLike(e);
-  const slot = slotOf(slots, k);
+  const acronymKey = settings.get('hoverSelectAcronymKey');
+  const shiftIsAcronym = acronymKey === 'Shift';
+  const pressed = keyLike(e);
+  let slot = slotOf(slots, pressed);
+  // With Shift as the acronym key, a key pressed with Shift down is
+  // still the key it is without: Shift-S is the underline key. A slot
+  // that is itself a Shift chord has matched already.
+  const k = slot < 0 && shiftIsAcronym && e.shiftKey ? withoutShift(pressed) : pressed;
+  if (k !== pressed) slot = slotOf(slots, k);
   if (slot === SLOT_PRECISION) {
     consume(e);
     // Auto-repeat of a held key is not a second press.
@@ -990,6 +1095,34 @@ function onKeyDown(e: KeyboardEvent): void {
     display?.press(4);
     return;
   }
+  if (shiftIsAcronym) {
+    if (e.key === 'Shift') {
+      // Never consumed: Shift is still Shift to everything else.
+      if (e.repeat) return;
+      const live = acronymKeyLive(phase, slots, acronymKey);
+      // Held, Shift counts from before a span starts, so it can be
+      // down for the whole of one. As a latch it is a tap, and a tap
+      // means something only while there are words to apply it to.
+      if (settings.get('precisionKeyLatches') && !live) return;
+      acronymKeyIsDown = true;
+      if (live) tallyKey('hover');
+      acronymKeyDown();
+      display?.press(acronymCap);
+      if (phase === 'stacking') beginStackTimer();
+      return;
+    }
+  } else if (acronymKey !== '' && k.chord === acronymKey && (acronymKeyLive(phase, slots, acronymKey) || (e.repeat && acronymKeyIsDown))) {
+    consume(e);
+    if (e.repeat) return;
+    acronymKeyIsDown = true;
+    tallyKey('hover');
+    acronymKeyDown();
+    display?.press(acronymCap);
+    // Pressed after a format, it is for a second one: the time to add
+    // it starts again.
+    if (phase === 'stacking') beginStackTimer();
+    return;
+  }
   if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && phase !== 'idle') {
     consume(e);
     if (phase === 'pending') dropSpan(true);
@@ -1011,7 +1144,24 @@ function onKeyDown(e: KeyboardEvent): void {
   }
 }
 
+/** A key event as it would be with Shift up. */
+function withoutShift(k: KeyLike): KeyLike {
+  return { ...k, shiftKey: false, chord: k.chord.replace(/(^|-)Shift-/, '$1') };
+}
+
 let chunkKeyIsDown = false;
+let acronymKeyIsDown = false;
+/** Where the acronym key's cap sits on the bar. */
+let acronymCap = -1;
+
+/** The acronym key is listened for while a span is open, and after a
+ *  format for as long as a second one can be added. In that second
+ *  stretch typing may be on, and a key that types is then left to
+ *  type. */
+function acronymKeyLive(phase: HoverSelectState['phase'], slots: readonly SlotKey[], key: string): boolean {
+  if (phase === 'pending') return true;
+  return phase === 'stacking' && (typingLocked(slots, false) || !chordTypes(key));
+}
 
 function onKeyUp(e: KeyboardEvent): void {
   if (!armed) return;
@@ -1022,6 +1172,11 @@ function onKeyUp(e: KeyboardEvent): void {
   if (chunkKeyIsDown && releasesSlot(e, { by: 'chord', value: chunkKey, label: '', printing: false })) {
     chunkKeyIsDown = false;
     if (!latches) chunkKeyUp();
+  }
+  const acronymKey = settings.get('hoverSelectAcronymKey');
+  if (acronymKeyIsDown && releasesSlot(e, { by: 'chord', value: acronymKey, label: '', printing: false })) {
+    acronymKeyIsDown = false;
+    if (!latches) acronymKeyUp();
   }
 }
 
@@ -1043,7 +1198,7 @@ function onFormatKey(slot: FormatSlot): void {
   // A selection made any other way takes one press, as it always has.
   const focused = focusedView();
   if (focused && focused.editable && hasSelection(focused)) {
-    deps?.buildCommand(FORMAT[slot].id)(focused.state, focused.dispatch, focused);
+    commandFor({ slot, acronym: acronymHeld() })?.(focused.state, focused.dispatch, focused);
     return;
   }
   const under = viewAtPointer();
@@ -1095,27 +1250,38 @@ function start(view: EditorView, pos: number, slot: FormatSlot): void {
  *  still move the end. */
 function runAndCollapse(
   view: EditorView,
-  slot: FormatSlot,
+  what: Applied,
   span: { from: number; to: number },
   ends?: { anchor: NonNullable<HoverSelectState['anchor']>; head: number },
-): boolean {
+): 'done' | 'refused' | 'same' {
   let captured: Transaction | null = null;
-  const ok = deps?.buildCommand(FORMAT[slot].id)(view.state, (t) => {
+  const ok = commandFor(what)?.(view.state, (t) => {
     captured = t;
   }, view);
   const tr = captured as Transaction | null;
-  if (!ok || !tr) return false;
+  if (!ok || !tr) return 'refused';
+  // An acronym format only adds: on letters that all carry it already
+  // it runs and changes nothing.
+  if (what.acronym && !tr.docChanged) return 'same';
   const end = Math.min(tr.doc.content.size, tr.mapping.map(span.to, -1));
   tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
   view.dispatch(withHoverMeta(tr, { type: 'commit', span, ends }));
-  return true;
+  return 'done';
+}
+
+function whyNot(what: Applied, outcome: 'refused' | 'same'): string {
+  return outcome === 'same' ? `Those letters already have ${FORMAT[what.slot].name.toLowerCase()}.` : refusalText(FORMAT[what.slot]);
 }
 
 /** A format key that did nothing to the span: say why, and leave the
  *  span open so another format can still be applied to it. */
-function explainRefusal(slot: FormatSlot): void {
+function explainRefusal(what: Applied, outcome: 'refused' | 'same'): void {
   display?.refuse();
-  display?.flash(`${refusalText(FORMAT[slot])} The span is still open.`);
+  display?.flash(`${whyNot(what, outcome)} The span is still open.`);
+}
+
+function report(view: EditorView, before: PMNode, span: { from: number; to: number }, what: Applied, stacked: boolean): ReturnType<typeof reportFormat> {
+  return what.acronym ? reportAcronymFormat(view, before, span, FORMAT[what.slot]) : reportFormat(view, before, span, FORMAT[what.slot], stacked);
 }
 
 function commit(view: EditorView, slot: FormatSlot): void {
@@ -1130,15 +1296,17 @@ function commit(view: EditorView, slot: FormatSlot): void {
   const st = hoverStateOf(view.state);
   const ends = st.anchor && st.head !== null ? { anchor: st.anchor, head: st.head } : undefined;
   const before = view.state.doc;
-  if (!runAndCollapse(view, slot, span, ends)) {
-    explainRefusal(slot);
+  const what: Applied = { slot, acronym: acronymHeld() };
+  const outcome = runAndCollapse(view, what, span, ends);
+  if (outcome !== 'done') {
+    explainRefusal(what, outcome);
     return;
   }
-  const report = reportFormat(view, before, span, FORMAT[slot], false);
-  announce(report.text);
-  stack = { view, before, after: view.state.doc, slots: [slot], dirs: new Map([[slot, report.dir]]) };
+  const said = report(view, before, span, what, false);
+  announce(said.text);
+  stack = { view, before, after: view.state.doc, steps: [what], dirs: new Map([[appliedKey(what), said.dir]]) };
   stackApplied = new Set([slot]);
-  tallySpan('hover', report.words, Date.now());
+  tallySpan('hover', said.words, Date.now());
   beginStackTimer();
   syncWheelListening();
 }
@@ -1149,18 +1317,26 @@ function restack(view: EditorView, span: { from: number; to: number }, slot: For
   // Selection-only, so it adds no undo step of its own; tagged, so the
   // plugin does not read it as the user selecting something else.
   view.dispatch(withHoverMeta(view.state.tr.setSelection(sel), { type: 'commit', span }));
-  if (!runAndCollapse(view, slot, span)) {
+  const what: Applied = { slot, acronym: acronymHeld() };
+  const outcome = runAndCollapse(view, what, span);
+  if (outcome !== 'done') {
+    // The span was selected for the command; it goes back to a caret at
+    // its end, as a format leaves it.
+    const end = Math.min(view.state.doc.content.size, span.to);
+    const caret = TextSelection.near(view.state.doc.resolve(end), -1);
+    view.dispatch(withHoverMeta(view.state.tr.setSelection(caret), { type: 'commit', span }));
     display?.refuse();
-    display?.flash(refusalText(FORMAT[slot]));
+    display?.flash(whyNot(what, outcome));
     beginStackTimer();
     return;
   }
-  const report = reportFormat(view, doc, span, FORMAT[slot], true);
-  announce(report.text);
+  const said = report(view, doc, span, what, true);
+  announce(said.text);
   if (stack && stack.view === view && stack.after === doc) {
     stack.after = view.state.doc;
-    if (!stack.slots.includes(slot)) stack.slots.push(slot);
-    stack.dirs.set(slot, report.dir);
+    const key = appliedKey(what);
+    if (!stack.steps.some((x) => appliedKey(x) === key)) stack.steps.push(what);
+    stack.dirs.set(key, said.dir);
   } else {
     stack = null;
   }
@@ -1327,9 +1503,10 @@ let stack: {
   view: EditorView;
   before: PMNode;
   after: PMNode;
-  slots: FormatSlot[];
-  /** Whether each format added its mark (1) or took it off (-1). */
-  dirs: Map<FormatSlot, number>;
+  steps: Applied[];
+  /** Whether each format added its mark (1) or took it off (-1), by
+   *  `appliedKey`. */
+  dirs: Map<string, number>;
 } | null = null;
 
 function nudge(e: WheelEvent, view: EditorView, st: HoverSelectState): void {
@@ -1366,15 +1543,17 @@ function nudge(e: WheelEvent, view: EditorView, st: HoverSelectState): void {
   // the moved span is not the same request, and nothing is changed.
   let trial = view.state.apply(undo);
   trial = trial.apply(trial.tr.setSelection(TextSelection.between(trial.doc.resolve(span.from), trial.doc.resolve(span.to))));
-  const todo: FormatSlot[] = [];
-  for (const slot of s.slots) {
+  const todo: Applied[] = [];
+  for (const step of s.steps) {
     let made: Transaction | null = null;
-    const ok = deps?.buildCommand(FORMAT[slot].id)(trial, (t) => {
+    const ok = commandFor(step)?.(trial, (t) => {
       made = t;
     }, view);
     const tr = made as Transaction | null;
     if (!ok || !tr) continue;
-    const was = s.dirs.get(slot) ?? 0;
+    if (step.acronym && !tr.docChanged) continue;
+    const slot = step.slot;
+    const was = s.dirs.get(appliedKey(step)) ?? 0;
     const now = formatDirection(trial.doc, tr.doc, span, FORMAT[slot].bit);
     if (was !== 0 && now !== 0 && was !== now) {
       display?.refuse();
@@ -1382,7 +1561,7 @@ function nudge(e: WheelEvent, view: EditorView, st: HoverSelectState): void {
       return;
     }
     trial = trial.apply(tr);
-    todo.push(slot);
+    todo.push(step);
   }
   if (todo.length === 0) {
     display?.refuse();
@@ -1391,16 +1570,16 @@ function nudge(e: WheelEvent, view: EditorView, st: HoverSelectState): void {
   const ends = { anchor: st.anchor, head };
   const previous = s.after;
   view.dispatch(withHoverMeta(undo, { type: 'commit', span, ends }));
-  for (const slot of todo) {
+  for (const step of todo) {
     // Each format collapses the selection when it is done; the next one
     // needs the span selected again.
     const sel = TextSelection.between(view.state.doc.resolve(span.from), view.state.doc.resolve(span.to));
     view.dispatch(withHoverMeta(view.state.tr.setSelection(sel), { type: 'commit', span }));
-    runAndCollapse(view, slot, span);
+    runAndCollapse(view, step, span);
   }
   s.after = view.state.doc;
   const changed = changedRanges(markDiff(previous, s.after, reach.from, reach.to) ?? []);
-  const tone = FORMAT[todo[todo.length - 1]!].tone;
+  const tone = FORMAT[todo[todo.length - 1]!.slot].tone;
   for (const r of changed) inkRange(view, r.from, r.to, tone);
   const words = countWords(view.state.doc, span.from, span.to);
   announce(`The span is now ${words} ${words === 1 ? 'word' : 'words'}`);
@@ -1527,10 +1706,17 @@ function syncDisplay(): void {
   const selected = phase === 'idle' && !!focused && hasSelection(focused);
   const byChunk = chunkHeld();
   const chunkKey = settings.get('hoverSelectChunkKey');
+  const initials = acronymHeld();
+  const acronymKey = settings.get('hoverSelectAcronymKey');
+  // Shown while a format key would heed it: for as long as it is
+  // listened for, and while it is on over words or a selection. Shift
+  // held to type a capital is not that.
+  const acronymLive =
+    acronymKey !== '' && (acronymKeyLive(phase, slots, acronymKey) || (initials && (phase !== 'idle' || selected)));
   const latches = settings.get('precisionKeyLatches');
   const nudges = phase === 'stacking' && !!stack && settings.get('hoverSelectNudge');
   const dwells = settings.get('hoverSelectDwell');
-  const sig = `${phase}|${precise}|${byChunk}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${latches}|${chunkKey}|${nudges}|${dwells}`;
+  const sig = `${phase}|${precise}|${byChunk}|${overText}|${selected}|${[...stackApplied].join('')}|${slots.map((s) => s.label).join(',')}|${settings.get('hoverSelectWheel')}|${latches}|${chunkKey}|${nudges}|${dwells}|${initials}|${acronymKey}|${acronymLive}`;
   if (sig === signature) return;
   signature = sig;
 
@@ -1561,9 +1747,20 @@ function syncDisplay(): void {
   // The chunk key is the fifth cap, and only while it means something.
   if (phase === 'pending' && chunkKey !== '') {
     caps.push({
-      key: formatKeyForDisplay(chunkKey),
+      key: keyCapLabel(chunkKey),
       action: latches ? (byChunk ? 'Phrases: on' : 'Phrases') : 'Hold: phrases',
       state: byChunk ? 'lit' : 'normal',
+      tone: 'precision',
+    });
+  }
+  // The acronym key follows it, for as long as a format key would heed it.
+  acronymCap = -1;
+  if (acronymLive) {
+    acronymCap = caps.length;
+    caps.push({
+      key: keyCapLabel(acronymKey),
+      action: latches ? (initials ? 'Acronym: on' : 'Acronym') : 'Hold: acronym',
+      state: initials ? 'lit' : 'normal',
       tone: 'precision',
     });
   }
@@ -1577,7 +1774,13 @@ function syncDisplay(): void {
     caps,
     chip,
     hint:
-      phase === 'pending'
+      initials && acronymLive
+        ? phase === 'pending'
+          ? 'Acronym: a format now goes on the first letter of each word. Q or Esc drops the span.'
+          : phase === 'stacking'
+            ? 'Acronym: another format now goes on the first letter of each of these words.'
+            : 'Acronym: a format now goes on the first letter of each selected word.'
+        : phase === 'pending'
         ? dwells
           ? 'Glide or roll to the last word, then press a format or rest there. Q or Esc drops the span.'
           : 'Glide or roll to the last word, then press a format. Q or Esc drops the span.'

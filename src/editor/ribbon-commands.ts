@@ -1261,7 +1261,18 @@ function acronymTargetRanges(
   state: EditorState,
   skipBlocks: boolean,
 ): { from: number; to: number }[] {
-  const sel = state.selection;
+  return acronymLetterRanges(state.doc, state.selection.from, state.selection.to, skipBlocks);
+}
+
+/** The acronym walk over an explicit range of a document: what the
+ *  acronym commands would mark if `[from, to]` were the selection. */
+function acronymLetterRanges(
+  doc: PMNode,
+  from: number,
+  to: number,
+  skipBlocks: boolean,
+): { from: number; to: number }[] {
+  const sel = { from, to };
   interface BlockInfo {
     tbStart: number;
     expFrom: number;
@@ -1270,7 +1281,7 @@ function acronymTargetRanges(
   }
   const blocks: BlockInfo[] = [];
 
-  state.doc.nodesBetween(sel.from, sel.to, (node, pos) => {
+  doc.nodesBetween(sel.from, sel.to, (node, pos) => {
     if (!node.isTextblock) return true;
     if (skipBlocks && NAMED_STYLE_SKIP_BLOCKS.has(node.type.name)) return false;
 
@@ -1448,14 +1459,24 @@ export function underlineAcronym(): Command {
  *
  * No-op on empty selection (matches the emphasize-acronym contract
  * — no "highlight the word at the cursor" fallback).
+ *
+ * Alt-F11 marks the letters whatever "Highlight underlined text only"
+ * says. `underlinedOnly` makes the command obey that setting, for
+ * hover select, whose plain highlight obeys it too.
  */
-export function highlightAcronym(activeColor: () => string | null): Command {
+export function highlightAcronym(
+  activeColor: () => string | null,
+  opts: { underlinedOnly?: boolean } = {},
+): Command {
   return (state, dispatch) => {
     const markType = schema.marks['highlight'];
     if (!markType) return false;
     if (state.selection.empty) return false;
 
-    const ranges = acronymTargetRanges(state, false);
+    const { from, to } = state.selection;
+    const ranges = opts.underlinedOnly
+      ? acronymRangesFor(state.doc, from, to, 'highlight')
+      : acronymTargetRanges(state, false);
     if (ranges.length === 0) return false;
     if (!dispatch) return true;
 
@@ -1472,6 +1493,25 @@ export function highlightAcronym(activeColor: () => string | null): Command {
     dispatch(tr);
     return true;
   };
+}
+
+/**
+ * The letters an acronym format would mark over `[from, to]`, for a
+ * caller that formats a span of its own (hover select) and wants to
+ * show them first. Underline and emphasis skip structural blocks, as
+ * their commands do. Highlight here obeys "Highlight underlined text
+ * only": a letter that setting would not let a highlight reach is left
+ * out, which is what `highlightAcronym` marks with `underlinedOnly`.
+ */
+export function acronymRangesFor(
+  doc: PMNode,
+  from: number,
+  to: number,
+  format: 'underline' | 'emphasis' | 'highlight',
+): { from: number; to: number }[] {
+  if (to <= from) return [];
+  if (format !== 'highlight') return acronymLetterRanges(doc, from, to, true);
+  return paintRanges(doc, acronymLetterRanges(doc, from, to, false)).ranges;
 }
 
 /** Expand `[from, to]` outward to include the word char just past each end

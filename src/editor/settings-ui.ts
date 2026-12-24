@@ -89,6 +89,7 @@ import { showToast } from './toast.js';
 import { setIcon, CUSTOM_BUTTON_ICONS, type IconName } from './icons';
 import { availableRibbonCommandIds } from './ribbon-availability.js';
 import { commandLabelFor, RIBBON_COMMAND_LABELS, type RibbonCommandId, ribbonKeyStringFor, formatKeyForDisplay } from './ribbon-commands.js';
+import { keyCapLabel } from './hover-select-keys.js';
 import { settingCommandOptions } from './setting-commands.js';
 import {
   FILE_OBJECT_KINDS,
@@ -1221,7 +1222,7 @@ class SettingsModal {
         ]),
       );
       return row;
-    } else if (meta.kind === 'hoverSelectChunkKey' || meta.kind === 'dragPrecisionKey') {
+    } else if (meta.kind === 'hoverSelectChunkKey' || meta.kind === 'hoverSelectAcronymKey' || meta.kind === 'dragPrecisionKey') {
       row.appendChild(text);
       row.appendChild(buildSingleKeyEditor(meta.kind));
       return row;
@@ -5588,27 +5589,42 @@ function buildChoiceEditor<
 
 /** A setting that is one key or chord: a button that takes the next
  *  key pressed. */
-function buildSingleKeyEditor(key: 'hoverSelectChunkKey' | 'dragPrecisionKey'): HTMLElement {
+function buildSingleKeyEditor(key: 'hoverSelectChunkKey' | 'hoverSelectAcronymKey' | 'dragPrecisionKey'): HTMLElement {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = 'pmd-settings-btn';
   function refresh(): void {
     const cur = settings.get(key);
-    btn.textContent = cur ? formatKeyForDisplay(cur) : 'None';
+    btn.textContent = cur ? keyCapLabel(cur) : 'None';
   }
+  // The acronym key may be Shift by itself, which is only known to be
+  // the whole press when it comes back up with nothing pressed between.
+  const takesShiftAlone = key === 'hoverSelectAcronymKey';
   btn.addEventListener('click', () => {
     btn.textContent = 'Press a key…';
+    const done = (): void => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('keyup', onUp, true);
+      refresh();
+    };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
       e.preventDefault();
       e.stopPropagation();
-      document.removeEventListener('keydown', onKey, true);
       if (e.key !== 'Escape') {
         settings.set(key, e.key === 'Backspace' || e.key === 'Delete' ? '' : ribbonKeyStringFor(e));
       }
-      refresh();
+      done();
+    };
+    const onUp = (e: KeyboardEvent): void => {
+      if (!takesShiftAlone || e.key !== 'Shift' || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      settings.set(key, 'Shift');
+      done();
     };
     document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keyup', onUp, true);
   });
   refresh();
   const unsub = settings.subscribe(refresh);

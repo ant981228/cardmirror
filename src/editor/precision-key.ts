@@ -7,8 +7,11 @@
  * letter, which must not change what a drag does just by being held.
  *
  * The chunk key is its opposite and lives here too: held while a hover
- * span is pending, it makes the far end move a phrase at a time. The
- * two share the latch setting and the listeners that watch for changes.
+ * span is pending, it makes the far end move a phrase at a time. So
+ * does the acronym key, which decides what a format key marks: held,
+ * the format goes on the first letter of each word of the span and
+ * not on the whole of it. All three share the latch setting and the
+ * listeners that watch for changes.
  *
  * Each key's state is one module-level flag, read by the selection code
  * at the moment an end is placed. Key-down and key-up come from capture-phase
@@ -68,9 +71,10 @@ export function resetPrecisionLatch(): void {
 
 /** Forget held keys whose release was not seen. */
 export function releasePrecision(): void {
-  const was = held || chunk;
+  const was = held || chunk || acronym;
   held = false;
   chunk = false;
+  acronym = false;
   if (was) emit();
 }
 
@@ -97,6 +101,41 @@ export function chunkKeyDown(): void {
 export function chunkKeyUp(): void {
   if (!chunk) return;
   chunk = false;
+  emit();
+}
+
+let acronym = false;
+let acronymLatched = false;
+
+/** Whether a format key pressed now should mark first letters only. */
+export function acronymHeld(): boolean {
+  return acronym || acronymLatched;
+}
+
+export function acronymKeyDown(): void {
+  if (settings.get('precisionKeyLatches')) {
+    acronymLatched = !acronymLatched;
+    emit();
+    return;
+  }
+  if (acronym) return;
+  acronym = true;
+  emit();
+}
+
+export function acronymKeyUp(): void {
+  if (!acronym) return;
+  acronym = false;
+  emit();
+}
+
+/** Drop the acronym latch. It outlasts the other two: a second format
+ *  on the same words is still part of the span it was set for, so it
+ *  is dropped when those words are done with, not when the first
+ *  format lands. */
+export function resetAcronymLatch(): void {
+  if (!acronymLatched) return;
+  acronymLatched = false;
   emit();
 }
 

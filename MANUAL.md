@@ -729,7 +729,9 @@ them your own under **Settings → Editing → Acronym marking**: type the
 phrase, click the letters to mark — pick the w, m, and d of "weapons of
 mass destruction" and all three commands mark exactly those letters,
 reading "WMD" instead of the default "womd". Applies whenever the
-selection is exactly that phrase (case-insensitive).
+selection is exactly that phrase (case-insensitive). In
+[hover select](#selecting-and-formatting-without-dragging), holding
+Shift when you press a format key does the same to a span.
 
 For cleanup, the Card/Doc menus include **Standardize Highlighting** (and
 background) to convert every color in scope to your active one (with the
@@ -3933,6 +3935,8 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
   turns it off.
 - **Chunk key** — the key that, held while a span is open, moves its
   end a phrase at a time. Space by default.
+- **Acronym key** — the key that, held when you press a format key,
+  puts the format on the first letter of each word. Shift by default.
 - **Wheel adjusts a span just formatted** — a notch straight after a
   format moves the end of those words. On by default.
 - **Ends hold at likely places** — an end resting before punctuation
@@ -4141,6 +4145,25 @@ stops in front of a joining word (*and*, *that*, *because*) or after
 ten words. The bar's wheel chip says which unit a notch is: a word, a
 phrase, or with the precision key a letter.
 
+**First letters only.** Hold the **acronym key** (Shift, unless you
+change it) when you press a format key, and the format goes on the
+first letter of each word instead of the whole span: the **U** and
+**S** of United States. Shift can be down for the whole span or only
+for the press that ends it. While it is down, those letters are shaded
+darker inside the span, so you can see what will be marked. It marks
+the same letters as the
+[acronym commands](#colors-highlight-background-and-font-color)
+(Alt-F10, Alt-F11), so a phrase you have taught under **Custom acronym
+letters** gets the letters you picked for it. It only adds a format and
+never takes one off; undo takes it back. With **Highlight underlined
+text only** on, highlight skips first letters that are not underlined
+or emphasized. The key also works on a second format: underline a
+phrase, then hold Shift and press the emphasis key, and its first
+letters are emphasized. It works on an ordinary selection too: with
+hover select on, Shift and a format key marks the first letters of
+whatever is selected. If you set a letter key in place of Shift, it
+works only while a span is open.
+
 **Fixing a span after the fact.** Straight after a format is applied,
 and before you move the pointer, a wheel notch moves the end of the
 words you just formatted: one notch forward when the span stopped a
@@ -4311,6 +4334,7 @@ default, or F8 to F11, or your own):
 | Precision key, held (first of the four) | Ends are exact to the letter, not the word |
 | Mouse wheel, with a span open | Moves the end one word per notch |
 | Space, held, with a span open | The wheel and the pointer move the end a phrase at a time |
+| Shift, held, when a format key is pressed | The format goes on the first letter of each word |
 | Mouse wheel, straight after a format | Moves the end of the words just formatted |
 | Q or Esc | Drops the open span |
 | F1 | Turns hover select off |
@@ -4354,8 +4378,9 @@ Settings → Accessibility → **Selecting without dragging**:
   is open does not lose it. Leave **Mouse wheel moves the end of a
   span** on *Auto*, so two-finger scrolling still scrolls.
 - **Holding a key down is a problem.** Turn on **Precision key stays on
-  after one press**. The precision key and the chunk key then switch on
-  with one press and switch themselves off after each span.
+  after one press**. The precision key, the chunk key and the acronym
+  key then switch on with one press and switch themselves off after
+  each span.
 - **Pressing keys is the problem.** Turn on **Resting the pointer
   applies the format**. Each span is then one key press and a pause.
 - **A hand that shakes, or a pointer that drifts** as the other hand

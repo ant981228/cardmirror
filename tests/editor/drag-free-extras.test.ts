@@ -3,7 +3,8 @@
  * The rules behind the additions to hover select and hat mode, with no
  * pointer and no layout: chunk boundaries and chunk steps, comparing
  * and restoring marks, the session tally, and the plugin state the
- * wheel nudge and the hat-mode jump keys rely on.
+ * wheel nudge and the hat-mode jump keys rely on. Also the acronym key:
+ * its state, and the letters its formats mark.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -29,6 +30,16 @@ import { hatModePlugin, hatStateOf, withHatMeta } from '../../src/editor/hat-mod
 import { blocksAround, changedRanges, markDiff, restoreMarks, sameText } from '../../src/editor/mark-diff.js';
 import { resetTally, tallyKey, tallyNudge, tallyOf, tallyRows, tallySpan, tallyTransaction } from '../../src/editor/mode-stats.js';
 import { settings } from '../../src/editor/settings.js';
+import {
+  acronymHeld,
+  acronymKeyDown,
+  acronymKeyUp,
+  precisionHeld,
+  releasePrecision,
+  resetAcronymLatch,
+  resetPrecisionLatch,
+} from '../../src/editor/precision-key.js';
+import { acronymRangesFor, emphasizeAcronym, highlightAcronym } from '../../src/editor/ribbon-commands.js';
 import {
   FMT_EMPHASIS,
   FMT_HIGHLIGHT,
@@ -518,5 +529,123 @@ describe('plugin state for the additions', () => {
     undo(view.state, view.dispatch);
     expect(hatStateOf(view.state).phase).not.toBe('committed');
     expect(hatStateOf(view.state).undo).toBe(other.undo);
+  });
+});
+
+describe('the acronym key', () => {
+  beforeEach(() => {
+    settings.set('precisionKeyLatches', false);
+    settings.set('highlightUnderlinedOnly', false);
+    settings.set('acronymPatterns', []);
+    releasePrecision();
+    resetPrecisionLatch();
+    resetAcronymLatch();
+  });
+
+  const lettersAt = (view: EditorView, ranges: { from: number; to: number }[]): string =>
+    ranges.map((r) => view.state.doc.textBetween(r.from, r.to)).join('');
+  const select = (view: EditorView, first: string, last: string): { from: number; to: number } => {
+    const span = { from: posOf(view, first), to: posOf(view, last) + last.length };
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, span.from, span.to)));
+    return span;
+  };
+  const marked = (view: EditorView, name: string): string => {
+    let out = '';
+    view.state.doc.descendants((node) => {
+      if (node.isText && node.marks.some((m) => m.type.name === name)) out += node.text;
+    });
+    return out;
+  };
+
+  it('is on only while held, and is its own key', () => {
+    expect(acronymHeld()).toBe(false);
+    acronymKeyDown();
+    expect(acronymHeld()).toBe(true);
+    expect(precisionHeld()).toBe(false);
+    acronymKeyUp();
+    expect(acronymHeld()).toBe(false);
+    acronymKeyDown();
+    releasePrecision();
+    expect(acronymHeld()).toBe(false);
+  });
+
+  it('with the latch setting, stays on past the first format and until the words are done with', () => {
+    settings.set('precisionKeyLatches', true);
+    acronymKeyDown();
+    acronymKeyUp();
+    expect(acronymHeld()).toBe(true);
+    // The end of a pending span drops the other latches, not this one.
+    resetPrecisionLatch();
+    expect(acronymHeld()).toBe(true);
+    resetAcronymLatch();
+    expect(acronymHeld()).toBe(false);
+    acronymKeyDown();
+    acronymKeyDown();
+    expect(acronymHeld()).toBe(false);
+  });
+
+  it('marks the first letter of each word of the span', () => {
+    const view = makeView(['the United States Capitol Police said']);
+    const span = { from: posOf(view, 'United'), to: posOf(view, 'Police') + 6 };
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'emphasis'))).toBe('USCP');
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'underline'))).toBe('USCP');
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'highlight'))).toBe('USCP');
+    expect(acronymRangesFor(view.state.doc, span.from, span.from, 'emphasis')).toEqual([]);
+  });
+
+  it('marks the letters picked for a phrase that has them', () => {
+    settings.set('acronymPatterns', [{ phrase: 'weapons of mass destruction', chars: [0, 11, 16] }]);
+    const view = makeView(['about weapons of mass destruction today']);
+    const span = { from: posOf(view, 'weapons'), to: posOf(view, 'destruction') + 11 };
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'emphasis'))).toBe('wmd');
+  });
+
+  it('leaves the tag out for underline and emphasis, not for highlight', () => {
+    const view = makeView(['alpha bravo']);
+    const from = posOf(view, 'Tag');
+    const to = posOf(view, 'bravo') + 5;
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, from, to, 'emphasis'))).toBe('ab');
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, from, to, 'highlight'))).toBe('Tlab');
+  });
+
+  it('holds highlight to underlined text when that setting is on', () => {
+    const view = makeView(['alpha bravo charlie delta']);
+    mark(view, 'bravo charlie', 'underline_mark');
+    const span = select(view, 'alpha', 'delta');
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'highlight'))).toBe('abcd');
+    settings.set('highlightUnderlinedOnly', true);
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'highlight'))).toBe('bc');
+    // Emphasis is not a highlight: the setting does not reach it.
+    expect(lettersAt(view, acronymRangesFor(view.state.doc, span.from, span.to, 'emphasis'))).toBe('abcd');
+
+    expect(highlightAcronym(() => 'yellow', { underlinedOnly: true })(view.state, view.dispatch)).toBe(true);
+    expect(marked(view, 'highlight')).toBe('bc');
+  });
+
+  it('refuses a highlight with nothing underlined to put it on, and leaves the plain command alone', () => {
+    settings.set('highlightUnderlinedOnly', true);
+    const view = makeView(['alpha bravo charlie']);
+    select(view, 'alpha', 'charlie');
+    expect(highlightAcronym(() => 'yellow', { underlinedOnly: true })(view.state, view.dispatch)).toBe(false);
+    expect(marked(view, 'highlight')).toBe('');
+    expect(highlightAcronym(() => 'yellow')(view.state, view.dispatch)).toBe(true);
+    expect(marked(view, 'highlight')).toBe('abc');
+  });
+
+  it('only adds: a second run changes nothing', () => {
+    const view = makeView(['alpha bravo charlie']);
+    const span = select(view, 'alpha', 'charlie');
+    let changed = false;
+    emphasizeAcronym()(view.state, (tr) => {
+      changed = tr.docChanged;
+      view.dispatch(tr);
+    });
+    expect(changed).toBe(true);
+    expect(marked(view, 'emphasis_mark')).toBe('abc');
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, span.from, span.to)));
+    emphasizeAcronym()(view.state, (tr) => {
+      changed = tr.docChanged;
+    });
+    expect(changed).toBe(false);
   });
 });

@@ -369,6 +369,7 @@ import {
   buildRibbonKeymap,
   commandLabelFor,
   getRibbonCommand,
+  highlightAcronym,
   formatKeyForDisplay,
   primaryKeyFor,
   ribbonKeyStringFor,
@@ -5939,6 +5940,10 @@ function makeNewDocBody(): PMNode {
 
 configureHoverSelect({
   buildCommand: (id) => getRibbonCommand(id, ribbonContext),
+  buildAcronymCommand: (format) =>
+    format === 'highlight'
+      ? highlightAcronym(ribbonContext.highlightColor, { underlinedOnly: true })
+      : getRibbonCommand(format === 'underline' ? 'underlineAcronym' : 'emphasizeAcronym', ribbonContext),
   highlightCss: () => {
     const name = settings.get('lastHighlightColor');
     if (name === null) return null;

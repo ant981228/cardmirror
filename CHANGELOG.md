@@ -5,6 +5,21 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **Hover select: first letters only.** Hold Shift when you press a
+  format key, and the format goes on the first letter of each word
+  instead of the whole span: the U and S of United States. While Shift
+  is down, the letters that will be marked are shaded darker inside the
+  span. It marks the same letters as the acronym commands, including
+  phrases you have taught under Custom acronym letters, and it works on
+  a second format too: underline a phrase, then hold Shift and press
+  emphasis. Highlight follows "Highlight underlined text only". The key
+  can be changed or removed under Settings → Accessibility → Selecting
+  without dragging.
+
 ## 1.22.0 — 2026-12-23
 
 ### Added

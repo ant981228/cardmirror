@@ -22,7 +22,7 @@ import { schema, newHeadingId } from '../../src/schema/index.js';
 import { settings } from '../../src/editor/settings.js';
 import { wordSelectionPlugin } from '../../src/editor/word-selection-plugin.js';
 import { buildSimilarSelectionPlugin } from '../../src/editor/similar-selection-plugin.js';
-import { getRibbonCommand } from '../../src/editor/ribbon-commands.js';
+import { getRibbonCommand, highlightAcronym } from '../../src/editor/ribbon-commands.js';
 import { hoverSelectPlugin, hoverStateOf } from '../../src/editor/hover-select-plugin.js';
 import { configureHoverSelect, isHoverSelectArmed, setHoverSelectArmed } from '../../src/editor/hover-select-ui.js';
 import { hatModePlugin, hatStateOf } from '../../src/editor/hat-mode-plugin.js';
@@ -108,6 +108,7 @@ settings.set('hoverSelectHomeRowStart', 'a');
 settings.set('hoverSelectKeyDisplay', true);
 settings.set('hoverSelectWheel', 'auto');
 settings.set('hoverSelectChunkKey', 'Space');
+settings.set('hoverSelectAcronymKey', 'Shift');
 settings.set('hoverSelectNudge', true);
 settings.set('hoverSelectDwell', false);
 settings.set('hoverSelectGrip', 'off');
@@ -255,6 +256,10 @@ function toast(text: string): void {
 
 configureHoverSelect({
   buildCommand: (id) => getRibbonCommand(id),
+  buildAcronymCommand: (format) =>
+    format === 'highlight'
+      ? highlightAcronym(() => 'yellow', { underlinedOnly: true })
+      : getRibbonCommand(format === 'underline' ? 'underlineAcronym' : 'emphasizeAcronym'),
   highlightCss: () => '#ffff00',
   openSettings: () => toast('In CardMirror this opens Settings → Accessibility. Here, use the key choices in the panel on the right.'),
 });
