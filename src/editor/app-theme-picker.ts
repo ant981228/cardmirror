@@ -1,8 +1,10 @@
 /**
  * The "Theme colors" control in Settings → Appearance: a hue ×
  * vividness field with one to three draggable colors, paged preset
- * swatches, and depth, intensity and grain sliders. Every change is written to the
- * `appTheme` setting at once, so the app itself is the preview.
+ * swatches, a "From a photo" button that takes the colors from a
+ * picture, and depth, intensity and grain sliders. Every change is
+ * written to the `appTheme` setting at once, so the app itself is the
+ * preview.
  *
  * Modeled on Arc's Space theme picker: few inputs, and added colors
  * start near the first so the result holds together.
@@ -20,6 +22,7 @@ import {
   type AppTheme,
   type AppThemeColor,
 } from './app-theme.js';
+import { readPhotoPixels, themeColorsFromPixels } from './app-theme-photo.js';
 
 export interface AppThemePickerDeps {
   get(): AppTheme;
@@ -27,6 +30,11 @@ export interface AppThemePickerDeps {
   /** Called when the setting changes from anywhere; returns an
    *  unsubscribe. */
   subscribe(listener: () => void): () => void;
+  /** Reads a picture file's pixels as RGBA bytes; rejects when the
+   *  file cannot be decoded. Defaults to decoding on a canvas. */
+  readPhotoPixels?(file: Blob): Promise<ArrayLike<number>>;
+  /** Shows a short message when a picture cannot be used. */
+  notify?(message: string): void;
 }
 
 /** The color a first "+" starts from when the theme has none. */
@@ -102,7 +110,20 @@ export function buildAppThemePicker(deps: AppThemePickerDeps): { el: HTMLElement
   reset.className = 'pmd-app-theme-reset';
   reset.textContent = 'Default colors';
   reset.title = 'Remove the theme colors and go back to the built-in look';
-  countRow.append(minus, plus, count, reset);
+  const photo = document.createElement('button');
+  photo.type = 'button';
+  photo.className = 'pmd-app-theme-photo';
+  photo.textContent = 'Photo\u2026';
+  photo.title =
+    'Take the colors from a photo. You can also drop a picture on the field. The picture stays on this device.';
+  photo.setAttribute('aria-label', 'Take the colors from a photo');
+  const photoInput = document.createElement('input');
+  photoInput.type = 'file';
+  photoInput.accept = 'image/*';
+  photoInput.hidden = true;
+  photoInput.tabIndex = -1;
+  photoInput.setAttribute('aria-hidden', 'true');
+  countRow.append(minus, plus, count, photo, reset, photoInput);
   el.appendChild(countRow);
 
   // ── Presets ──────────────────────────────────────────────────────
@@ -251,6 +272,58 @@ export function buildAppThemePicker(deps: AppThemePickerDeps): { el: HTMLElement
     write(colors.length === 0 ? [FIRST_COLOR] : [...colors, linkedColor(colors[colors.length - 1]!)]);
   });
   reset.addEventListener('click', () => write([]));
+
+  // ── Photo ────────────────────────────────────────────────────────
+  // Only the newest picture counts: an earlier one still decoding
+  // must not land its colors after it.
+  let photoRun = 0;
+  let destroyed = false;
+  async function usePhoto(file: Blob): Promise<void> {
+    const run = ++photoRun;
+    photo.disabled = true;
+    let colors: AppThemeColor[] = [];
+    try {
+      colors = themeColorsFromPixels(await (deps.readPhotoPixels ?? readPhotoPixels)(file));
+    } catch {
+      colors = [];
+    }
+    if (destroyed || run !== photoRun) return;
+    photo.disabled = false;
+    if (colors.length === 0) {
+      deps.notify?.("Couldn't read that picture. Try a JPEG or PNG.");
+      return;
+    }
+    selected = 0;
+    write(colors);
+  }
+  photo.addEventListener('click', () => photoInput.click());
+  photoInput.addEventListener('change', () => {
+    const file = photoInput.files?.[0];
+    // Cleared so picking the same file again still fires `change`.
+    photoInput.value = '';
+    if (file) void usePhoto(file);
+  });
+  const draggedPicture = (ev: DragEvent): boolean => !!ev.dataTransfer?.types?.includes('Files');
+  field.addEventListener('dragover', (ev) => {
+    if (!draggedPicture(ev)) return;
+    ev.preventDefault();
+    field.dataset['drop'] = 'true';
+  });
+  field.addEventListener('dragleave', () => {
+    delete field.dataset['drop'];
+  });
+  field.addEventListener('drop', (ev) => {
+    delete field.dataset['drop'];
+    if (!draggedPicture(ev)) return;
+    // Taken here even when it is not a picture, so the browser does
+    // not open the file in place of the app.
+    ev.preventDefault();
+    ev.stopPropagation();
+    const files = Array.from(ev.dataTransfer?.files ?? []);
+    const file = files.find((f) => f.type.startsWith('image/'));
+    if (file) void usePhoto(file);
+    else deps.notify?.('Drop a picture file to take its colors.');
+  });
   depth.addEventListener('input', () => {
     const l = APP_THEME_DEPTH.pale - (Number(depth.value) / 100) * DEPTH_SPAN;
     write(deps.get().colors.map((color, i) => (i === selected ? withDepth(color, l) : color)));
@@ -347,6 +420,7 @@ export function buildAppThemePicker(deps: AppThemePickerDeps): { el: HTMLElement
   return {
     el,
     destroy: () => {
+      destroyed = true;
       unsubscribe();
       if (frame) cancelAnimationFrame(frame);
     },

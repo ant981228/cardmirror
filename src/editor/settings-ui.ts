@@ -5289,6 +5289,7 @@ function buildAppThemeEditor(): HTMLElement {
         listener();
       });
     },
+    notify: (message) => showToast(message),
   });
   registerRowCleanup(picker.el, picker.destroy);
   return picker.el;

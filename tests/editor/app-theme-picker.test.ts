@@ -3,10 +3,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAppThemePicker } from '../../src/editor/app-theme-picker.js';
 import { APP_THEME_PRESET_PAGES, type AppTheme } from '../../src/editor/app-theme.js';
 
-function mount(initial: AppTheme) {
+interface PhotoDeps {
+  readPhotoPixels?: (file: Blob) => Promise<ArrayLike<number>>;
+  notify?: (message: string) => void;
+}
+
+function mount(initial: AppTheme, photoDeps: PhotoDeps = {}) {
   let theme = initial;
   const listeners = new Set<() => void>();
   const picker = buildAppThemePicker({
+    ...photoDeps,
     get: () => theme,
     set: (next) => {
       theme = next;
@@ -28,6 +34,8 @@ function mount(initial: AppTheme) {
     minus: steps[0]!,
     plus: steps[1]!,
     reset: q<HTMLButtonElement>('.pmd-app-theme-reset'),
+    photo: q<HTMLButtonElement>('.pmd-app-theme-photo'),
+    photoInput: q<HTMLInputElement>('input[type=file]'),
     intensity: q<HTMLInputElement>('.pmd-app-theme-intensity input'),
     handles: () => all<HTMLButtonElement>('.pmd-app-theme-handle'),
     swatches: () => all<HTMLButtonElement>('.pmd-app-theme-swatch'),
@@ -236,5 +244,129 @@ describe('theme colors picker', () => {
     expect(p.listeners.size).toBe(1);
     p.picker.destroy();
     expect(p.listeners.size).toBe(0);
+  });
+
+  describe('from a photo', () => {
+    /** Solid pixels of one sRGB color. */
+    const solid = (r: number, g: number, b: number, n = 64): Uint8ClampedArray => {
+      const out = new Uint8ClampedArray(n * 4);
+      for (let i = 0; i < n; i++) out.set([r, g, b, 255], i * 4);
+      return out;
+    };
+    const choose = (input: HTMLInputElement, file: File): void => {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      input.dispatchEvent(new Event('change'));
+    };
+    const png = (): File => new File(['x'], 'photo.png', { type: 'image/png' });
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    };
+
+    it('the button opens the file chooser, which takes pictures only', () => {
+      const p = mount({ colors: [], intensity: 0.5, grain: 0 });
+      const click = vi.spyOn(p.photoInput, 'click').mockImplementation(() => {});
+      p.photo.click();
+      expect(click).toHaveBeenCalledTimes(1);
+      expect(p.photoInput.accept).toBe('image/*');
+      expect(p.photoInput.hidden).toBe(true);
+    });
+
+    it('a chosen picture replaces the colors and keeps intensity and grain', async () => {
+      const read = vi.fn(async () => solid(30, 90, 200));
+      const p = mount({ colors: [{ h: 100, c: 1 }, { h: 135, c: 1 }], intensity: 0.3, grain: 0.6 }, { readPhotoPixels: read });
+      const file = png();
+      choose(p.photoInput, file);
+      expect(p.photo.disabled).toBe(true);
+      await settle();
+      expect(read).toHaveBeenCalledWith(file);
+      const theme = p.theme();
+      expect(theme.colors).toHaveLength(1);
+      expect(theme.colors[0]!.h).toBeGreaterThan(240);
+      expect(theme.colors[0]!.h).toBeLessThan(275);
+      expect(theme.intensity).toBe(0.3);
+      expect(theme.grain).toBe(0.6);
+      expect(p.handles()).toHaveLength(1);
+      expect(p.photo.disabled).toBe(false);
+      expect(p.count.textContent).toBe('1 color');
+    });
+
+    it('a file that cannot be read changes nothing and says so', async () => {
+      const notify = vi.fn();
+      const before = { colors: [{ h: 100, c: 1 }], intensity: 0.5, grain: 0 };
+      const p = mount(before, { readPhotoPixels: async () => Promise.reject(new Error('bad')), notify });
+      choose(p.photoInput, png());
+      await settle();
+      expect(p.theme()).toBe(before);
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(p.photo.disabled).toBe(false);
+    });
+
+    it('a picture with nothing visible changes nothing and says so', async () => {
+      const notify = vi.fn();
+      const before = { colors: [], intensity: 0.5, grain: 0 };
+      const p = mount(before, { readPhotoPixels: async () => new Uint8ClampedArray(16), notify });
+      choose(p.photoInput, png());
+      await settle();
+      expect(p.theme()).toBe(before);
+      expect(notify).toHaveBeenCalledTimes(1);
+    });
+
+    it('only the newest picture counts when two are read at once', async () => {
+      const resolvers: ((px: Uint8ClampedArray) => void)[] = [];
+      const read = (): Promise<Uint8ClampedArray> => new Promise((resolve) => resolvers.push(resolve));
+      const p = mount({ colors: [], intensity: 0.5, grain: 0 }, { readPhotoPixels: read });
+      choose(p.photoInput, png());
+      choose(p.photoInput, png());
+      resolvers[1]!(solid(30, 90, 200));
+      await settle();
+      resolvers[0]!(solid(200, 40, 40));
+      await settle();
+      expect(p.theme().colors).toHaveLength(1);
+      expect(p.theme().colors[0]!.h).toBeGreaterThan(240);
+    });
+
+    it('a picture dropped on the field is used; another kind of file is refused', async () => {
+      const notify = vi.fn();
+      const read = vi.fn(async () => solid(30, 150, 60));
+      const p = mount({ colors: [], intensity: 0.5, grain: 0 }, { readPhotoPixels: read, notify });
+      const drag = (type: string, files: File[]): Event => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'dataTransfer', { value: { types: ['Files'], files } });
+        p.field.dispatchEvent(ev);
+        return ev;
+      };
+      expect(drag('dragover', []).defaultPrevented).toBe(true);
+      expect(p.field.dataset['drop']).toBe('true');
+      const dropped = drag('drop', [new File(['x'], 'notes.txt', { type: 'text/plain' })]);
+      expect(dropped.defaultPrevented).toBe(true);
+      expect(p.field.dataset['drop']).toBeUndefined();
+      expect(read).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenCalledTimes(1);
+      drag('drop', [png()]);
+      await settle();
+      expect(p.theme().colors).toHaveLength(1);
+      expect(p.theme().colors[0]!.h).toBeGreaterThan(120);
+      expect(p.theme().colors[0]!.h).toBeLessThan(165);
+    });
+
+    it('a drag that carries no file is left alone', () => {
+      const p = mount({ colors: [], intensity: 0.5, grain: 0 });
+      const ev = new Event('dragover', { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'dataTransfer', { value: { types: ['text/plain'], files: [] } });
+      p.field.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(false);
+      expect(p.field.dataset['drop']).toBeUndefined();
+    });
+
+    it('a picture that finishes after the picker is gone writes nothing', async () => {
+      let resolve!: (px: Uint8ClampedArray) => void;
+      const before = { colors: [], intensity: 0.5, grain: 0 };
+      const p = mount(before, { readPhotoPixels: () => new Promise((r) => (resolve = r)) });
+      choose(p.photoInput, png());
+      p.picker.destroy();
+      resolve(solid(30, 90, 200));
+      await settle();
+      expect(p.theme()).toBe(before);
+    });
   });
 });

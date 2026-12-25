@@ -7,6 +7,24 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Theme colors from a photo.** The Theme colors picker in Settings →
+  Appearance has a **Photo…** button, and its color field accepts a
+  dropped picture. The picture is shrunk to at most 96 pixels a side
+  and every pixel is read in OKLCH. Each colored pixel votes for its
+  hue with its vividness, so a large muted area and a small vivid one
+  can both register, and greys, white and black vote for nothing. The
+  peaks of the hue tally become one to three colors, the most common
+  first, kept at least 35 degrees apart; a further color needs 8% of
+  the picture's color to count. Each color takes the average hue,
+  vividness and lightness of its part of the picture, so the dot on
+  the field shows the picture's own color and Depth is set to match.
+  A black-and-white picture gives a single grey. Intensity and Grain
+  are left as they were. The picture is decoded on the device and only
+  the colors are stored. A file that cannot be decoded (HEIC on
+  Windows and Linux, for example) changes nothing and shows a message.
+
 ### Changed
 
 - **Hover select: the usual formatting keys act where the pointer is.**

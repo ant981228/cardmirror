@@ -3999,6 +3999,10 @@ body.pmd-override-shading [data-shading] {
   mask-repeat: round;
   pointer-events: none;
 }
+.pmd-app-theme-field[data-drop='true'] {
+  border-color: var(--pmd-c-accent);
+  box-shadow: 0 0 0 2px var(--pmd-c-accent-soft);
+}
 .pmd-app-theme-hint {
   margin-top: -0.25rem;
   font-size: 0.8rem;
@@ -4038,6 +4042,7 @@ body.pmd-override-shading [data-shading] {
 }
 .pmd-app-theme-step,
 .pmd-app-theme-page,
+.pmd-app-theme-photo,
 .pmd-app-theme-reset {
   background: var(--pmd-c-bg);
   color: var(--pmd-c-text);
@@ -4053,13 +4058,18 @@ body.pmd-override-shading [data-shading] {
   padding: 0;
   line-height: 1;
 }
-.pmd-app-theme-reset { padding: 0.25rem 0.7rem; margin-left: auto; }
+.pmd-app-theme-step { flex: none; }
+.pmd-app-theme-photo,
+.pmd-app-theme-reset { padding: 0.25rem 0.5rem; white-space: nowrap; }
+.pmd-app-theme-photo { margin-left: auto; }
 .pmd-app-theme-step:hover:not(:disabled),
 .pmd-app-theme-page:hover,
+.pmd-app-theme-photo:hover:not(:disabled),
 .pmd-app-theme-reset:hover:not(:disabled) {
   background: var(--pmd-c-hover);
 }
 .pmd-app-theme-step:disabled,
+.pmd-app-theme-photo:disabled,
 .pmd-app-theme-reset:disabled {
   opacity: 0.45;
   cursor: default;
@@ -4068,6 +4078,7 @@ body.pmd-override-shading [data-shading] {
 .pmd-app-theme-page-label {
   color: var(--pmd-c-text-secondary);
 }
+.pmd-app-theme-count { white-space: nowrap; }
 .pmd-app-theme-page-label { min-width: 3rem; }
 .pmd-app-theme-swatches {
   display: flex;

@@ -3771,7 +3771,7 @@ export const SETTING_METADATA: SettingMeta[] = [
     kind: 'appTheme',
     category: 'appearance',
     section: 'Theme & chrome',
-    aliases: ['custom theme', 'accent color', 'color theme', 'tint', 'gradient', 'grain', 'noise', 'texture', 'app color', 'personalize'],
+    aliases: ['custom theme', 'accent color', 'color theme', 'tint', 'gradient', 'grain', 'noise', 'texture', 'app color', 'personalize', 'photo', 'picture', 'image', 'wallpaper'],
   },
   {
     key: 'themeAppliesToDocument',

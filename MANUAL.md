@@ -4001,6 +4001,12 @@ everyone, apply direct formatting in the document itself).
   (highlights, status, aff/neg) are left alone. The document stays paper-white unless **Apply
   theme to the document area** is on. **Default colors** removes the
   theme.
+  **Photo…** takes the colors from a picture: choose one, or drop one
+  on the field. Up to three of the picture's main colors become the
+  theme colors, the most common first, each with its own depth. A
+  picture with muted colors gives a faint tint; raise **Intensity** for
+  more. The picture is read on your device and is not kept or sent
+  anywhere.
 - **Icon sets.** Modern line icons (default) or classic emoji/text
   glyphs.
 - **Per-style colors.** Set the color of Analytics, Undertags, and other

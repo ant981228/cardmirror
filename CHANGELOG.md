@@ -7,6 +7,14 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Theme colors from a photo.** Settings → Appearance → Theme colors
+  has a new **Photo…** button. Choose a picture, or drop one on the
+  color field, and up to three of its main colors become the theme
+  colors. The picture is read on your device and is not kept or sent
+  anywhere.
+
 ### Changed
 
 - **Hover select: the usual formatting keys act where the pointer is.**
