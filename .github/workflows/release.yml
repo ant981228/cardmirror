@@ -19,9 +19,12 @@ name: Release
 #
 # Signing: Windows installers are signed through Azure Artifact
 # Signing when the AZURE_* secrets are set (see
-# apps/desktop/scripts/win-sign-args.cjs). macOS builds carry a stable
-# self-signed identity and are not notarized, so README documents the
-# right-click → Open workaround for Gatekeeper's first-launch warning.
+# apps/desktop/scripts/win-sign-args.cjs). macOS builds are signed with
+# an Apple Developer ID certificate and notarized when the
+# MAC_DEVELOPER_ID_* and APPLE_API_* secrets are set (see
+# apps/desktop/scripts/prepare-mac-signing.sh); without them they fall
+# back to a stable self-signed identity, which Gatekeeper warns about on
+# first launch.
 
 on:
   push:
@@ -139,7 +142,10 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
       fail-fast: false
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # Generous because the macOS job waits on Apple twice (the main and
+    # the Lite app are each notarized), and Apple's turnaround varies
+    # from a minute to well over half an hour.
+    timeout-minutes: 120
     permissions:
       contents: write
 
@@ -214,7 +220,12 @@ jobs:
         env:
           MAC_SIGNING_CERT_P12: ${{ secrets.MAC_SIGNING_CERT_P12 }}
           MAC_SIGNING_CERT_PASSWORD: ${{ secrets.MAC_SIGNING_CERT_PASSWORD }}
+          MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
         run: |
+          if [ -n "$MAC_DEVELOPER_ID_P12" ]; then
+            echo "Developer ID certificate present: the self-signed identity is not needed."
+            exit 0
+          fi
           if [ -z "$MAC_SIGNING_CERT_P12" ]; then
             echo "MAC_SIGNING_CERT_P12 not set — mac build will be ad-hoc signed."
             exit 0
@@ -233,6 +244,19 @@ jobs:
           security list-keychains -d user -s "$KC" login.keychain
           security set-key-partition-list -S apple-tool:,apple: -s -k ci "$KC" >/dev/null
           security find-identity -p codesigning "$KC" | grep "CardMirror Local Signing"
+
+      - name: Prepare Developer ID signing and notarization
+        # Exports the variables that make electron-builder sign with the
+        # Apple Developer ID certificate and notarize, for the main and
+        # the Lite build alike. Does nothing without the secrets.
+        if: matrix.os == 'macos-latest'
+        env:
+          MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash apps/desktop/scripts/prepare-mac-signing.sh
 
       - name: Bake relay token into the build
         # Cross-machine card sharing: a packaged app can't read shell env, so
@@ -322,6 +346,15 @@ jobs:
           fi
           echo "uploading: ${files[@]}"
           gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
+
+      - name: Verify macOS signature and notarization
+        # Fails the job unless every app bundle is a notarized Developer
+        # ID build with its ticket stapled. Required for this project's
+        # own repositories; forks only get a report.
+        if: matrix.os == 'macos-latest'
+        env:
+          REQUIRE_SIGNED: ${{ github.repository_owner == 'ant981228' }}
+        run: bash apps/desktop/scripts/verify-mac-signature.sh
 
       - name: Verify Windows signatures
         # Fails the job when any installer or app executable is not

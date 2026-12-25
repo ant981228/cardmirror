@@ -9,6 +9,11 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
+- **Mac builds are signed and notarized.** The Mac app is now signed
+  with an Apple Developer ID and notarized by Apple, so macOS opens it
+  without the first-launch warning. After this update macOS may ask for
+  microphone permission once more, because the app's signature changes.
+  Existing installs update as usual.
 - **Windows installers are signed.** The Windows installer and app now
   carry a verified publisher signature (Anthony Trufanov). Windows
   SmartScreen may still show its first-launch warning for a while; it

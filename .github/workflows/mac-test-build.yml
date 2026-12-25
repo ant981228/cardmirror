@@ -19,7 +19,9 @@ jobs:
   build:
     name: Build mac dmg
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Generous because notarization waits on Apple, whose turnaround
+    # varies from a minute to well over half an hour.
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -55,6 +57,17 @@ jobs:
             "@koromix/koffi-darwin-x64@$KOFFI_VER" \
             "@koromix/koffi-darwin-arm64@$KOFFI_VER"
 
+      - name: Prepare Developer ID signing and notarization
+        # Mirrors release.yml: with the secrets present the test build is
+        # signed and notarized exactly as a release would be.
+        env:
+          MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: bash apps/desktop/scripts/prepare-mac-signing.sh
+
       - name: Build desktop installer
         # `dist` runs `electron-builder` with no explicit publish
         # flag. electron-builder's default in CI is to try to
@@ -66,6 +79,11 @@ jobs:
         # `npm run` → `dist` → `electron-builder` chain because
         # the script ends with a bare `electron-builder` call.
         run: npm --prefix apps/desktop run dist -- --publish never
+
+      - name: Verify macOS signature and notarization
+        env:
+          MAC_DEVELOPER_ID_P12: ${{ secrets.MAC_DEVELOPER_ID_P12 }}
+        run: bash apps/desktop/scripts/verify-mac-signature.sh
 
       - name: Upload macOS dmg artifacts
         uses: actions/upload-artifact@v4

@@ -9,6 +9,22 @@ in each release, see `CHANGELOG.md`.
 
 ### Changed
 
+- **Mac builds are signed and notarized.** With the Developer ID and
+  notarization credentials present, the release workflow's macOS job
+  imports the certificate into a keychain made for the build, lets
+  electron-builder sign the main and Lite apps with it and submit each to
+  Apple, and then fails unless every app bundle passes Gatekeeper as a
+  notarized Developer ID app with its ticket stapled. The self-signed
+  re-signing hook steps aside when the app already carries a Developer
+  ID signature, since re-signing would invalidate the notarization.
+  The app's signing identity changes with this, so macOS treats
+  permissions granted to earlier builds (the microphone) as belonging to
+  a different app and asks again. The in-app updater swaps the bundle
+  without checking who signed it, so installs of earlier builds move to
+  the signed one normally. Builds without the credentials (forks,
+  contributor machines) keep the self-signed identity. The manually
+  triggered "macOS test build" workflow signs and notarizes the same
+  way.
 - **Windows installers are signed.** The release workflow's Windows
   job signs the app executables, the installer and the uninstaller
   through Azure Artifact Signing, for both the main and Lite builds,
