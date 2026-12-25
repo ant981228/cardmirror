@@ -58,6 +58,26 @@ in each release, see `CHANGELOG.md`.
   unsigned. A manually triggered "Windows test build" workflow
   produces a signed installer without cutting a release.
 
+### Fixed
+
+- **A bridged gap no longer keeps its old font size.** Applying
+  underline, emphasis or cite strips direct formatting from the text it
+  is applied to, which is how underlined words in a shrunk card return
+  to full size. The automatic bridge, which then fills the gap between
+  two formatted words with the same style, decided each formatting
+  family for the gap from the words on either side but never touched
+  font size unless a font-size command was running, so a gap bridged
+  after underlining two words separately stayed at the shrunk size:
+  two full-size words joined by a small underlined comma and space. A
+  gap the bridge fills with a named style now loses everything a direct
+  apply strips (font size, font color, font family, bold, italic,
+  strikethrough, background color), so it ends up identical to a gap
+  formatted in one go. Background color still bridges when both words
+  carry it, and highlight follows its existing rule. A gap that is not
+  bridged keeps what it has, a command from another family (highlight,
+  background color, font size) does not strip anything, and the manual
+  Fix Formatting Gaps command is unchanged.
+
 ## 1.22.2 — 2026-12-24
 
 ### Added

@@ -408,6 +408,89 @@ describe('withGapFix — cite/emphasis bridge', () => {
 
 // ---- font size ----
 
+describe('withGapFix — a bridged gap is formatted like a direct apply', () => {
+  afterEach(() => {
+    settings.set('autoBridgeFormattingGaps', true);
+  });
+
+  const marksOn = (doc: PMNode, text: string): string[] => {
+    let found: string[] | null = null;
+    doc.descendants((n) => {
+      if (found === null && n.isText && n.text === text) found = n.marks.map((m) => m.type.name).sort();
+      return true;
+    });
+    if (found === null) throw new Error(`no text node "${text}" in ${JSON.stringify(doc.textContent)}`);
+    return found;
+  };
+  const one = (name: string, attrs: Record<string, unknown> | null = null): Mark => schema.marks[name]!.create(attrs);
+
+  it('underlining two words one at a time in small text leaves no small gap between them', () => {
+    const doc = docOf(['alpha, beta gamma', [FS(8)]]);
+    const first = run(doc, 'alpha', applyUnderline(() => false));
+    const second = apply(select(first, 'beta'), applyUnderline(() => false));
+    // One run, exactly as underlining "alpha, beta" in one go gives.
+    expect(marksOn(second.doc, 'alpha, beta')).toEqual(['underline_mark']);
+    const direct = run(doc, 'alpha, beta', applyUnderline(() => false));
+    expect(second.doc.eq(direct.doc)).toBe(true);
+    // Text the bridge did not reach keeps its size.
+    expect(marksOn(second.doc, ' gamma')).toEqual(['font_size']);
+  });
+
+  it('strips every mark a direct apply strips from the bridged gap', () => {
+    const gapMarks = [
+      FS(8),
+      one('font_color', { color: 'FF0000' }),
+      one('font_family', { family: 'Arial' }),
+      one('bold'),
+      one('italic'),
+      one('strikethrough'),
+      one('shading', { color: 'yellow' }),
+    ];
+    const doc = docOf(['alpha', [U()]], [' ', gapMarks], ['beta']);
+    const next = run(doc, 'beta', applyUnderline(() => false));
+    expect(marksOn(next.doc, 'alpha beta')).toEqual(['underline_mark']);
+  });
+
+  it('keeps a highlight on the gap when both words carry it', () => {
+    const doc = docOf(['alpha', [U(), HL()]], [' ', [HL(), FS(8)]], ['beta', [HL()]]);
+    const next = run(doc, 'beta', applyUnderline(() => false));
+    expect(marksOn(next.doc, 'alpha beta')).toEqual(['highlight', 'underline_mark']);
+  });
+
+  it('two emphasized words: the underlined join loses the small size too', () => {
+    const doc = docOf(['alpha', [E()]], [' ', [FS(8)]], ['beta', [FS(8)]]);
+    const next = run(doc, 'beta', applyEmphasis());
+    expect(marksOn(next.doc, ' ')).toEqual(['underline_mark']);
+  });
+
+  it('cite bridges the same way', () => {
+    const cite = schema.marks['cite_mark']!.create();
+    const doc = docOf(['alpha', [cite]], [' ', [FS(8), one('italic')]], ['beta', [FS(8)]]);
+    const next = run(doc, 'beta', applyCite());
+    expect(marksOn(next.doc, 'alpha beta')).toEqual(['cite_mark']);
+  });
+
+  it('a gap that is not bridged keeps its direct formatting', () => {
+    const doc = docOf(['alpha beta gamma', [FS(8), one('italic')]]);
+    const next = run(doc, 'beta', applyUnderline(() => false));
+    expect(marksOn(next.doc, 'alpha ')).toEqual(['font_size', 'italic']);
+    expect(marksOn(next.doc, ' gamma')).toEqual(['font_size', 'italic']);
+  });
+
+  it('a command from another family leaves the gap\'s direct formatting alone', () => {
+    const doc = docOf(['alpha', [U(), HL()]], [' ', [U(), FS(8), one('italic')]], ['beta', [U()]]);
+    const next = run(doc, 'beta', applyHighlight(() => 'yellow'));
+    expect(marksOn(next.doc, ' ')).toEqual(['font_size', 'highlight', 'italic', 'underline_mark']);
+  });
+
+  it('with the automatic bridge off, nothing is stripped from the gap', () => {
+    settings.set('autoBridgeFormattingGaps', false);
+    const doc = docOf(['alpha', [U()]], [' ', [FS(8)]], ['beta', [FS(8)]]);
+    const next = run(doc, 'beta', applyUnderline(() => false));
+    expect(marksOn(next.doc, ' ')).toEqual(['font_size']);
+  });
+});
+
 describe('withGapFix — font size', () => {
   it('bridges the smaller-pt size across a gap between two sized words', () => {
     // Both bookends explicit; smaller (12pt) wins for the gap.

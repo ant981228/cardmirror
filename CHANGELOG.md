@@ -26,6 +26,15 @@ see `DETAILED_CHANGELOG.md`.
   fades as the signed releases build up download history. Existing
   installs update as usual.
 
+### Fixed
+
+- **A bridged gap no longer keeps its old font size.** Underlining two
+  words one at a time in shrunk text left the comma or space between
+  them underlined but still small. A gap that the automatic bridge
+  fills with underline, emphasis or cite now loses the same formatting
+  the words lose when you format them: font size, color and family,
+  bold, italic, strikethrough and background color.
+
 ## 1.22.2 — 2026-12-24
 
 ### Added

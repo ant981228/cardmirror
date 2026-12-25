@@ -1646,7 +1646,13 @@ function rangeFullyHasMark(
  *      never changes it. (Rewriting it from the bookends instead would both
  *      break emphasis on a continuous emphasized phrase AND rewrite an underlined
  *      emphasis-join to emphasis the moment you highlight either side.)
- *  `effectivePt` omitted → `font_size` is left alone (no size resolver).
+ *  `effectivePt` omitted → `font_size` is not normalized from the bookends
+ *  (no size resolver).
+ *
+ *  A gap that fills with a named style also loses the direct formatting
+ *  an apply of that style strips (font size, color and family, bold,
+ *  italic, strikethrough, shading), so it matches a gap the user
+ *  formatted directly. A gap that does not fill keeps what it has.
  *
  *  The bookends come from `hit`, but the actual mark mutations are confined to
  *  `[modFrom, modTo)` — the part of the gap the caller permits us to touch
@@ -1683,6 +1689,8 @@ function applyFullGapTarget(
   // no bridge strips only within `strip`.
   const marksToRemove: MarkType[] = [];
   const marksToStrip: MarkType[] = [];
+  /** Whether this gap is being filled with underline, emphasis or cite. */
+  let bridgesNamedStyle = false;
 
   // Named-style family (underline / emphasis / cite). ONLY normalized
   // when the command that ran actually toggles this family
@@ -1712,6 +1720,7 @@ function applyFullGapTarget(
       named = 'emphasis';
     else if ((fmU || fmE) && (lmU || lmE)) named = 'underline';
     else if (fmC && lmC) named = 'cite';
+    bridgesNamedStyle = named !== null;
 
     if (named === 'underline') {
       const structural = STRUCTURAL_TEXTBLOCKS_FOR_UNDERLINE.has(parent.type.name);
@@ -1739,6 +1748,20 @@ function applyFullGapTarget(
   const lmSh = lm.find((mk) => mk.type === shadingType);
   if (fmSh && lmSh) marksToAdd.push(shadingType.create(fmSh.attrs));
   else marksToStrip.push(shadingType);
+
+  // A gap that fills with a named style is formatted as if the user had
+  // applied that style to it: applying one strips direct formatting
+  // (`stripDirectFormattingOnApply`), so the gap loses the same marks.
+  // Otherwise a word-by-word underline in shrunk text leaves the bridged
+  // space at the shrunk size between two full-size words. Shading is the
+  // exception when both bookends carry it: it bridges, by the rule above.
+  if (bridgesNamedStyle) {
+    for (const name of APPLY_DIRECT_FORMATTING_STRIP_NAMES) {
+      const type = schema.marks[name];
+      if (!type || (type === shadingType && fmSh && lmSh)) continue;
+      marksToRemove.push(type);
+    }
+  }
 
   // font_size: bridge the smaller-effective-pt bookend's explicit mark.
   if (effectivePt) {
