@@ -45,6 +45,8 @@ import {
   headOnAnchor,
   isTypingKey,
   movedBeyond,
+  ordinaryKeyIsAimed,
+  pointerAimFor,
   releaseApplies,
   slowAimX,
   spanFor,
@@ -56,6 +58,7 @@ import {
   type ChunkModel,
   type FormatSlot,
   type KeyLike,
+  type PointerAim,
   type SlotKey,
   type StepUnit,
 } from './hover-select-core.js';
@@ -111,7 +114,7 @@ import {
   type Unit,
 } from './text-units.js';
 import { setTextEntry } from './typing-surface.js';
-import { acronymRangesFor } from './ribbon-commands.js';
+import { acronymRangesFor, commandLabelFor, ribbonCommandForKey, ribbonKeyStringFor } from './ribbon-commands.js';
 import { edgeAutoscrollDelta, startDragSelection } from './word-selection-plugin.js';
 import { getSimilarSelectionState } from './similar-selection-plugin.js';
 
@@ -127,6 +130,9 @@ export interface HoverSelectDeps {
   highlightCss?: () => string | null;
   /** Open Settings, for the bar's settings button. */
   openSettings?: () => void;
+  /** Any ribbon command by id, bound to the app's context, for the
+   *  ordinary formatting keys the mode aims at the pointer. */
+  buildCommandById?: (id: string) => Command | null;
 }
 
 const FORMAT: Record<
@@ -1310,11 +1316,119 @@ function onKeyDown(e: KeyboardEvent): void {
     if (!e.repeat) dropSpan(true);
     return;
   }
+  const ordinary = ordinaryFormatKey(e);
+  if (ordinary) {
+    const focused = focusedView();
+    const aimed = ordinaryKeyIsAimed({
+      phase,
+      typingOffForMode: typingLocked(slots, false),
+      otherSelectionShowing: phase !== 'pending' && !!focused && focused.editable && hasSelection(focused),
+    });
+    if (aimed) {
+      consume(e);
+      if (e.repeat) return;
+      tallyKey('hover');
+      runOrdinaryCommand(ordinary.id, ordinary.aim);
+      schedule();
+      return;
+    }
+  }
   if (phase === 'stacking' && !isModifierKey(e)) endStacking();
   if (isTypingKey(k) && typingLocked(slots, phase === 'pending')) {
     consume(e);
     display?.nudge();
   }
+}
+
+/** The ordinary formatting command a key is bound to, with how hover
+ *  select aims it, or null for any other key. */
+function ordinaryFormatKey(e: KeyboardEvent): { id: string; aim: PointerAim } | null {
+  // Cheap early bail, as in the editor's own key handler: without a
+  // modifier or a function key it cannot be a command.
+  if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) return null;
+  const id = ribbonCommandForKey(ribbonKeyStringFor(e), settings.get('ribbonKeyOverrides'));
+  const aim = pointerAimFor(id);
+  return id !== null && aim !== null ? { id, aim } : null;
+}
+
+/**
+ * Run an ordinary formatting command where hover select is pointing:
+ * on the open span, which it finishes; in the moment after a format, on
+ * the text just formatted; otherwise on the pointed word, or at the
+ * pointed place for a command that acts on a paragraph or a card.
+ */
+function runOrdinaryCommand(id: string, aim: PointerAim): void {
+  const command = deps?.buildCommandById?.(id) ?? null;
+  if (!command) return;
+  cancelDwell();
+  const sv = spanView;
+  const st = sv ? hoverStateOf(sv.state) : null;
+  let view: EditorView;
+  let range: { from: number; to: number };
+  if (sv && st && st.phase === 'pending') {
+    const sel = sv.state.selection;
+    if (sel.empty) {
+      dropSpan(true);
+      display?.refuse();
+      return;
+    }
+    view = sv;
+    range = { from: sel.from, to: sel.to };
+  } else if (sv && st && st.phase === 'stacking' && st.lastSpan) {
+    view = sv;
+    range = st.lastSpan;
+    endStacking();
+  } else {
+    const under = viewAtPointer();
+    const target = under && under.editable ? resolveHit(under) : null;
+    if (!under || !target || target.beyond) {
+      display?.refuse();
+      display?.flash(`Point at the text first. ${commandLabelFor(id)} applies where the pointer is.`);
+      return;
+    }
+    view = under;
+    range = aim === 'cursor' ? { from: target.from, to: target.from } : { from: target.from, to: target.to };
+  }
+
+  const before = view.state.selection;
+  const doc = view.state.doc;
+  const wanted = TextSelection.between(doc.resolve(range.from), doc.resolve(range.to));
+  if (!wanted.eq(before)) view.dispatch(view.state.tr.setSelection(wanted));
+  if (!view.hasFocus()) view.focus();
+
+  // Follow the end of the range through whatever the command changes,
+  // to leave the cursor just after the text it acted on.
+  let end = range.to;
+  const ok = command(
+    view.state,
+    (tr) => {
+      end = tr.mapping.map(end, -1);
+      view.dispatch(tr);
+    },
+    view,
+  );
+  if (!ok) {
+    // Nothing was done: put the selection back and leave an open span open.
+    if (!wanted.eq(before)) {
+      const size = view.state.doc.content.size;
+      const back = TextSelection.between(
+        view.state.doc.resolve(Math.min(size, before.anchor)),
+        view.state.doc.resolve(Math.min(size, before.head)),
+      );
+      view.dispatch(view.state.tr.setSelection(back));
+    }
+    display?.refuse();
+    display?.flash(`${commandLabelFor(id)} does not apply there.`);
+    return;
+  }
+  const after = view.state.doc;
+  const at = Math.max(0, Math.min(after.content.size, end));
+  const cursor = aim === 'cursor' && range.from === range.to ? view.state.selection : TextSelection.near(after.resolve(at), -1);
+  // Tagged, so an open span ends here and the mode goes back to idle.
+  view.dispatch(withHoverMeta(view.state.tr.setSelection(cursor), { type: 'idle' }));
+  endStackTimer();
+  announce(commandLabelFor(id));
+  syncWheelListening();
 }
 
 /** A key event as it would be with Shift up. */

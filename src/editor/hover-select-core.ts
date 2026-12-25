@@ -155,6 +155,92 @@ export function typingLocked(slots: readonly SlotKey[], spanPending: boolean): b
   return spanPending || slots.some((s) => s.printing);
 }
 
+// ─── The ordinary formatting keys ─────────────────────────────────
+
+/**
+ * How one of the editor's ordinary formatting commands is aimed while
+ * hover select has the text cursor hidden:
+ *   - `'word'`: at the pointed word, selected for the command. For
+ *     formats that act on a selection.
+ *   - `'cursor'`: at the pointed place, as a bare cursor. For commands
+ *     that act on the paragraph or the card the cursor is in.
+ */
+export type PointerAim = 'word' | 'cursor';
+
+const POINTER_AIMS: Readonly<Record<string, PointerAim>> = {
+  applyCite: 'word',
+  applyUnderline: 'word',
+  toggleUnderlineTyping: 'word',
+  applyEmphasis: 'word',
+  applyEmphasisAndShading: 'word',
+  emphasizeAcronym: 'word',
+  applyHighlight: 'word',
+  highlightAcronym: 'word',
+  underlineAcronym: 'word',
+  applyShading: 'word',
+  clearToNormal: 'word',
+  toggleBold: 'word',
+  toggleItalic: 'word',
+  toggleStrikethrough: 'word',
+  toggleSuperscript: 'word',
+  toggleSubscript: 'word',
+  toggleCase: 'word',
+  setPocket: 'cursor',
+  setHat: 'cursor',
+  setBlock: 'cursor',
+  setTag: 'cursor',
+  setAnalytic: 'cursor',
+  setUndertag: 'cursor',
+  shrink: 'cursor',
+  smartShrink: 'cursor',
+  regrow: 'cursor',
+  condenseDefault: 'cursor',
+  condenseNoIntegrity: 'cursor',
+  condenseNoIntegrityWithPilcrows: 'cursor',
+  condenseWithWarning: 'cursor',
+  condenseAndShrink: 'cursor',
+  uncondense: 'cursor',
+};
+
+/** Every command id that has an aim, for checks that the list keeps up
+ *  with the editor's commands. */
+export function pointerAimedCommandIds(): string[] {
+  return Object.keys(POINTER_AIMS);
+}
+
+/**
+ * The aim for a command, or null when the command is not a formatting
+ * command and keeps its ordinary meaning in hover select.
+ *
+ * While hover select hides the text cursor, a formatting key would
+ * otherwise act at a place nothing on screen points to. These commands
+ * act where the pointer is instead: "the pointer is the cursor".
+ */
+export function pointerAimFor(commandId: string | null): PointerAim | null {
+  if (commandId === null) return null;
+  return Object.prototype.hasOwnProperty.call(POINTER_AIMS, commandId) ? POINTER_AIMS[commandId]! : null;
+}
+
+/**
+ * Whether an ordinary formatting key is taken over and aimed by hover
+ * select, or left to act as it does outside the mode.
+ *
+ * It is taken over while a span is open (it applies to the span), and
+ * while typing is off for the whole mode (the text cursor is hidden).
+ * It is left alone when a selection made some other way is showing,
+ * which is a visible target of its own, and when typing is on, because
+ * the text cursor is then on screen.
+ */
+export function ordinaryKeyIsAimed(input: {
+  phase: 'idle' | 'pending' | 'stacking';
+  typingOffForMode: boolean;
+  otherSelectionShowing: boolean;
+}): boolean {
+  if (input.phase === 'pending') return true;
+  if (input.otherSelectionShowing) return false;
+  return input.typingOffForMode;
+}
+
 // ─── Where the ends land ──────────────────────────────────────────
 
 export interface HoverAnchor {

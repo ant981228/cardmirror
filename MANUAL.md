@@ -4120,6 +4120,22 @@ row from F8 it means Cite has no key; it is still on the ribbon and in
 the command bar. Shortcuts with Ctrl, ⌘ or
 Alt (undo, save, copy, Alt-F11 and the rest) always work.
 
+**The usual formatting keys act where the pointer is.** While letters
+do not type, the text cursor is hidden, so F9 to F12 and the other
+formatting keys go by the pointer instead:
+
+- With a span open, the key applies to the span and finishes it.
+- With no span, it applies to the word under the pointer, in one press.
+- Right after a format, while the ring is draining, it goes on the same
+  words.
+- If the pointer is not on text, nothing happens and the bar says so.
+
+F12 clears, which none of the four keys does. Keys that act on a whole
+paragraph or card (F4 to F7, shrink, condense) act on the one under the
+pointer. A selection you made some other way is formatted as usual.
+With the F row, where you can type and the text cursor shows, these
+keys are unchanged.
+
 **The precision key** (the first of the four) makes an end exact to
 the letter for as long as you hold it. Hold it when you start a span
 to start in the middle of a word; hold it as you glide to end in the

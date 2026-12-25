@@ -5963,6 +5963,7 @@ function makeNewDocBody(): PMNode {
 
 configureHoverSelect({
   buildCommand: (id) => getRibbonCommand(id, ribbonContext),
+  buildCommandById: (id) => recordCommandRun(id, getRibbonCommand(id, ribbonContext)),
   buildAcronymCommand: (format) =>
     format === 'highlight'
       ? highlightAcronym(ribbonContext.highlightColor, { underlinedOnly: true })

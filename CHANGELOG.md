@@ -9,6 +9,12 @@ see `DETAILED_CHANGELOG.md`.
 
 ### Changed
 
+- **Hover select: the usual formatting keys act where the pointer is.**
+  With the home-row keys the text cursor is hidden, and F9 to F12 used
+  to format a word near wherever you last worked. They now apply to the
+  span you have open, or in one press to the word under the pointer.
+  F12 gives hover select a way to clear. F4 to F7, shrink and condense
+  act on the paragraph or card under the pointer.
 - **Mac builds are signed and notarized.** The Mac app is now signed
   with an Apple Developer ID and notarized by Apple, so macOS opens it
   without the first-launch warning. After this update macOS may ask for

@@ -9,6 +9,24 @@ in each release, see `CHANGELOG.md`.
 
 ### Changed
 
+- **Hover select: the usual formatting keys act where the pointer is.**
+  With letter keys as the hover select keys, typing is off and the text
+  cursor is hidden for as long as the mode is on. The editor's ordinary
+  formatting keys still ran at that hidden cursor, which after each
+  format sits at the end of the text just formatted, so F9 underlined a
+  word nothing on screen pointed to. Those keys are now aimed by the
+  mode. With a span open, the key applies to the span and finishes it.
+  In the moment after a format, while a second format can be added, it
+  goes on the same words. Otherwise a character format (cite,
+  underline, emphasis, highlight, background color, clear, bold,
+  italic, case and the like) applies to the word under the pointer in
+  one press, and a command that acts on a paragraph or a card (the
+  heading styles, shrink, condense) runs at the pointed place. With the
+  pointer off the text nothing happens and the bar says to point at the
+  text first. Two cases keep the old behavior because the target is
+  already visible: a selection made some other way, and the F-row
+  preset, where typing is on and the text cursor shows. Clear follows
+  the existing "Clear (F12) also removes highlighting" setting.
 - **Mac builds are signed and notarized.** With the Developer ID and
   notarization credentials present, the release workflow's macOS job
   imports the certificate into a keychain made for the build, lets
