@@ -17,9 +17,11 @@ name: Release
 # `prepare-release` step makes sure every matrix job sees the same
 # draft.
 #
-# Builds are unsigned for the beta. README documents the
-# right-click → Open / More info → Run anyway workaround for the
-# first-launch warnings on macOS Gatekeeper and Windows SmartScreen.
+# Signing: Windows installers are signed through Azure Artifact
+# Signing when the AZURE_* secrets are set (see
+# apps/desktop/scripts/win-sign-args.cjs). macOS builds carry a stable
+# self-signed identity and are not notarized, so README documents the
+# right-click → Open workaround for Gatekeeper's first-launch warning.
 
 on:
   push:
@@ -244,6 +246,7 @@ jobs:
         run: node apps/desktop/scripts/inject-relay-token.cjs
 
       - name: Build and publish desktop installer
+        shell: bash
         env:
           # electron-builder reads GH_TOKEN (not GITHUB_TOKEN) for
           # GitHub Releases publishing. The `prepare-release` job
@@ -251,7 +254,18 @@ jobs:
           # electron-builder's "always" publish mode finds and
           # uploads to it instead of racing to create a new draft.
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm --prefix apps/desktop run release
+          # Windows code-signing credentials, handed to the Windows
+          # job only. win-sign-args.cjs prints the signing arguments
+          # when they are present and nothing otherwise, so the other
+          # platforms and secret-less forks build exactly as before.
+          AZURE_TENANT_ID: ${{ matrix.os == 'windows-latest' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ matrix.os == 'windows-latest' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ matrix.os == 'windows-latest' && secrets.AZURE_CLIENT_SECRET || '' }}
+        run: |
+          SIGN_ARGS=()
+          while IFS= read -r arg; do SIGN_ARGS+=("${arg%$'\r'}"); done \
+            < <(node apps/desktop/scripts/win-sign-args.cjs)
+          npm --prefix apps/desktop run release -- "${SIGN_ARGS[@]}"
 
       - name: Build and upload CardMirror Lite installer
         # The no-AI / no-internet build variant (src/editor/lite.ts),
@@ -269,7 +283,13 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AZURE_TENANT_ID: ${{ matrix.os == 'windows-latest' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ matrix.os == 'windows-latest' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ matrix.os == 'windows-latest' && secrets.AZURE_CLIENT_SECRET || '' }}
         run: |
+          SIGN_ARGS=()
+          while IFS= read -r arg; do SIGN_ARGS+=("${arg%$'\r'}"); done \
+            < <(node apps/desktop/scripts/win-sign-args.cjs)
           node apps/desktop/scripts/inject-lite-build.cjs 1
           PAIRING_TOKEN= node apps/desktop/scripts/inject-relay-token.cjs
           VITE_LITE=1 npm --prefix apps/desktop run build:renderer
@@ -289,7 +309,8 @@ jobs:
             -c.win.artifactName='CardMirror-Lite-Setup-${version}.${ext}' \
             -c.linux.artifactName='cardmirror-lite-${version}.${ext}' \
             -c.executableName='CardMirror Lite' \
-            -c.linux.executableName=cardmirror-lite)
+            -c.linux.executableName=cardmirror-lite \
+            "${SIGN_ARGS[@]}")
           shopt -s nullglob
           files=(apps/desktop/release/CardMirror-Lite-*.dmg \
                  apps/desktop/release/CardMirror-Lite-*.exe \
@@ -301,3 +322,14 @@ jobs:
           fi
           echo "uploading: ${files[@]}"
           gh release upload "${GITHUB_REF_NAME}" "${files[@]}" --clobber
+
+      - name: Verify Windows signatures
+        # Fails the job when any installer or app executable is not
+        # validly signed by the release publisher. Installed signed
+        # builds accept only updates from that publisher, so an
+        # unsigned release must never reach users. Required for this
+        # project's own repositories; forks only get a report.
+        if: matrix.os == 'windows-latest'
+        env:
+          REQUIRE_SIGNED: ${{ github.repository_owner == 'ant981228' }}
+        run: node apps/desktop/scripts/verify-win-signatures.cjs

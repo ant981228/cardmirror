@@ -5,6 +5,16 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Changed
+
+- **Windows installers are signed.** The Windows installer and app now
+  carry a verified publisher signature (Anthony Trufanov). Windows
+  SmartScreen may still show its first-launch warning for a while; it
+  fades as the signed releases build up download history. Existing
+  installs update as usual.
+
 ## 1.22.2 — 2026-12-24
 
 ### Added

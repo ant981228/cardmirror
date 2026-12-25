@@ -5,6 +5,25 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Changed
+
+- **Windows installers are signed.** The release workflow's Windows
+  job signs the app executables, the installer and the uninstaller
+  through Azure Artifact Signing, for both the main and Lite builds,
+  and fails unless every one of them carries a valid signature from
+  the release publisher (Anthony Trufanov). The publisher name is also
+  written into the packaged update manifest, so an installed signed
+  build accepts only updates signed by the same publisher; unsigned
+  installs have no publisher recorded and update to the first signed
+  release normally. SmartScreen reputation attaches to the publisher
+  identity and builds with download history, so the first-launch
+  warning can persist for the first weeks. Builds without the signing
+  credentials (forks, contributor machines) are unchanged and stay
+  unsigned. A manually triggered "Windows test build" workflow
+  produces a signed installer without cutting a release.
+
 ## 1.22.2 — 2026-12-24
 
 ### Added

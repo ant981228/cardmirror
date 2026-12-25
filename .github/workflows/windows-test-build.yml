@@ -1,0 +1,73 @@
+name: Windows test build
+
+# Manually triggered Windows desktop build for testing — produces the
+# combined x64 + arm64 NSIS installer and uploads it as a workflow
+# artifact that can be downloaded from the run page. Like
+# `mac-test-build.yml`, it does NOT cut a GitHub Release or publish
+# anything; it's the iteration path for Windows-specific changes
+# (code signing, installer tweaks) without a versioned release cycle.
+#
+# When the Azure signing secrets are present the installer is signed
+# exactly as a release would be, and the run fails unless every
+# executable carries a valid signature.
+#
+# Run from the Actions tab → "Windows test build" → "Run workflow",
+# or via `gh workflow run windows-test-build.yml`.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install desktop dependencies
+        # Mirrors release.yml — apps/desktop intentionally isn't in
+        # the npm workspaces array because electron-builder's internal
+        # install step prunes hoisted dev-deps mid-build. Install
+        # separately.
+        run: npm --prefix apps/desktop ci
+
+      - name: Build desktop installer
+        # `--publish never` because electron-builder's CI default is to
+        # publish whenever package.json has a `publish` block. The
+        # signing arguments are empty when the secrets aren't set, which
+        # leaves the build unsigned.
+        shell: bash
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          SIGN_ARGS=()
+          while IFS= read -r arg; do SIGN_ARGS+=("${arg%$'\r'}"); done \
+            < <(node apps/desktop/scripts/win-sign-args.cjs)
+          echo "signing arguments: ${#SIGN_ARGS[@]}"
+          npm --prefix apps/desktop run dist -- --publish never "${SIGN_ARGS[@]}"
+
+      - name: Verify Windows signatures
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        run: node apps/desktop/scripts/verify-win-signatures.cjs
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cardmirror-windows-installer
+          path: apps/desktop/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
