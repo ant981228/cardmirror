@@ -1145,6 +1145,12 @@ export interface Settings {
   /** A press of the precision key latches it for one span, for a hand
    *  that cannot hold a key. */
   precisionKeyLatches: boolean;
+  /** A modifier key that stands in for the mouse button when dragging
+   *  headings in the navigation pane: held with the pointer on a row,
+   *  moving the pointer drags the row and letting go drops it. It works
+   *  whether or not hover select is armed. A `KeyboardEvent.key` name;
+   *  '' = none. Read by nav-panel.ts. */
+  navDragKey: '' | 'Shift' | 'Control' | 'Alt' | 'Meta';
   /** Hover select, with the precision key on: `view` draws the line
    *  enlarged above the pointer; `slow` also moves the far end a third
    *  of the pointer's distance, matched to that view. */
@@ -2144,6 +2150,7 @@ const DEFAULTS: Settings = {
   hoverSelectKeyDisplay: true,
   dragPrecisionKey: '',
   precisionKeyLatches: false,
+  navDragKey: '',
   precisionMagnifier: 'off',
   hoverSelectWheel: 'auto',
   hoverSelectWheelStep: 100,
@@ -2493,6 +2500,7 @@ export interface SettingMeta {
     | 'dragPrecisionKey'
     | 'hoverSelectGrip'
     | 'precisionMagnifier'
+    | 'navDragKey'
     | 'hatModeOrder'
     | 'hatModeWheel'
     | 'pickupChord'
@@ -3630,6 +3638,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'accessibility',
     section: 'Selecting without dragging',
     aliases: ['precision key', 'latch', 'sticky', 'toggle'],
+  },
+  {
+    key: 'navDragKey',
+    label: 'Key that drags headings in the navigation pane',
+    description:
+      'A key that stands in for the mouse button when you drag headings in the navigation pane. Point at a heading, hold the key and move the pointer to drag it; let go of the key to drop it, or press Escape to cancel. Everything else about the drag is the same as with the mouse button, and it works whether or not hover select is on. None by default. Pick a key you do not otherwise hold while pointing at the navigation pane: with Shift, moving on to Shift-click a second heading would drag the first one. Ctrl or Alt held during a drag normally makes it a copy; if you pick one of them here, the other still does.',
+    kind: 'navDragKey',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['drag without holding', 'drag key', 'heading drag', 'nav pane drag', 'modifier drag', 'reorder', 'mouse button', 'click lock'],
   },
   {
     key: 'hatModeOrder',
@@ -5713,6 +5731,10 @@ function sanitize(s: Settings): Settings {
     hoverSelectKeyDisplay: s.hoverSelectKeyDisplay !== false,
     dragPrecisionKey: typeof s.dragPrecisionKey === 'string' ? s.dragPrecisionKey : '',
     precisionKeyLatches: !!s.precisionKeyLatches,
+    navDragKey:
+      s.navDragKey === 'Shift' || s.navDragKey === 'Control' || s.navDragKey === 'Alt' || s.navDragKey === 'Meta'
+        ? s.navDragKey
+        : '',
     precisionMagnifier: s.precisionMagnifier === 'view' || s.precisionMagnifier === 'slow' ? s.precisionMagnifier : 'off',
     hoverSelectWheel: s.hoverSelectWheel === 'on' || s.hoverSelectWheel === 'off' ? s.hoverSelectWheel : 'auto',
     hoverSelectWheelStep: Number.isFinite(s.hoverSelectWheelStep) ? clamp(Math.round(s.hoverSelectWheelStep), 40, 200) : 100,

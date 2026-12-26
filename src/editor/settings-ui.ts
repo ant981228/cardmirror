@@ -1220,6 +1220,21 @@ class SettingsModal {
         ]),
       );
       return row;
+    } else if (meta.kind === 'navDragKey') {
+      // The names each platform prints on the key.
+      const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform ?? '');
+      row.appendChild(text);
+      row.appendChild(
+        buildChoiceEditor('navDragKey', [
+          { value: '', label: 'None' },
+          { value: 'Shift', label: 'Shift' },
+          { value: 'Control', label: mac ? 'Control' : 'Ctrl' },
+          { value: 'Alt', label: mac ? 'Option' : 'Alt' },
+          // The Windows key opens the Start menu, so it is offered on a Mac only.
+          ...(mac ? [{ value: 'Meta' as const, label: 'Command' }] : []),
+        ]),
+      );
+      return row;
     } else if (meta.kind === 'precisionMagnifier') {
       row.appendChild(text);
       row.appendChild(
@@ -5578,7 +5593,14 @@ function buildArrangeSpeechSideEditor(): HTMLElement {
 
 /** A row of buttons for a setting with a few named values. */
 function buildChoiceEditor<
-  K extends 'hoverSelectWheel' | 'hatModeOrder' | 'hoverSelectPreset' | 'hoverSelectGrip' | 'hatModeWheel' | 'precisionMagnifier',
+  K extends
+    | 'hoverSelectWheel'
+    | 'hatModeOrder'
+    | 'hoverSelectPreset'
+    | 'hoverSelectGrip'
+    | 'hatModeWheel'
+    | 'precisionMagnifier'
+    | 'navDragKey',
 >(
   key: K,
   options: { value: Settings[K]; label: string }[],

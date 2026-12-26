@@ -282,6 +282,13 @@ export class NavigationPanel {
   private dragStartLi: HTMLLIElement | null = null;
   private dragStartEntry: HeadingEntry | null = null;
   private dragHandlersAttached = false;
+  /** A heading drag run by the drag key (`navDragKey`) in place of the
+   *  mouse button, from the key's press with the pointer on a row until
+   *  the key is let go. `at` is where the pointer first moved: a key
+   *  press carries no pointer position, so the drag threshold is
+   *  measured from there. */
+  private keyDrag: { key: string; at: { x: number; y: number } | null } | null = null;
+  private detachDragKey: (() => void) | null = null;
   private pickupPill: HTMLElement | null = null;
   private dropIndicators: HTMLElement[] = [];
   /** True while `renderDropIndicators` un-hid an empty outline's
@@ -711,6 +718,7 @@ export class NavigationPanel {
         this.syncPickupPillCopyBadge();
       }
     });
+    this.installDragKey();
   }
 
   /**
@@ -734,6 +742,7 @@ export class NavigationPanel {
     this.unsubscribeDrag = null;
     this.unregisterSurface?.();
     this.unregisterSurface = null;
+    this.detachDragKey?.();
     // Closed mid-drag: the document-level drag listeners are otherwise
     // only removed when the drag ends.
     if (this.dragHandlersAttached) {
@@ -2096,6 +2105,13 @@ export class NavigationPanel {
     // panPointer but no drag-start row.
     if (!this.dragStartEntry && !this.panPointer) return;
 
+    if (this.keyDrag && !this.keyDrag.at) {
+      this.keyDrag.at = { x: e.clientX, y: e.clientY };
+      this.dragStartX = e.clientX;
+      this.dragStartY = e.clientY;
+      return;
+    }
+
     if (!dragController.isActive()) {
       const dx = e.clientX - this.dragStartX;
       const dy = e.clientY - this.dragStartY;
@@ -2140,7 +2156,7 @@ export class NavigationPanel {
     if (!dragController.isActive()) return;
 
     dragController.setPointer(e.clientX, e.clientY);
-    dragController.setCopyMode(isCopyModifier(e));
+    dragController.setCopyMode(this.copyHeld(e));
     this.updatePickupPill(e.clientX, e.clientY);
     dragController.dispatchHit(e.clientX, e.clientY);
 
@@ -2155,13 +2171,7 @@ export class NavigationPanel {
       // Read the modifier off the pointerup event so the user's final
       // intent at release time is what matters (Ctrl/Option held →
       // copy; otherwise → move).
-      const absorbOnly = dragController.getSession()?.absorbOnly === true;
-      committed = dragController.commit({ copy: isCopyModifier(e) });
-      // Released over a document or an outline while showing search
-      // results: say why nothing moved.
-      if (!committed && absorbOnly) {
-        showToast('Clear the search to rearrange headings. Search results can go to the dropzone or Send.');
-      }
+      committed = this.commitDrag(this.copyHeld(e));
     } else if (this.dragStartEntry) {
       // No drag occurred. Finalize the click action:
       // - Plain click on a multi-selected entry (deferred): single-select
@@ -2232,8 +2242,109 @@ export class NavigationPanel {
     // is currently held. KeyboardEvent's ctrlKey/altKey reflect the
     // post-event state, which is what we want for both directions.
     if (dragController.isActive()) {
-      dragController.setCopyMode(isCopyModifier(e));
+      dragController.setCopyMode(this.copyHeld(e));
     }
+  }
+
+  /** Drop the active drag where the pointer is. Returns whether
+   *  anything was dropped. */
+  private commitDrag(copy: boolean): boolean {
+    const absorbOnly = dragController.getSession()?.absorbOnly === true;
+    const committed = dragController.commit({ copy });
+    // Released over a document or an outline while showing search
+    // results: say why nothing moved.
+    if (!committed && absorbOnly) {
+      showToast('Clear the search to rearrange headings. Search results can go to the dropzone or Send.');
+    }
+    return committed;
+  }
+
+  /** Whether the copy modifier (Ctrl or Alt) is held. The drag key is
+   *  not counted while it is the thing holding the drag, or a drag run
+   *  by Ctrl or Alt could only ever copy. */
+  private copyHeld(e: { ctrlKey: boolean; altKey: boolean }): boolean {
+    const held = this.keyDrag?.key;
+    return isCopyModifier({ ctrlKey: e.ctrlKey && held !== 'Control', altKey: e.altKey && held !== 'Alt' });
+  }
+
+  // ── Drag key ─────────────────────────────────────────────────────
+  // `navDragKey` stands in for the mouse button for heading drags: the
+  // key going down with the pointer on a row is the press, moving the
+  // pointer is the drag, the key coming up is the release. It is the
+  // press for dragging only; a key let go without a drag does not
+  // navigate or select the way a click does.
+
+  /** Listen for the drag key for as long as this panel is attached. */
+  private installDragKey(): void {
+    this.detachDragKey?.();
+    const down = (e: KeyboardEvent): void => this.onHoldKeyDown(e);
+    const up = (e: KeyboardEvent): void => {
+      if (this.keyDrag && e.key === this.keyDrag.key) this.endKeyDrag(true, e);
+    };
+    // A real press takes over: the mouse button has its own gesture.
+    const press = (): void => {
+      if (this.keyDrag && !dragController.isActive()) this.endKeyDrag(false);
+    };
+    // The key's release never arrives once the window loses focus.
+    const blur = (): void => {
+      if (this.keyDrag) this.endKeyDrag(false);
+    };
+    document.addEventListener('keydown', down, true);
+    document.addEventListener('keyup', up, true);
+    document.addEventListener('pointerdown', press, true);
+    window.addEventListener('blur', blur);
+    this.detachDragKey = () => {
+      document.removeEventListener('keydown', down, true);
+      document.removeEventListener('keyup', up, true);
+      document.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('blur', blur);
+      this.detachDragKey = null;
+    };
+  }
+
+  private onHoldKeyDown(e: KeyboardEvent): void {
+    if (this.keyDrag) {
+      // Another key before the drag has begun: the modifier was the
+      // start of a shortcut, not of a drag.
+      if (e.key !== this.keyDrag.key && !dragController.isActive()) this.endKeyDrag(false);
+      return;
+    }
+    const key = settings.get('navDragKey');
+    if (key === '' || e.key !== key || e.repeat) return;
+    const held = { Shift: e.shiftKey, Control: e.ctrlKey, Alt: e.altKey, Meta: e.metaKey };
+    if (Object.entries(held).some(([name, down]) => down && name !== key)) return;
+    if (dragController.isActive() || this.dragStartEntry || this.panPointer) return;
+    if (this.readOnly || this.destinationCb || isMobileShellActive() || !settings.get('dragInteractions')) return;
+    const li = this.rowUnderPointer();
+    const entry = li && this.liEntries.get(li);
+    if (!li || !entry) return;
+    this.keyDrag = { key, at: null };
+    this.pointerDownModifier = 'none';
+    this.deferredClickFinalize = null;
+    this.dragStartLi = li;
+    this.dragStartEntry = entry;
+    this.attachDragHandlers();
+  }
+
+  /** The row the pointer is resting on, as the browser reports it: a
+   *  key press has no coordinates to hit-test with, and a row covered
+   *  by a dialog is not hovered. */
+  private rowUnderPointer(): HTMLLIElement | null {
+    return this.listEl.querySelector<HTMLLIElement>('.pmd-nav-item:hover');
+  }
+
+  /** End a drag-key gesture: drop the drag in progress (`drop`), or
+   *  call it off. With no drag in progress there is nothing to do but
+   *  forget the press. */
+  private endKeyDrag(drop: boolean, e?: { ctrlKey: boolean; altKey: boolean }): void {
+    if (dragController.isActive()) {
+      if (drop) this.commitDrag(e ? this.copyHeld(e) : false);
+      else dragController.cancel();
+    }
+    this.keyDrag = null;
+    this.deferredClickFinalize = null;
+    this.pointerDownModifier = 'none';
+    this.cleanupDrag();
   }
 
   private startDrag(): void {
@@ -2363,6 +2474,7 @@ export class NavigationPanel {
     }
     this.dragStartLi = null;
     this.dragStartEntry = null;
+    this.keyDrag = null;
 
     // After a successful drop the underlying doc has changed —
     // force-refresh now instead of waiting for the debounced heavy-

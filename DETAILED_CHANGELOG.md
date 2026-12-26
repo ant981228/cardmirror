@@ -29,6 +29,25 @@ in each release, see `CHANGELOG.md`.
   level; where the setting is on it happens for any heading except
   the one being dragged, so a block held over another closed block
   opens it and shows its tags.
+- **Drag headings without holding the mouse button.** New setting
+  under Settings → Accessibility → Selecting without dragging: **Key
+  that drags headings in the navigation pane**, one of Shift, Ctrl,
+  Alt (Option) or, on a Mac, Command; none by default. The key stands
+  in for the mouse button for heading drags and nothing else. The key
+  going down with the pointer on a row is the press, moving the
+  pointer five pixels starts the drag (of that row, or of the
+  multi-selection it belongs to), and the key coming up drops it
+  where the pointer is, on the outline or the page. Escape cancels,
+  as does the window losing focus. It is always on once a key is
+  chosen, whether or not hover select is armed. It is the press for
+  dragging only: a key let go without a drag does not jump to the
+  heading or select it. To keep it out of the way of shortcuts, the
+  press is dropped if another key goes down before the drag has
+  begun, if another modifier was already held, or if a real mouse
+  button is pressed. Ctrl or Alt held during a drag makes it a copy;
+  when one of them is the drag key it is not counted, and the other
+  still copies. It follows "Drag to rearrange" and does nothing in a
+  read-only outline.
 
 ### Fixed
 

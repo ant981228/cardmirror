@@ -16,6 +16,12 @@ see `DETAILED_CHANGELOG.md`.
   tags: in the navigation pane only, or on the page as well. The cards
   after the drop point become part of the section you dropped. Off by
   default.
+- **Drag headings without holding the mouse button.** Settings →
+  Accessibility → Selecting without dragging has a new **Key that
+  drags headings in the navigation pane**. Point at a heading, hold
+  the key (Shift, Ctrl, Alt or, on a Mac, Command) and move the
+  pointer to drag it; let go of the key to drop it. It works whether
+  or not hover select is on. None by default.
 
 ### Fixed
 

@@ -350,6 +350,8 @@ mirrors Word's Navigation Pane, but does more:
   can reach the entries inside it. A heading opened that way closes
   again when you move on, without shifting the entry you are pointing
   at, and after a drop only the heading you dropped into stays open.
+  To drag without holding the mouse button down, see **Key that drags
+  headings in the navigation pane** under Settings → Accessibility.
 - **Right-click menu** — right-click an entry for **Select / Cut /
   Copy / Delete**, each acting on the heading *and everything under
   it*, plus quick access to the level filter. **Cut** copies the
@@ -3979,6 +3981,16 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
   view, slower aim: the line being aimed at, enlarged above the
   pointer, and optionally an end that moves a third as far as the
   pointer. Off by default.
+- **Key that drags headings in the navigation pane** — Shift, Ctrl,
+  Alt (Option) or, on a Mac, Command: a key that stands in for the
+  mouse button when you drag headings in the navigation pane. Point at
+  a heading, hold the key and move the pointer to drag it; let go of
+  the key to drop it, or press Escape to cancel. It works whether or
+  not hover select is on. Letting the key go without having moved does
+  nothing, where a click would jump to the heading. Pick a key you do
+  not otherwise hold while pointing at the navigation pane. Ctrl or
+  Alt held during a drag normally makes it a copy; if one of them is
+  your drag key, the other still does. None by default.
 - **Hat mode: order of the letters** — home row first (the easiest keys
   go to the first words), or alphabetical. Either way the hats are the
   20 letters the left hand and the right index finger reach, less Q.
