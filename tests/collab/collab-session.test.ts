@@ -19,6 +19,7 @@ import {
   mkView,
   settle,
   sleep,
+  until,
   simpleDoc,
   mixedDoc,
   docText,
@@ -96,7 +97,7 @@ describe('collab session end-to-end', () => {
     const { host, hostView, joiner, joinView } = await hostAndJoin();
     typeAfter(hostView, 'quick fox', ' swiftly');
     typeAfter(joinView, 'lazy dog', ' sleeping');
-    await sleep(250);
+    await until(() => joinView.state.doc.eq(hostView.state.doc), 'the two documents to converge');
     expect(joinView.state.doc.eq(hostView.state.doc)).toBe(true);
     const t = docText(hostView.state.doc);
     expect(t).toContain('quick fox swiftly');
@@ -323,7 +324,7 @@ describe('collab session end-to-end', () => {
     addMarkOn(joinView, 'fox jumped over', green);
     await sleep(120);
     mock.resume();
-    await sleep(500);
+    await until(() => joinView.state.doc.eq(hostView.state.doc), 'the two documents to converge');
     expect(joinView.state.doc.eq(hostView.state.doc)).toBe(true);
     const union = findText(hostView.state.doc, 'The quick fox jumped over');
     expect(

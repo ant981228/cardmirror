@@ -15,7 +15,7 @@ import { CollabSession } from '../../src/editor/collab/collab-session.js';
 import { RoomsClient } from '../../src/editor/collab/room-client.js';
 import { decodeShareCode } from '../../src/editor/collab/collab-crypto.js';
 import { startRoomsMock, type RoomsMock } from './_rooms-mock.js';
-import { settle, sleep, simpleDoc, docText, typeAfter, mkView } from './_loro-helpers.js';
+import { settle, sleep, until, simpleDoc, docText, typeAfter, mkView } from './_loro-helpers.js';
 
 let mock: RoomsMock;
 beforeAll(async () => {
@@ -42,7 +42,7 @@ describe('spectator session', () => {
     const hostView = mkView(host.plugins());
     await settle();
     host.start();
-    await sleep(80);
+    await until(() => hostWatchers.length >= 1, 'the host to hear its first watcher count');
     expect(hostWatchers).toEqual([0]);
 
     const decoded = decodeShareCode(shareCode)!;
@@ -61,14 +61,18 @@ describe('spectator session', () => {
     const specView = mkView(spectator.plugins());
     await settle();
     spectator.start();
-    await sleep(120);
-    expect(docText(specView.state.doc)).toContain('hello from host');
+    await until(
+      () => docText(specView.state.doc).includes('hello from host') && hostWatchers.length >= 2,
+      'the spectator to load the document and the host to count it',
+    );
     expect(hostWatchers).toEqual([0, 1]);
 
     // Host types → spectator sees it (remote imports pass the lock).
     typeAfter(hostView, 'hello from host', ' + more');
-    await sleep(200);
-    expect(docText(specView.state.doc)).toContain('hello from host + more');
+    await until(
+      () => docText(specView.state.doc).includes('hello from host + more'),
+      "the host's edit to reach the spectator",
+    );
 
     // Spectator types → refused locally, nothing reaches the room.
     const before = mock.updateCount(decoded.roomId);
@@ -82,7 +86,7 @@ describe('spectator session', () => {
     expect(docText(hostView.state.doc)).not.toContain('SPECTATOR');
 
     await spectator.stop();
-    await sleep(100);
+    await until(() => hostWatchers.length >= 3, 'the host to hear the spectator leave');
     expect(hostWatchers).toEqual([0, 1, 0]);
     await host.stop();
     hostView.destroy();

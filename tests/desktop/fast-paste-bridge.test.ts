@@ -290,7 +290,7 @@ describe('fast-paste-bridge', () => {
       method: 'POST', path: '/insert', port: ep.port, token: ep.token,
       body: { text: 'one\ntwo', role: 'analytic', newParagraph: true },
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await untilForwarded();
     const sources = [sourceToken('mydoc.cmir', 'd1'), sourceToken('mydoc.cmir', 'd2')];
     fireRendererAck({
       requestId: sentToRenderer[0]!.payload.requestId,
@@ -310,7 +310,7 @@ describe('fast-paste-bridge', () => {
       method: 'POST', path: '/insert', port: ep.port, token: ep.token,
       body: { text: 'one', role: 'analytic', newParagraph: true },
     });
-    await new Promise((r) => setTimeout(r, 20));
+    await untilForwarded();
     fireRendererAck({
       requestId: sentToRenderer[0]!.payload.requestId,
       ok: true,
@@ -606,7 +606,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([win]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'The plan causes poverty.' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       const sent = replaceSent();
       expect(sent).toHaveLength(1);
       expect(sent[0]!.payload).toMatchObject({
@@ -638,7 +638,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([win]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       fireReplaceAck({
         requestId: replaceSent()[0]!.payload.requestId,
         ok: true,
@@ -688,12 +688,12 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       // Windows are asked one at a time: the second is only sent the
       // request once the first has answered not-mine.
       expect(replaceSent()).toHaveLength(1);
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(2, 'external:replace-text');
       expect(replaceSent()).toHaveLength(2);
       fireReplaceAck({ requestId: replaceSent()[1]!.payload.requestId, ok: false, error: 'not-mine' });
       const r = await replaced;
@@ -705,7 +705,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error });
       const r = await replaced;
       expect(r.status).toBe(200);
@@ -719,9 +719,9 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(2, 'external:replace-text');
       fireReplaceAck({ requestId: replaceSent()[1]!.payload.requestId, ok: false, error: 'doc-readonly' });
       expect((await replaced).json).toEqual({ ok: false, error: 'doc-readonly' });
     });
@@ -734,7 +734,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       expect(replaceSent()).toHaveLength(1);
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: true, source: token + 'x' });
       expect((await replaced).json).toEqual({ ok: true, source: token + 'x' });
@@ -748,7 +748,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: false, error: 'body-text' });
       expect((await replaced).json).toEqual({ ok: false, error: 'body-text' });
       expect(replaceSent()).toHaveLength(1);
@@ -760,7 +760,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       fireReplaceAck({ requestId: replaceSent()[0]!.payload.requestId, ok: true });
       const r = await replaced;
       expect(r.status).toBe(200);
@@ -782,7 +782,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([docWin, makeMockWindow({ url: 'http://localhost/timer.html' })]);
       const ep = bridge.getRunningEndpoint()!;
       const replaced = post({ source: token, text: 'edited' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:replace-text');
       expect(replaceSent()).toHaveLength(1);
       fireReplaceAck({
         requestId: replaceSent()[0]!.payload.requestId,
@@ -821,7 +821,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([win]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'And a second reason.' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       const sent = insertAfterSent();
       expect(sent).toHaveLength(1);
       expect(sent[0]!.payload).toMatchObject({ source: token, text: 'And a second reason.' });
@@ -848,7 +848,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([win]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       fireInsertAfterAck({
         requestId: insertAfterSent()[0]!.payload.requestId,
         ok: true,
@@ -898,10 +898,10 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       expect(insertAfterSent()).toHaveLength(1);
       fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(2, 'external:insert-after');
       expect(insertAfterSent()).toHaveLength(2);
       fireInsertAfterAck({ requestId: insertAfterSent()[1]!.payload.requestId, ok: false, error: 'not-mine' });
       const r = await added;
@@ -913,7 +913,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: false, error });
       const r = await added;
       expect(r.status).toBe(200);
@@ -927,7 +927,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: true });
       const r = await added;
       expect(r.json).toEqual({ ok: false, error: 'internal' });
@@ -938,7 +938,7 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       expect(insertAfterSent()).toHaveLength(1);
       fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: true, source: token + 'x' });
       expect((await added).json).toEqual({ ok: true, source: token + 'x' });
@@ -953,9 +953,9 @@ describe('fast-paste-bridge', () => {
       setMockAllWindows([makeMockWindow(), makeMockWindow(), makeMockWindow()]);
       const ep = bridge.getRunningEndpoint()!;
       const added = post({ source: token, text: 'added line' }, ep.port, ep.token);
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(1, 'external:insert-after');
       fireInsertAfterAck({ requestId: insertAfterSent()[0]!.payload.requestId, ok: false, error: 'not-mine' });
-      await new Promise((r) => setTimeout(r, 20));
+      await untilForwarded(2, 'external:insert-after');
       fireInsertAfterAck({ requestId: insertAfterSent()[1]!.payload.requestId, ok: false, error: 'internal' });
       expect((await added).json).toEqual({ ok: false, error: 'internal' });
       expect(insertAfterSent()).toHaveLength(2);

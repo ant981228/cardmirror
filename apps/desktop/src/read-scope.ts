@@ -40,6 +40,15 @@ let journalLoaded: Promise<void> | null = null;
 let journalPaths: string[] = []; // LRU, newest last
 let journalExists = false;
 let saveTimer: NodeJS.Timeout | null = null;
+/** The journal write under way, if any; writes run one after another. */
+let saveInFlight: Promise<void> | null = null;
+/** Grants still resolving their path or waiting on the journal load. */
+const grantsInFlight = new Set<Promise<unknown>>();
+
+function track(p: Promise<unknown>): void {
+  grantsInFlight.add(p);
+  void p.finally(() => grantsInFlight.delete(p));
+}
 
 function journalPath(): string {
   return path.join(app.getPath('userData'), JOURNAL_NAME);
@@ -79,26 +88,50 @@ function loadJournalOnce(): Promise<void> {
   return journalLoaded;
 }
 
+async function writeJournal(): Promise<void> {
+  try {
+    const finalPath = journalPath();
+    const tmp = `${finalPath}.tmp`;
+    await fs.writeFile(
+      tmp,
+      JSON.stringify({ version: 1, paths: journalPaths.slice(-JOURNAL_CAP) }, null, 2),
+      { mode: 0o600 },
+    );
+    await fs.rename(tmp, finalPath);
+    journalExists = true;
+  } catch {
+    /* best-effort — session grants still work */
+  }
+}
+
+function startJournalWrite(): Promise<void> {
+  const run = (saveInFlight ?? Promise.resolve()).then(writeJournal);
+  saveInFlight = run;
+  void run.then(() => {
+    if (saveInFlight === run) saveInFlight = null;
+  });
+  return run;
+}
+
 function scheduleJournalSave(): void {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void (async () => {
-      try {
-        const finalPath = journalPath();
-        const tmp = `${finalPath}.tmp`;
-        await fs.writeFile(
-          tmp,
-          JSON.stringify({ version: 1, paths: journalPaths.slice(-JOURNAL_CAP) }, null, 2),
-          { mode: 0o600 },
-        );
-        await fs.rename(tmp, finalPath);
-        journalExists = true;
-      } catch {
-        /* best-effort — session grants still work */
-      }
-    })();
+    void startJournalWrite();
   }, 1000);
+}
+
+/** Write any pending journal change now and wait until it is on disk,
+ *  along with any grant still being resolved and any write already
+ *  under way. */
+export async function flushReadScopeJournal(): Promise<void> {
+  while (grantsInFlight.size > 0) await Promise.allSettled([...grantsInFlight]);
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    void startJournalWrite();
+  }
+  await saveInFlight;
 }
 
 function rememberInJournal(folded: string): void {
@@ -115,15 +148,18 @@ export function grantReadPath(p: string): void {
   if (typeof p !== 'string' || !p) return;
   const folded = fold(p);
   grantedFiles.add(folded);
-  void loadJournalOnce().then(() => rememberInJournal(folded));
+  track(loadJournalOnce().then(() => rememberInJournal(folded)));
   // Also grant the canonical form when it differs (symlinked pick).
-  void realOrRaw(p).then((real) => {
-    const rf = fold(real);
-    if (rf !== folded) {
-      grantedFiles.add(rf);
-      void loadJournalOnce().then(() => rememberInJournal(rf));
-    }
-  });
+  track(
+    realOrRaw(p).then(async (real) => {
+      const rf = fold(real);
+      if (rf !== folded) {
+        grantedFiles.add(rf);
+        await loadJournalOnce();
+        rememberInJournal(rf);
+      }
+    }),
+  );
 }
 
 /** A directory the user picked — its whole subtree is in play for this
@@ -133,7 +169,7 @@ export function grantReadPath(p: string): void {
 export function grantReadDir(d: string): void {
   if (typeof d !== 'string' || !d) return;
   grantedDirs.add(fold(d));
-  void realOrRaw(d).then((real) => grantedDirs.add(fold(real)));
+  track(realOrRaw(d).then((real) => grantedDirs.add(fold(real))));
 }
 
 /** Mirror of the renderer's `defaultSpeechDocFolder` setting: the one

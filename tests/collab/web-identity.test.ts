@@ -228,8 +228,7 @@ describe('web account linking', () => {
     await new Promise((r) => setTimeout(r, 0));
     fetchMock.mockClear(); // the schedule's own immediate check
     window.dispatchEvent(new Event('online'));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock, 'online → renewal attempted').toHaveBeenCalled();
+    await vi.waitFor(() => expect(fetchMock, 'online → renewal attempted').toHaveBeenCalled(), 5000);
     __resetWebAccountForTests();
   });
 

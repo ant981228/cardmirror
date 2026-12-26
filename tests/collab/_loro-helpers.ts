@@ -36,6 +36,8 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+export { until } from '../_wait.js';
+
 /** EXPERIMENT (document/view split): with `CM_HEADLESS_PEERS=1` every
  *  collab-test peer is driven WITHOUT an EditorView — a stand-in with
  *  only state, dispatch, the plugins' own `view()` hooks and the few

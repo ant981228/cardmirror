@@ -9,12 +9,46 @@
  * a file's tests run as steps against one app.
  */
 import { readFileSync } from 'node:fs';
+import { afterAll } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Node as PMNode } from 'prosemirror-model';
 import { schema, newHeadingId } from '../../src/schema/index.js';
 import { serializeNative, parseNative } from '../../src/index.js';
 import type { JournalEntry } from '../../src/editor/host/types.js';
+
+// The app never shuts down inside a test file: when the file ends its
+// timers (tip offers, stylesheet writes, autosave) are still pending,
+// and one that fires after the test window is removed throws
+// "document is not defined", which fails the whole run with every test
+// passing. So every timer started while this file runs is recorded and
+// cancelled when the file ends.
+const liveTimers = new Set<ReturnType<typeof setTimeout>>();
+const realSetTimeout = globalThis.setTimeout;
+const realSetInterval = globalThis.setInterval;
+function tracked<F extends typeof setTimeout | typeof setInterval>(real: F, once: boolean): F {
+  const wrapped = (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    const handle = real(
+      (...inner: unknown[]) => {
+        if (once) liveTimers.delete(handle);
+        fn(...inner);
+      },
+      ms,
+      ...args,
+    );
+    liveTimers.add(handle);
+    return handle;
+  };
+  return Object.assign(wrapped, real) as unknown as F;
+}
+globalThis.setTimeout = tracked(realSetTimeout, true);
+globalThis.setInterval = tracked(realSetInterval, false);
+afterAll(() => {
+  globalThis.setTimeout = realSetTimeout;
+  globalThis.setInterval = realSetInterval;
+  for (const handle of liveTimers) clearTimeout(handle);
+  liveTimers.clear();
+});
 
 export interface FakeDisk {
   /** path → bytes. */
@@ -119,7 +153,13 @@ export async function bootApp(opts: BootOptions = {}): Promise<App> {
   g['ResizeObserver'] ??= Observer;
   g['IntersectionObserver'] ??= Observer;
   // The one-time home-tips question would otherwise open over every test.
-  localStorage.setItem('pmd-settings', JSON.stringify({ hasSeenTipsOffer: true, ...opts.settings }));
+  // So would the first-run tour, whose key capture and quarter-second
+  // timer run for as long as the app does: a tick after the test's
+  // window is gone is an error that fails the whole run.
+  localStorage.setItem(
+    'pmd-settings',
+    JSON.stringify({ hasSeenTipsOffer: true, hasSeenUiTour: true, ...opts.settings }),
+  );
 
   const disk: FakeDisk = {
     files: new Map(),

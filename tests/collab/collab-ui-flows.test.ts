@@ -34,7 +34,7 @@ import * as collabUi from '../../src/editor/collab/collab-ui.js';
 import { decodeShareCode, viewCodeFromShareCode } from '../../src/editor/collab/collab-crypto.js';
 import { RoomsClient } from '../../src/editor/collab/room-client.js';
 import { startRoomsMock, type RoomsMock } from './_rooms-mock.js';
-import { settle, sleep, simpleDoc, docText, typeAfter, mkView } from './_loro-helpers.js';
+import { settle, sleep, until, simpleDoc, docText, typeAfter, mkView } from './_loro-helpers.js';
 
 let mock: RoomsMock;
 
@@ -65,7 +65,14 @@ function clickPromptButton(label: string): void {
     const strong = b.querySelector('strong');
     return (strong ? strong.textContent : b.textContent) === label;
   }) as HTMLButtonElement | undefined;
-  if (!btn) throw new Error(`no prompt button labeled "${label}"`);
+  if (!btn) {
+    // What is on screen instead, so a failure says why the prompt is not there.
+    const shown = [...document.querySelectorAll('.pmd-route-overlay button')].map((x) => x.textContent);
+    const toasts = [...document.querySelectorAll('.pmd-toast')].map((x) => x.textContent);
+    throw new Error(
+      `no prompt button labeled "${label}" (buttons: ${JSON.stringify(shown)}; toasts: ${JSON.stringify(toasts)})`,
+    );
+  }
   btn.click();
 }
 
@@ -659,7 +666,7 @@ describe('collab UI flows through the editor seams', () => {
         signal: ac.signal,
       }).catch(() => {});
     }
-    await sleep(150);
+    await until(() => mock.streamCount(decoded.roomId) >= 10, 'the room to fill');
     expect(mock.streamCount(decoded.roomId)).toBe(10);
 
     const viewJ = mkIndexStyleView('doc-J');
@@ -675,7 +682,12 @@ describe('collab UI flows through the editor seams', () => {
     try {
       const joined = await collabUi.joinSessionWithCode(depsJ, shareCode);
       expect(joined).toBe(true); // the REST half succeeds; the stream 409s
-      await sleep(400);
+      await until(
+        () =>
+          collabPluginSourceFor('doc-J') === null &&
+          stopSpy.mock.contexts.some((s) => (s as unknown as CollabSession).roomId === decoded.roomId),
+        'the refused join to be torn down',
+      );
       expect(collabPluginSourceFor('doc-J'), 'UI side torn down').toBeNull();
       // `contexts` = the `this` of each call; the raw host is not stopped
       // here, so any stop() on this room is the orphaned joiner's.
@@ -998,7 +1010,7 @@ describe('spectators through the UI flows (view-only sessions, 2026-10-24)', () 
         signal: ac.signal,
       }).catch(() => {});
     }
-    await sleep(150);
+    await until(() => mock.streamCount(decoded.roomId) >= 10, 'the room to fill');
     const viewF = mkIndexStyleView('doc-F');
     const depsF = {
       getView: () => viewF,
@@ -1013,8 +1025,19 @@ describe('spectators through the UI flows (view-only sessions, 2026-10-24)', () 
       expect(joined).toBe(true); // REST half; the stream 409s with a view pass
       // The editor session is torn down and the offer comes up once the
       // stream has been refused.
-      await clickPromptButtonWhenShown('Watch');
-      await sleep(400);
+      await clickPromptButtonWhenShown('Watch').catch((err: unknown) => {
+        throw new Error(
+          `${(err as Error).message}; streams ${mock.streamCount(decoded.roomId)}, viewers ${mock.viewerCount(decoded.roomId)}, ` +
+            `session ${JSON.stringify(collabCopresenceFor('doc-F')?.role ?? null)}`,
+        );
+      });
+      await until(
+        () =>
+          collabCopresenceFor('doc-F')?.role === 'spectator' &&
+          mock.viewerCount(decoded.roomId) === 1 &&
+          docText(viewF.state.doc).includes('full room, watch me'),
+        'the spectator session to mount and load the document',
+      );
       expect(collabCopresenceFor('doc-F')?.role).toBe('spectator');
       expect(mock.viewerCount(decoded.roomId)).toBe(1);
       expect(docText(viewF.state.doc)).toContain('full room, watch me');

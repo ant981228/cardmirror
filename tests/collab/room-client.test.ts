@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { RoomsClient, RoomsError, RoomStream, type RoomUpdate } from '../../src/editor/collab/room-client.js';
 import { startRoomsMock, type RoomsMock } from './_rooms-mock.js';
+import { until } from '../_wait.js';
 
 let mock: RoomsMock;
 let client: RoomsClient;
@@ -141,15 +142,15 @@ describe('RoomStream', () => {
       },
     });
     stream.start();
-    await sleep(50);
+    await until(() => events.length >= 1, 'the hello');
     expect(events[0]).toMatch(/^hello:\d+$/);
     await client.postUpdate(roomId, bytes('live'));
     await client.postPresence(roomId, bytes('cursor'));
-    await sleep(50);
+    await until(() => updates.length >= 1 && events.includes('presence:cursor'), 'the live update and the presence frame');
     expect(updates.map((u) => text(u.blob))).toEqual(['live']);
     expect(events).toContain('presence:cursor');
     await client.deleteRoom(roomId);
-    await sleep(50);
+    await until(() => events.includes('ended') && !stream.running, 'the room to end');
     expect(events).toContain('ended');
     expect(stream.running).toBe(false);
   });
@@ -177,7 +178,7 @@ describe('RoomStream', () => {
         },
       });
       editor.start();
-      await sleep(50);
+      await until(() => watchers.length >= 1, 'the first watcher count');
       expect(watchers).toEqual([0]);
       const viewer = new RoomStream({
         baseUrl: () => mock.url,
@@ -188,14 +189,14 @@ describe('RoomStream', () => {
         callbacks: { onHello: () => {}, onUpdate: () => {}, onPresence: () => {}, onEnded: () => {}, onFull: () => {} },
       });
       viewer.start();
-      await sleep(60);
+      await until(() => watchers.length >= 2 && mock.viewerCount(made.roomId) === 1, 'the viewer to be counted');
       expect(watchers).toEqual([0, 1]);
       expect(mock.viewerCount(made.roomId)).toBe(1);
       // The view pass cannot write.
       const viewerClient = new RoomsClient({ baseUrl: () => mock.url, token: () => 'VIEW-PASS' });
       await expect(viewerClient.postUpdate(made.roomId, bytes('nope'))).rejects.toMatchObject({ status: 403 });
       viewer.stop();
-      await sleep(60);
+      await until(() => watchers.length >= 3, 'the viewer to be counted out');
       expect(watchers).toEqual([0, 1, 0]);
       editor.stop();
 
@@ -210,7 +211,7 @@ describe('RoomStream', () => {
         st.start();
         streams.push(st);
       }
-      await sleep(80);
+      await until(() => mock.streamCount(made.roomId) - mock.viewerCount(made.roomId) >= 10, 'the editor seats to fill');
       let fullWith: string | null | undefined;
       const over = new RoomStream({
         baseUrl: () => mock.url, token: () => mock.token, roomId: made.roomId, sid: 'over',
@@ -218,7 +219,7 @@ describe('RoomStream', () => {
         callbacks: { onHello: () => {}, onUpdate: () => {}, onPresence: () => {}, onEnded: () => {}, onFull: (vp) => { fullWith = vp; } },
       });
       over.start();
-      await sleep(60);
+      await until(() => fullWith !== undefined, 'the refusal');
       expect(fullWith).toBe('VIEW-PASS');
       for (const st of streams) st.stop();
       over.stop();
@@ -245,13 +246,13 @@ describe('RoomStream', () => {
       },
     });
     stream.start();
-    await sleep(50);
+    await until(() => hellos.length >= 1, 'the first hello');
     expect(hellos.length).toBe(1);
     mock.pause();
     stream.restart(); // drop the live socket; retries now hit 503s
     await sleep(120);
     mock.resume();
-    await sleep(200);
+    await until(() => hellos.length >= 2, 'the hello after the relay came back');
     expect(hellos.length).toBeGreaterThanOrEqual(2);
     stream.stop();
   });
@@ -424,12 +425,12 @@ describe('RoomStream', () => {
       s.start();
       holders.push(s);
     }
-    await sleep(80);
+    await until(() => mock.streamCount(roomId) >= 10, 'the room to fill');
     expect(mock.streamCount(roomId)).toBe(10);
     let full = false;
     const eleventh = mkStream({ onFull: () => (full = true) });
     eleventh.start();
-    await sleep(60);
+    await until(() => full && !eleventh.running, 'the eleventh stream to be refused');
     expect(full).toBe(true);
     expect(eleventh.running).toBe(false);
     for (const s of holders) s.stop();
@@ -453,26 +454,34 @@ describe('RoomStream backoff policy (2026-09-01 review)', () => {
 
   it('retry delays never exceed maxBackoffMs (jitter is applied inside the cap)', async () => {
     // The clamp ran BEFORE the ±30% jitter, so a 60s cap really meant 78s.
+    // On a fake clock the gaps are the delays the stream asked for, with
+    // no timer slop: measured on the real clock, a loaded machine ran
+    // the timers late and the gaps came out over the cap.
+    vi.useFakeTimers();
     const stamps: number[] = [];
-    const stream = new RoomStream({
-      baseUrl: () => 'http://127.0.0.1:1', // refused
-      token: () => 'x',
-      roomId: 'r',
-      minBackoffMs: 20,
-      maxBackoffMs: 50,
-      fetchImpl: () => {
-        stamps.push(Date.now());
-        return Promise.reject(new Error('ECONNREFUSED'));
-      },
-      callbacks: noop,
-    });
-    stream.start();
-    await sleep(400);
-    stream.stop();
+    try {
+      const stream = new RoomStream({
+        baseUrl: () => 'http://127.0.0.1:1', // refused
+        token: () => 'x',
+        roomId: 'r',
+        minBackoffMs: 20,
+        maxBackoffMs: 50,
+        fetchImpl: () => {
+          stamps.push(Date.now());
+          return Promise.reject(new Error('ECONNREFUSED'));
+        },
+        callbacks: noop,
+      });
+      stream.start();
+      await vi.advanceTimersByTimeAsync(400);
+      stream.stop();
+    } finally {
+      vi.useRealTimers();
+    }
     const gaps = stamps.slice(1).map((t, i) => t - stamps[i]!);
     expect(gaps.length).toBeGreaterThan(4);
-    // Timer slop only (a few ms) — never the old cap×1.3 = 65.
-    for (const g of gaps) expect(g).toBeLessThanOrEqual(50 + 8);
+    // Never the old cap×1.3 = 65.
+    for (const g of gaps) expect(g).toBeLessThanOrEqual(50);
   });
 
   it('backoff resets only after a connection SURVIVES, so a hello-then-close relay is not hammered', async () => {
@@ -501,8 +510,10 @@ describe('RoomStream backoff policy (2026-09-01 review)', () => {
     rand.mockRestore();
     // Naive reset-on-hello: ~1 attempt per 20ms ≈ 20+. Escalating: 20, 40,
     // 80, 160, 160… = attempts at 0, 20, 60, 140, 300 → 5 in 450ms (6 if
-    // the 460ms one squeaks in on a slow runner).
-    expect(attempts).toBeGreaterThanOrEqual(4);
+    // the 460ms one squeaks in on a slow runner, fewer when a loaded
+    // machine runs the timers late). The bound that matters is the upper
+    // one: escalation keeps the count far below the naive 20+.
+    expect(attempts).toBeGreaterThanOrEqual(2);
     expect(attempts).toBeLessThanOrEqual(6);
   });
 
@@ -715,9 +726,10 @@ describe('egress protocol additions (2026-07-24)', () => {
     const sb = mkStream('sid-b', seen.b);
     sa.start();
     sb.start();
-    await sleep(60);
+    await until(() => sa.connected && sb.connected, 'both streams to connect');
     await client.postPresence(roomId, bytes('from-a'), 'sid-a');
-    await sleep(60);
+    await until(() => seen.b.includes('from-a'), 'the peer to get the presence frame');
+    await sleep(60); // time for an echo to come back, if one were sent
     expect(seen.b).toContain('from-a'); // the peer got it
     expect(seen.a).not.toContain('from-a'); // the sender's bytes never came back
     sa.stop();

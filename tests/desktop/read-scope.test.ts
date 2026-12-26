@@ -17,6 +17,7 @@ import {
   isWriteAllowed,
   setWriteFolders,
   resetReadScopeForTests,
+  flushReadScopeJournal,
 } from '../../apps/desktop/src/read-scope.js';
 
 let dir: string;
@@ -26,6 +27,11 @@ beforeEach(async () => {
   resetReadScopeForTests();
 });
 afterEach(async () => {
+  // Let every grant and journal write finish before the folder goes:
+  // a write still landing while the folder is removed fails the removal
+  // on Windows (ENOTEMPTY), and a grant resolving after the reset would
+  // carry into the next test.
+  await flushReadScopeJournal();
   resetReadScopeForTests();
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -81,8 +87,8 @@ describe('isReadAllowed', () => {
     const f = await touch(path.join(dir, 'picked.docx'));
     grantReadPath(f);
     expect(await isReadAllowed(f)).toBe(true);
-    // The journal save is debounced (1s) — wait it out.
-    await new Promise((r) => setTimeout(r, 1300));
+    // The journal save is debounced; write it now and wait for it to land.
+    await flushReadScopeJournal();
     resetReadScopeForTests(); // fresh process state, same userData
     expect(await isReadAllowed(f)).toBe(true); // re-loaded from the journal
   });
@@ -92,7 +98,7 @@ describe('grantLegacyRecents (one-shot import)', () => {
   it('imports once, then the channel is dead', async () => {
     const f = await touch(path.join(dir, 'old-recent.cmir'));
     expect(await grantLegacyRecents([f])).toBe(true);
-    await new Promise((r) => setTimeout(r, 1300)); // journal write lands
+    await flushReadScopeJournal(); // journal write lands
     resetReadScopeForTests();
     expect(await isReadAllowed(f)).toBe(true);
     // Second import attempt (journal now exists) must refuse — this is
@@ -127,5 +133,34 @@ describe('write scope (host:write-file-at-path)', () => {
   it('a granted FILE does not open its folder for writing', async () => {
     grantReadPath(path.join(dir, 'docs', 'open.cmir'));
     expect(await isWriteAllowed(path.join(dir, 'docs', 'other.cmir'))).toBe(false);
+  });
+});
+
+describe('flushReadScopeJournal', () => {
+  it('writes a pending grant at once, without waiting out the debounce', async () => {
+    const f = await touch(path.join(dir, 'now.docx'));
+    grantReadPath(f);
+    const started = Date.now();
+    await flushReadScopeJournal();
+    expect(Date.now() - started).toBeLessThan(900);
+    expect((await fs.readdir(dir)).sort()).toEqual(['granted-reads.json', 'now.docx']);
+    const saved = JSON.parse(await fs.readFile(path.join(dir, 'granted-reads.json'), 'utf8')) as { paths: string[] };
+    expect(saved.paths.some((p) => p.endsWith('now.docx'))).toBe(true);
+  });
+
+  it('with nothing pending it writes nothing', async () => {
+    await flushReadScopeJournal();
+    expect(await fs.readdir(dir)).toEqual([]);
+  });
+
+  it('two flushes in a row leave one complete journal and no temporary file', async () => {
+    grantReadPath(await touch(path.join(dir, 'a.docx')));
+    const first = flushReadScopeJournal();
+    grantReadPath(await touch(path.join(dir, 'b.docx')));
+    await Promise.all([first, flushReadScopeJournal()]);
+    expect((await fs.readdir(dir)).sort()).toEqual(['a.docx', 'b.docx', 'granted-reads.json']);
+    const saved = JSON.parse(await fs.readFile(path.join(dir, 'granted-reads.json'), 'utf8')) as { paths: string[] };
+    expect(saved.paths.some((p) => p.endsWith('a.docx'))).toBe(true);
+    expect(saved.paths.some((p) => p.endsWith('b.docx'))).toBe(true);
   });
 });
