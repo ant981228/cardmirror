@@ -81,6 +81,13 @@ in each release, see `CHANGELOG.md`.
   unsigned. A manually triggered "Windows test build" workflow
   produces a signed installer without cutting a release.
 
+### Removed
+
+- **Morph mode.** The Sensel Morph control-surface mode, its **Toggle
+  Morph Mode** command and its pad-binding dialog are removed. A
+  keyboard shortcut that was assigned to the command no longer does
+  anything. Hover select, hat mode and the paintbrush are unchanged.
+
 ### Fixed
 
 - **A bridged gap no longer keeps its old font size.** Applying

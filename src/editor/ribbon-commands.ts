@@ -4920,9 +4920,6 @@ export type RibbonCommandId =
   // doc switcher instead — there the "windows" are the slot's docs.
   | 'switchWindow'
   | 'openJournalsFolder'
-  // Arm/disarm Morph mode (the Sensel control-surface interpreter).
-  // No default key — bind via Settings, or run from the command bar.
-  | 'toggleMorphMode'
   | 'toggleHoverSelect'
   | 'toggleHatMode'
   // Open an earlier state of a co-edited document as its own unsaved
@@ -5196,7 +5193,6 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'minimizeWindow',
   'switchWindow',
   'openJournalsFolder',
-  'toggleMorphMode',
   'toggleHoverSelect',
   'toggleHatMode',
   'recoverPreviousVersion',
@@ -5434,7 +5430,6 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   minimizeWindow: 'Minimize Window',
   switchWindow: 'Switch Window',
   openJournalsFolder: 'Open Crash-Recovery Journals Folder',
-  toggleMorphMode: 'Toggle Morph Mode',
   toggleHoverSelect: 'Toggle Hover Select',
   toggleHatMode: 'Toggle Hat Mode',
   recoverPreviousVersion: 'Recover Previous Version',
@@ -5495,7 +5490,6 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   minimizeWindow: ['minimize', 'hide window', 'window menu'],
   switchWindow: ['alt tab', 'go to window', 'jump to window', 'other window', 'window switcher', 'next window'],
   openJournalsFolder: ['crash', 'recovery', 'journal', 'restore', 'lost work', 'autosave folder'],
-  toggleMorphMode: ['morph', 'sensel', 'control surface', 'jog wheel', 'overlay'],
   toggleHoverSelect: ['hover select', 'drag free', 'select without dragging', 'no drag', 'glide', 'point and press', 'rsi', 'trackpad', 'accessibility'],
   toggleHatMode: ['hat mode', 'label mode', 'keyboard selection', 'select by letter', 'hints', 'vimium', 'cutting mode', 'accessibility'],
   recoverPreviousVersion: ['history', 'version', 'restore', 'rollback', 'vandalism', 'session history'],
@@ -5935,7 +5929,6 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   // switcher is what the command does in that mode, so they don't clash.
   switchWindow: 'Mod-Tab',
   openJournalsFolder: '',
-  toggleMorphMode: '',
   toggleHoverSelect: 'F1',
   toggleHatMode: 'Shift-F1',
   recoverPreviousVersion: '',
@@ -6228,8 +6221,6 @@ export interface RibbonContext {
   switchWindow: () => void;
   /** Open the crash-recovery journals folder (desktop only; no-op elsewhere). */
   openJournalsFolder: () => void;
-  /** Arm/disarm Morph mode (Sensel control-surface interpreter). */
-  toggleMorphMode: () => void;
   /** Arm or disarm hover select (hover-select-ui.ts). */
   toggleHoverSelect: () => void;
   /** Enter or leave hat mode on the card at the cursor (hat-mode-ui.ts). */
@@ -6376,7 +6367,6 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   minimizeWindow: () => {},
   switchWindow: () => {},
   openJournalsFolder: () => {},
-  toggleMorphMode: () => {},
   toggleHoverSelect: () => {},
   toggleHatMode: () => {},
   recoverPreviousVersion: () => {},
@@ -7347,12 +7337,6 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.openJournalsFolder();
-        return true;
-      };
-    case 'toggleMorphMode':
-      return (_state, dispatch) => {
-        if (!dispatch) return true;
-        ctx.toggleMorphMode();
         return true;
       };
     case 'toggleHoverSelect':

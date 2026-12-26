@@ -310,7 +310,6 @@ import { customAutocorrectPlugin } from './custom-autocorrect-plugin.js';
 import { footnotePopoverPlugin } from './footnote-popover.js';
 import { readModeCopyPlugin } from './read-mode-copy.js';
 import { wordSelectionKeymap } from './word-selection-keymap.js';
-import { morphModePlugin, toggleMorphMode } from './morph-mode.js';
 import { hoverSelectPlugin } from './hover-select-plugin.js';
 import { highlightRgbFor } from './color-palette.js';
 import { configureHoverSelect, setHoverSelectArmed, toggleHoverSelect } from './hover-select-ui.js';
@@ -2472,9 +2471,6 @@ const ribbonContext: RibbonContext = {
   },
   openJournalsFolder: () => {
     void getElectronHost()?.openJournalsFolder();
-  },
-  toggleMorphMode: () => {
-    toggleMorphMode();
   },
   toggleHoverSelect: () => {
     toggleHoverSelect();
@@ -6111,18 +6107,6 @@ export function buildEditorPlugins(
     // wins over a command bound to the same key (the macro is the user's
     // explicit, more-specific intent). Reconfigured by the
     // `keyboardMacros` subscriber below when the list changes.
-    // Sensel Morph control-surface interpreter (prototype). Must sit
-    // above every keymap: while armed it rate-divides jog-wheel arrow
-    // ticks and, when a selection is active, claims the overlay's
-    // pad-grid letters as formatting stamps before macros/ribbon/base
-    // see them. Inert until armed (toggleMorphMode command).
-    morphModePlugin({
-      buildCommand: (id) => getRibbonCommand(id, ribbonContext),
-      zoomBy: (deltaPct) => {
-        if (multiDocZoomBy) multiDocZoomBy(deltaPct);
-        else setZoom(liveZoomPct + deltaPct);
-      },
-    }),
     // Hover select's span state. Its keys are read by a window-level
     // listener (the pointer decides the pane, not the focus), so this
     // plugin's place among the keymaps does not matter.

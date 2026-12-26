@@ -225,7 +225,6 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
 
 
       'aiCitePromptPreset10',
-      'toggleMorphMode',
       'toggleHoverSelect',
       'toggleHatMode',
       'wordCountSelection',

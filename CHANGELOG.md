@@ -34,6 +34,11 @@ see `DETAILED_CHANGELOG.md`.
   fades as the signed releases build up download history. Existing
   installs update as usual.
 
+### Removed
+
+- **Morph mode.** The Sensel Morph control-surface mode and its
+  **Toggle Morph Mode** command are gone.
+
 ### Fixed
 
 - **A bridged gap no longer keeps its old font size.** Underlining two

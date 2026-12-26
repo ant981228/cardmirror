@@ -1,10 +1,10 @@
 /**
  * The modes that change what plain keys or the pointer mean: hover
- * select, hat mode, Morph mode and the paintbrush. Only one is armed at
- * a time, since two would disagree about the same key press. Each
+ * select, hat mode and the paintbrush. Only one is armed at a time,
+ * since two would disagree about the same key press. Each
  * registers a way to disarm it; arming one disarms the rest.
  */
-export type ArmedModeId = 'hoverSelect' | 'hatMode' | 'morph' | 'paintbrush';
+export type ArmedModeId = 'hoverSelect' | 'hatMode' | 'paintbrush';
 
 const disarmers = new Map<ArmedModeId, () => void>();
 

@@ -14,8 +14,8 @@
  * mouse drag never does.
  *
  * Whether the mode is armed is not here. It is one flag for the whole
- * window (`hover-select-ui.ts`), like Morph mode's, so that rebuilding
- * a pane's plugins does not disarm it.
+ * window (`hover-select-ui.ts`), so that rebuilding a pane's plugins
+ * does not disarm it.
  */
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';

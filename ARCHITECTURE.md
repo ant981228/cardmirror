@@ -624,8 +624,8 @@ alt, low-contrast slots, out-of-order headings).
 
 ### Armed modes and the overlay layer
 
-Four modes change what plain keys or the pointer mean: hover select,
-hat mode, Morph mode and the paintbrush. Each registers a way to disarm
+Three modes change what plain keys or the pointer mean: hover select,
+hat mode and the paintbrush. Each registers a way to disarm
 it with `armed-modes.ts`, and arming one disarms the rest, since two
 would disagree about the same key press. Whether a mode is armed is a
 module-level flag, not plugin state, so that rebuilding a pane's

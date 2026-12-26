@@ -4063,8 +4063,8 @@ Everything works the same while your modes are off.
   Mac laptop the function keys are media keys unless you hold **fn** or
   set the system to use them as standard function keys; the command bar
   works either way.
-- Only one of hover select, hat mode, Morph mode and the paintbrush can
-  be on at a time. Turning one on turns the others off.
+- Only one of hover select, hat mode and the paintbrush can be on at a
+  time. Turning one on turns the others off.
 - While a mode is on, **a bar at the bottom of the pane** names it and
   shows its keys. The bar's **×** turns the mode off, and its gear opens
   these settings. If you do not see the bar, the mode is off.
@@ -4282,8 +4282,8 @@ A few details:
   drag does, and starts an ordinary selection.
 - A span can run from one card into the next when you glide, but not
   from one pane to another.
-- Hover select, hat mode, Morph mode and the paintbrush cannot be on
-  together: turning one on turns the others off.
+- Hover select, hat mode and the paintbrush cannot be on together:
+  turning one on turns the others off.
 
 #### Hat mode
 
