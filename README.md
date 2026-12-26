@@ -24,9 +24,11 @@ or locked-down school machine.
 > editor is bug-free — keep a copy of anything critical in a second
 > format.
 >
-> **Desktop builds are unsigned**, so Windows and macOS warn you the
-> first time you launch. The one-time workaround for each is in the
-> install steps below.
+> **Desktop builds are signed** from version 1.23.0 on. The Mac app is
+> signed with an Apple Developer ID and notarized by Apple, and the
+> Windows installer carries a verified publisher signature (Anthony
+> Trufanov). Windows may still warn on first launch for a while; see
+> the install steps below.
 
 See [`MANUAL.md`](./MANUAL.md) for the full user
 manual; [`PRIVACY.md`](./PRIVACY.md) for how CardMirror handles your data;
@@ -70,29 +72,26 @@ launch CardMirror like any other app.
 1. Download `CardMirror-x.x.x-universal.dmg` — one download that runs
    natively on both Apple Silicon (M1 and later) and Intel Macs.
 2. Open the `.dmg`, drag **CardMirror** to your Applications folder.
-3. **First launch only.** Gatekeeper refuses to open unsigned apps.
-   You'll see one of two messages depending on your macOS version:
+3. Open **CardMirror** from Applications. The first time, macOS asks
+   whether to open an app downloaded from the internet; click
+   **Open**.
 
-   - **"can't be opened because Apple cannot check it for malicious
-     software"** → Open Finder → Applications, **right-click** (or
-     Control-click) **CardMirror** → **Open**. Click **Open** in the
-     confirmation dialog. From then on, normal double-click works.
-
-   - **"is damaged and can't be opened"** → macOS has hard-quarantined
-     the app and the right-click workaround doesn't suffice. Open a
-     terminal (Spotlight → "Terminal") and run:
-     ```sh
-     sudo xattr -cr /Applications/CardMirror.app
-     ```
-     You'll be asked for your password. After that, normal
-     double-click works.
+Versions before 1.23.0 were not signed by Apple, and macOS refuses them
+on first launch. For one of those, right-click (or Control-click)
+**CardMirror** in Applications → **Open** → **Open**. If macOS says the
+app "is damaged and can't be opened", run
+`sudo xattr -cr /Applications/CardMirror.app` in Terminal, then open it
+normally.
 
 ### Windows
 
 1. Download `CardMirror Setup x.x.x.exe`.
 2. Run the installer (Next → Install → Finish).
-3. **First launch only.** SmartScreen shows "Windows protected your
-   PC." Click **More info** → **Run anyway**.
+3. **First launch only.** SmartScreen may show "Windows protected your
+   PC." Click **More info**, check that the publisher reads **Anthony
+   Trufanov**, then click **Run anyway**. The warning should fade as the
+   signed releases build up download history. Versions before 1.23.0
+   are unsigned and show **Unknown publisher**.
 
 ### Linux
 
