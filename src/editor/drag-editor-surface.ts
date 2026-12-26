@@ -20,7 +20,13 @@
 
 import type { EditorView } from 'prosemirror-view';
 import { collectHeadings, headingInsertPos, TYPE_TO_LEVEL, sectionEndFromHeading } from './headings.js';
-import { dragController, type DragItem, type DragSurface } from './drag-controller.js';
+import {
+  dragController,
+  dropSlotOffered,
+  insideDraggedRange,
+  type DragItem,
+  type DragSurface,
+} from './drag-controller.js';
 import { isTransclusionNode } from './transclusion.js';
 import { isSelfRef } from './self-transclusion.js';
 import { settings } from './settings.js';
@@ -356,8 +362,8 @@ export class EditorDragSurface implements DragSurface {
       prevZonePos = entry.zonePos;
       if (entry.zonePos != null) {
         if (!isRunFirst) continue;
-      } else if (!srcIsZone && entry.level > draggedLevel) {
-        // §14: slots exist between siblings of level <= dragged level — except a
+      } else if (!srcIsZone && !dropSlotOffered(entry.level, draggedLevel, 'page')) {
+        // Which headings take a slot is `dropSlotOffered`'s call — except for a
         // whole-zone drag, which may drop at any doc-level boundary.
         continue;
       }
@@ -370,6 +376,7 @@ export class EditorDragSurface implements DragSurface {
       // or the zone's own doc-level position for a transcluded run-first entry.
       const insertPos = entry.zonePos != null ? entry.zonePos : headingInsertPos(doc, entry);
       if (insertPos == null) continue;
+      if (insideDraggedRange(session, view, insertPos)) continue;
       // Heading is in-viewport, so its ancestors are already laid out
       // and the offsetTop read is cheap.
       const topInHost = offsetTopWithin(el, host);

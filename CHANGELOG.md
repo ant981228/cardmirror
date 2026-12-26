@@ -5,6 +5,27 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **Drop sections between any two headings.** A dragged pocket, hat or
+  block could only be dropped where a heading of its own level or
+  higher starts. A new setting under Settings → General lets you drop
+  one in front of any heading or card, such as a block between two
+  tags: in the navigation pane only, or on the page as well. The cards
+  after the drop point become part of the section you dropped. Off by
+  default.
+
+### Fixed
+
+- **Headings opened by a held drag no longer close each other.**
+  Holding a drag over a closed heading in the navigation pane opens
+  it. Opening a second one further down made the first close, which
+  slid the second out from under the pointer so that it closed too.
+  The entry you are pointing at now stays put, and after a drop only
+  the heading you dropped into stays open.
+
 ## 1.23.0 — 2026-12-25
 
 ### Added

@@ -28,7 +28,13 @@ import {
   selfRefSelectionPos,
 } from './self-transclusion-commands.js';
 import { registerOpenContextMenu, clearOpenContextMenu } from './context-menu-registry.js';
-import { dragController, type DragItem, type DragSurface } from './drag-controller.js';
+import {
+  dragController,
+  dropSlotOffered,
+  insideDraggedRange,
+  type DragItem,
+  type DragSurface,
+} from './drag-controller.js';
 import { alphabetizeSlots, type SectionSlot } from './alphabetize-headings.js';
 import { isTransclusionNode, mayHoldTransclusion, zoneIdentity } from './transclusion.js';
 import { isSelfRef, resolveSelfProjection, typesHoldingSelfRef } from './self-transclusion.js';
@@ -677,6 +683,15 @@ export class NavigationPanel {
         this.restoreDragChrome();
       } else if (event === 'end') {
         this.removeDropIndicators();
+        // Every drag ends here, whichever surface it started from, so
+        // this is where entries it opened in this outline are closed.
+        if (this.settleAutoExpanded()) {
+          const doc = this.view?.state.doc ?? this.currentDoc;
+          if (doc) {
+            this.currentDoc = doc;
+            this.render(doc);
+          }
+        }
       } else if (event === 'move') {
 
         // Run auto-expand / auto-restore on every controller move
@@ -2179,7 +2194,7 @@ export class NavigationPanel {
     this.manualPan = null;
     this.panPointer = null;
     this.cancelLongPress();
-    this.cleanupDrag(committed);
+    this.cleanupDrag();
   }
 
   /** Manual double-click → collapse toggle. Runs after the click's
@@ -2209,7 +2224,7 @@ export class NavigationPanel {
     if (e.key === 'Escape' && dragController.isActive()) {
       e.preventDefault();
       dragController.cancel();
-      this.cleanupDrag(false);
+      this.cleanupDrag();
       return;
     }
     // Any other key event (down or up) while dragging: refresh the
@@ -2319,23 +2334,13 @@ export class NavigationPanel {
     }
   }
 
-  private cleanupDrag(committed: boolean): void {
+  private cleanupDrag(): void {
     let needsRerender = false;
 
-    // On cancel: restore any remaining auto-expanded entries (the
-    // primary restore happens during drag-off in maybeRestoreAuto-
-    // Expanded; this is a safety net plus the cancel-revert path).
-    // On commit: leave them as-is. If an auto-expanded entry is still
-    // in the set at commit time, the user dropped inside its subtree
-    // and so they should stay expanded.
-    if (!committed && this.autoExpanded.size > 0) {
-      for (const id of this.autoExpanded) {
-        this.collapsed.add(id);
-      }
-      needsRerender = true;
-    }
-    this.autoExpanded.clear();
-    this.cancelAllPendingRestore();
+    // Entries the drag opened are closed by the controller's 'end'
+    // event (`settleAutoExpanded`), which has normally run by now. This
+    // covers an end that never reached the controller.
+    if (this.settleAutoExpanded()) needsRerender = true;
 
     // Drop indicators are cleaned up by the surface subscriptions
     // reacting to the 'end' event; we just clean up our pickup pill.
@@ -2450,13 +2455,14 @@ export class NavigationPanel {
         if (!li.classList.contains('pmd-nav-item-zone-start')) continue;
         insertPos = entry.zonePos;
       } else {
-        // §14: slots exist between siblings of level <= dragged level. A whole-
+        // Which headings take a slot is `dropSlotOffered`'s call. A whole-
         // zone drag isn't level-scoped, so it may drop at any doc-level boundary.
         // `headingInsertPos` computes just the (cheap) start position.
-        if (!srcIsZone && entry.level > draggedLevel) continue;
+        if (!srcIsZone && !dropSlotOffered(entry.level, draggedLevel, 'nav')) continue;
         insertPos = headingInsertPos(doc, entry);
       }
       if (insertPos == null) continue;
+      if (insideDraggedRange(session, this.view, insertPos)) continue;
 
       const indicator = document.createElement('div');
       indicator.className = 'pmd-nav-drop-indicator';
@@ -2494,10 +2500,22 @@ export class NavigationPanel {
       this.cancelAutoExpand();
       return;
     }
-    // Only auto-expand collapsed entries that are SHALLOWER than the
-    // dragged level — the user is drilling into a parent to find a
-    // drop target inside.
-    if (hoveredEntry.level >= draggedLevel) {
+    // Only auto-expand a collapsed entry that can hold a drop target:
+    // one whose children would be offered a slot. By default that is
+    // an entry shallower than the dragged level (the user is drilling
+    // into a parent); with drops allowed between any two headings it
+    // is any entry, since a block may then land among another block's
+    // tags.
+    if (!dropSlotOffered(hoveredEntry.level + 1, draggedLevel, 'nav')) {
+      this.cancelAutoExpand();
+      return;
+    }
+    // Never the dragged section itself: nothing can be dropped inside it.
+    if (
+      this.view &&
+      session.view === this.view &&
+      session.items.some((it) => hoveredEntry.pos >= it.from && hoveredEntry.pos < it.to)
+    ) {
       this.cancelAutoExpand();
       return;
     }
@@ -2594,16 +2612,92 @@ export class NavigationPanel {
   }
 
   /** Re-collapse a single auto-expanded entry. Safe to call when the
-   *  entry isn't actually in autoExpanded anymore (no-op). */
+   *  entry isn't actually in autoExpanded anymore (no-op).
+   *
+   *  Closing an entry ABOVE the pointer takes its rows out from above
+   *  the row the pointer is on, which would slide that row away and
+   *  start closing whatever the user is holding the drag over. So the
+   *  pane is scrolled back by the height removed and the pointer's row
+   *  stays where it is. When the pane is not scrolled far enough for
+   *  that, the entry is left open: a later pointer move tries again,
+   *  and the end of the drag closes it. */
   private executeRestore(id: string): void {
     if (!this.autoExpanded.has(id)) return;
+    const hold = this.rowToHoldWhileClosing(id);
+    if (hold === 'cannot') return;
     this.autoExpanded.delete(id);
     this.collapsed.add(id);
     if (this.currentDoc) {
       this.render(this.currentDoc);
       const session = dragController.getSession();
       if (session) this.renderDropIndicators(session.items[0]!.level);
+      if (hold) this.restoreScrollAnchor(hold);
     }
+  }
+
+  /** For `executeRestore`: the row under the drag pointer, with its
+   *  place on screen, when closing entry `id` would move it; null when
+   *  nothing under the pointer would move; `'cannot'` when it would
+   *  move and the pane cannot be scrolled to make up for it. */
+  private rowToHoldWhileClosing(
+    id: string,
+  ): { id: string | null; pos: number; top: number } | 'cannot' | null {
+    if (!dragController.isActive()) return null;
+    const rows = [...this.liEntries];
+    const at = rows.findIndex(([, entry]) => entry.id === id);
+    if (at < 0) return null;
+    const level = rows[at]![1].level;
+    let end = at + 1;
+    while (end < rows.length && rows[end]![1].level > level) end++;
+    if (end === at + 1) return null; // no rows showing under it
+    const { x, y } = dragController.getPointer();
+    const scroller = this.navScroller();
+    const pane = scroller.getBoundingClientRect();
+    // A pointer outside this outline is holding nothing in it.
+    if (x < pane.left || x > pane.right || y < pane.top || y > pane.bottom) return null;
+    const removedTop = rows[at + 1]![0].getBoundingClientRect().top;
+    const removedBottom = rows[end - 1]![0].getBoundingClientRect().bottom;
+    // Rows at or above the closing entry do not move.
+    if (y < removedBottom) return null;
+    const under = rows.slice(end).find(([li]) => li.getBoundingClientRect().bottom > y);
+    if (!under) return null; // below the last row
+    if (scroller.scrollTop < removedBottom - removedTop - 0.5) return 'cannot';
+    return { id: under[1].id, pos: under[1].pos, top: under[0].getBoundingClientRect().top };
+  }
+
+  /** At the end of a drag, close every entry the drag opened, except
+   *  one the content was dropped into: the user opened that one to put
+   *  something in it and will want to see it there. Returns whether
+   *  the collapse state changed. */
+  private settleAutoExpanded(): boolean {
+    this.cancelAutoExpand();
+    this.cancelAllPendingRestore();
+    if (this.autoExpanded.size === 0) return false;
+    const drop = dragController.getLastDrop();
+    const keep = new Set<string>();
+    if (drop && this.view && drop.view === this.view) {
+      const entries = collectHeadings(drop.doc, { skipCite: true });
+      entries.forEach((entry, i) => {
+        if (entry.id == null || !this.autoExpanded.has(entry.id)) return;
+        const start = headingInsertPos(drop.doc, entry);
+        const next = entries.slice(i + 1).find((e) => e.level <= entry.level);
+        const stop = (next && headingInsertPos(drop.doc, next)) ?? drop.doc.content.size;
+        if (start == null) return;
+        // Dropped among its contents, or at their end as something that
+        // belongs under it (a card after a block's last card).
+        const inside = drop.insertPos > start && drop.insertPos < stop;
+        const atEnd = drop.insertPos === stop && drop.level > entry.level;
+        if (inside || atEnd) keep.add(entry.id);
+      });
+    }
+    let changed = false;
+    for (const id of this.autoExpanded) {
+      if (keep.has(id)) continue;
+      this.collapsed.add(id);
+      changed = true;
+    }
+    this.autoExpanded.clear();
+    return changed;
   }
 
   private cancelAutoExpand(): void {

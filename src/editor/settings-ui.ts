@@ -1190,6 +1190,10 @@ class SettingsModal {
       row.appendChild(text);
       row.appendChild(buildNavLongHeadingsEditor());
       return row;
+    } else if (meta.kind === 'dragDropAnyLevel') {
+      row.appendChild(text);
+      row.appendChild(buildDragDropAnyLevelEditor());
+      return row;
     } else if (meta.kind === 'enterAfterStyle') {
       row.appendChild(text);
       row.appendChild(buildEnterAfterStyleEditor());
@@ -5949,6 +5953,37 @@ function buildTimerPositionEditor(): HTMLElement {
   }
   function refresh(): void {
     const cur = settings.get('timerPosition');
+    for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
+      btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
+    }
+  }
+  refresh();
+  const unsub = settings.subscribe(refresh);
+  registerRowCleanup(wrap, () => unsub());
+  return wrap;
+}
+
+/** Three-button segmented control for where a dragged section may be
+ *  dropped between any two headings. */
+function buildDragDropAnyLevelEditor(): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'pmd-theme-editor';
+  const options: { value: Settings['dragDropAnyLevel']; label: string }[] = [
+    { value: 'off', label: 'Off' },
+    { value: 'nav', label: 'Navigation pane' },
+    { value: 'everywhere', label: 'Everywhere' },
+  ];
+  for (const o of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pmd-theme-editor-btn';
+    btn.textContent = o.label;
+    btn.dataset['value'] = o.value;
+    btn.addEventListener('click', () => settings.set('dragDropAnyLevel', o.value));
+    wrap.appendChild(btn);
+  }
+  function refresh(): void {
+    const cur = settings.get('dragDropAnyLevel');
     for (const btn of wrap.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === cur ? 'true' : 'false');
     }

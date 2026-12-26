@@ -37,6 +37,7 @@ import {
 } from './transclusion.js';
 import { flattenSelfRefsInSlice, isSelfRef } from './self-transclusion.js';
 import { showToast } from './toast.js';
+import { settings } from './settings.js';
 
 export interface DragItem {
   /** Doc position range covering the dragged unit (heading + its
@@ -60,6 +61,19 @@ export interface DragItem {
    *  slicing from `srcView.state.doc[from..to]`. Used together
    *  with `DragSession.virtual = true`. */
   prebuilt?: Slice;
+}
+
+/** A finished drop into a document, in the terms of the document as
+ *  it was BEFORE the drop. */
+export interface DragDrop {
+  /** The view that took the drop. */
+  view: EditorView;
+  /** That view's document just before the drop. */
+  doc: PMNode;
+  /** Where in `doc` the content went. */
+  insertPos: number;
+  /** Outline level of the (first) dropped item. */
+  level: number;
 }
 
 export interface DragSession {
@@ -136,6 +150,36 @@ function unitHeadId(doc: PMNode, from: number): string | null {
   const head = HEADING_TYPE_NAMES.has(node.type.name) ? node : node.firstChild;
   const id = head && HEADING_TYPE_NAMES.has(head.type.name) ? head.attrs['id'] : null;
   return typeof id === 'string' && id ? id : null;
+}
+
+/** The two places a drag can end in a document. */
+export type DropSurfaceKind = 'nav' | 'page';
+
+/** Whether "Drop sections between any two headings" is on for drops
+ *  that end on `surface`. */
+export function dropsAnyLevel(surface: DropSurfaceKind): boolean {
+  const where = settings.get('dragDropAnyLevel');
+  return where === 'everywhere' || (where === 'nav' && surface === 'nav');
+}
+
+/** Whether a dragged heading of `draggedLevel` may be dropped on
+ *  `surface` in front of a heading of `entryLevel` (1 = pocket … 4 =
+ *  tag). By default only where a heading of the dragged level or
+ *  shallower starts, so a section never lands in the middle of another
+ *  one. Where `dropsAnyLevel` holds, in front of any heading; the
+ *  document is flat, so what follows the drop point simply comes under
+ *  the dropped section. */
+export function dropSlotOffered(entryLevel: number, draggedLevel: number, surface: DropSurfaceKind): boolean {
+  return entryLevel <= draggedLevel || dropsAnyLevel(surface);
+}
+
+/** Whether `insertPos` in `view` lies strictly inside one of the
+ *  session's own dragged ranges. A section cannot be moved into
+ *  itself (`buildMoveTransaction` refuses), so no slot is offered
+ *  there. */
+export function insideDraggedRange(session: DragSession | null, view: EditorView, insertPos: number): boolean {
+  if (!session || session.virtual || session.view !== view) return false;
+  return session.items.some((it) => insertPos > it.from && insertPos < it.to);
 }
 
 /** What a dragged unit is, captured at pickup, so it can be found again
@@ -237,6 +281,9 @@ class DragControllerImpl {
    *  and the drop moves garbage). After every remap the unit is
    *  re-resolved by identity instead. */
   private anchors: UnitAnchor[] = [];
+  /** Where the last drag was dropped into a document, or null when it
+   *  was cancelled or absorbed. Set just before the drag's 'end'. */
+  private lastDrop: DragDrop | null = null;
 
   isActive(): boolean {
     return this.session !== null;
@@ -248,6 +295,13 @@ class DragControllerImpl {
 
   getHoverTarget(): DropTarget | null {
     return this.hoverTarget;
+  }
+
+  /** Where the drag that just ended was dropped into a document, or
+   *  null when it was cancelled or absorbed by a shelf. Meant to be
+   *  read from an 'end' listener. */
+  getLastDrop(): DragDrop | null {
+    return this.lastDrop;
   }
 
   getPointer(): { x: number; y: number } {
@@ -269,6 +323,7 @@ class DragControllerImpl {
 
   begin(session: DragSession): void {
     this.session = session;
+    this.lastDrop = null;
     this.hoverTarget = null;
     this.copyMode = false;
     this.captureAnchors(session);
@@ -445,6 +500,7 @@ class DragControllerImpl {
       // Land the caret on the top of the dropped section, then jump the
       // viewport to it exactly like clicking that heading in the nav pane.
       selectTopOfInsert(tr, insertPos);
+      this.lastDrop = { view: tgtView, doc: tgtView.state.doc, insertPos, level: items[0]!.level };
       tgtView.dispatch(tr.setMeta(READ_MODE_DRAG_META, true));
       // Move focus to the destination so subsequent edits land here.
       tgtView.focus();
@@ -496,6 +552,7 @@ class DragControllerImpl {
       this.cancel();
       return false;
     }
+    this.lastDrop = { view: srcView, doc: srcView.state.doc, insertPos, level: items[0]!.level };
     srcView.dispatch(tr.setMeta(READ_MODE_DRAG_META, true));
     // Focus so PM syncs the DOM caret to the transaction's selection (the
     // front of the dropped heading); without this the visible cursor is

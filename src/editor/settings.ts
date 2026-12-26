@@ -487,6 +487,16 @@ export interface Settings {
    *  a scrolling finger reads as a drag (iPad classroom request,
    *  2026-08-31). Sends/receives and pane resizing are unaffected. */
   dragInteractions: boolean;
+  /** Where a dragged pocket, hat or block may be dropped in front of
+   *  ANY heading or card, and not only in front of a heading of its
+   *  own level or shallower (the rule that keeps a section from landing
+   *  in the middle of another): `'off'` nowhere, `'nav'` in the
+   *  navigation pane only, `'everywhere'` in the navigation pane and
+   *  on the page. What follows such a drop, up to the next heading of
+   *  the dragged level, then belongs to the dropped section. The drag
+   *  may start anywhere; only where it ends counts. Each drop surface
+   *  reads it through `dropsAnyLevel` (drag-controller.ts). */
+  dragDropAnyLevel: 'off' | 'nav' | 'everywhere';
   /** The modifier keys held to drag a card off the page, as a
    *  pickup-chord.ts string. */
   editorPickupChord: string;
@@ -1989,6 +1999,7 @@ const DEFAULTS: Settings = {
   navFollowCursor: true,
   navFollowScroll: false,
   dragInteractions: true,
+  dragDropAnyLevel: 'off',
   editorPickupChord: PICKUP_CHORD_DEFAULT,
   copyPreviousCiteNearestOnly: true,
   insertHeadingsAfterSection: false,
@@ -2471,6 +2482,7 @@ export interface SettingMeta {
     | 'timerPrepLabel'
     | 'timerPosition'
     | 'navLongHeadings'
+    | 'dragDropAnyLevel'
     | 'enterAfterStyle'
     | 'wordCountOrder'
     | 'arrangeSpeechSide'
@@ -2687,6 +2699,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'general',
     section: 'Workspace',
     aliases: ['drag and drop', 'click drag', 'touch drag', 'reorder', 'drag to move'],
+  },
+  {
+    key: 'dragDropAnyLevel',
+    label: 'Drop sections between any two headings',
+    description:
+      "Normally a dragged pocket, hat or block can only be dropped where a heading of its own level or higher starts, so it never lands in the middle of another section. This allows a drop in front of any heading or card: in the navigation pane only, or in the navigation pane and on the page. It goes by where the drag ends, wherever it started (the outline, the page, the dropzone or received cards). The cards after the drop point, up to the next heading of that level, become part of the section you dropped. In the navigation pane, hold the drag over a closed heading to open it.",
+    kind: 'dragDropAnyLevel',
+    category: 'general',
+    section: 'Workspace',
+    aliases: ['drag anywhere', 'drop anywhere', 'drop between tags', 'drag block', 'drop level', 'nav pane drop', 'reorder'],
   },
   {
     key: 'navFollowCursor',
@@ -5442,6 +5464,8 @@ function sanitize(s: Settings): Settings {
     navFollowCursor: s.navFollowCursor !== false,
     navFollowScroll: s.navFollowScroll === true,
     dragInteractions: s.dragInteractions !== false,
+    dragDropAnyLevel:
+      s.dragDropAnyLevel === 'nav' || s.dragDropAnyLevel === 'everywhere' ? s.dragDropAnyLevel : 'off',
     editorPickupChord: normalizePickupChord(s.editorPickupChord),
     readerReduceMotion: s.readerReduceMotion === true,
     instantEntrances: s.instantEntrances === true,

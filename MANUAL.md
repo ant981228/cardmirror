@@ -339,7 +339,17 @@ mirrors Word's Navigation Pane, but does more:
 - **Reorder** — drag an entry (or a multi-selection) up or down. It
   carries the whole heading and its contents and drops it wherever the
   structure allows. Hold **Ctrl** (or **Alt** on macOS) while dragging to
-  **copy** instead of move.
+  **copy** instead of move. A pocket, hat or block can normally be
+  dropped only where a heading of its own level or higher starts, so it
+  never lands in the middle of another section. To drop one between any
+  two entries (a block between two tags, say), set **Settings →
+  General → Drop sections between any two headings** to **Navigation
+  pane** or **Everywhere**. The cards after the drop point, up to the
+  next heading of that level, then belong to the section you dropped.
+  Hold the drag over a closed heading for a moment and it opens, so you
+  can reach the entries inside it. A heading opened that way closes
+  again when you move on, without shifting the entry you are pointing
+  at, and after a drop only the heading you dropped into stays open.
 - **Right-click menu** — right-click an entry for **Select / Cut /
   Copy / Delete**, each acting on the heading *and everything under
   it*, plus quick access to the level filter. **Cut** copies the
@@ -3295,6 +3305,13 @@ headers shown inside each tab.
   default. Turn it off on touch devices (iPads) where scrolling with a
   finger keeps picking up headings; clicking still navigates, and pane
   resizing is unaffected.
+- **Drop sections between any two headings** — **Off** by default: a
+  dragged pocket, hat or block can only be dropped where a heading of
+  its own level or higher starts. **Navigation pane** allows a drop in
+  front of any heading or card in the navigation pane; **Everywhere**
+  allows it on the page as well. It goes by where the drag ends,
+  wherever it started. The cards after the drop point then belong to
+  the dropped section.
 - **Jump to doc top when read mode toggles** — when on, toggling read
   mode scrolls to the top and puts the cursor at the start.
 - **Read mode: preserve paragraph integrity** — when on, read mode keeps

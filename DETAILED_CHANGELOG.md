@@ -5,6 +5,47 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
+## Unreleased
+
+### Added
+
+- **Drop sections between any two headings.** New three-way setting
+  under Settings → General → Workspace: Off (the default), Navigation
+  pane, or Everywhere. Until now a dragged pocket, hat or block was
+  offered a drop slot only in front of a heading of its own level or
+  shallower, in the navigation pane and on the page, so a section
+  could never land in the middle of another. Where the setting is on,
+  a slot is offered in front of every heading and card. It goes by the
+  surface the drag ends on, whatever it started from: outline rows,
+  pickups from the page, the dropzone and received cards all follow
+  it. The document is flat, so nothing else has to change: the cards
+  after the drop point, up to the next heading of the dragged level,
+  come under the section that was dropped. No slot is offered inside
+  the section being dragged, since a section cannot be moved into
+  itself. Live zones keep their own rules. Dragged cards are
+  unaffected; they could already be dropped anywhere. Holding a drag
+  over a closed heading in the navigation pane opens it after 0.4
+  seconds. That used to happen only for headings above the dragged
+  level; where the setting is on it happens for any heading except
+  the one being dragged, so a block held over another closed block
+  opens it and shows its tags.
+
+### Fixed
+
+- **Headings opened by a held drag no longer close each other.** A
+  heading opened by a held drag closes 0.4 seconds after the pointer
+  leaves it. When it was above the pointer, closing it took rows out
+  from above the pointer, everything below slid up, and the heading
+  the user had just opened was no longer under the pointer and began
+  closing too. Closing a heading above the pointer now scrolls the
+  pane back by the height removed, so the row under the pointer stays
+  where it is. When the pane is not scrolled far enough for that (near
+  the top of the outline), the heading stays open until the drag
+  ends. At the end of every drag, whichever surface it started from,
+  the headings it opened are closed again, except one the content was
+  dropped into. Before, all of them stayed open after a drop, and a
+  drag started from the page never closed them.
+
 ## 1.23.0 — 2026-12-25
 
 ### Added
