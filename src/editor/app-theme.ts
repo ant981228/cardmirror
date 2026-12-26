@@ -164,6 +164,11 @@ export function userMirrorVar(token: string): string {
  *  and the accent stays on its default. */
 const GREY_SEED = 0.12;
 
+/** Whether a seed is too pale to tint anything. */
+export function isGreySeed(color: AppThemeColor): boolean {
+  return color.c < GREY_SEED;
+}
+
 /** Chroma of a fully vivid seed when shown in the picker. */
 const DISPLAY_CHROMA = 0.17;
 

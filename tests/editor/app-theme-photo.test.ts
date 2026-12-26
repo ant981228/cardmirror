@@ -107,26 +107,56 @@ describe('themeColorsFromPixels', () => {
     expect(hueGap(speck[0]!.h, 240)).toBeLessThan(4);
   });
 
-  it('shades of one hue come out as one color', () => {
+  it('a light and a dark shade of one hue are two colors', () => {
     const light: Rgb = bytes(oklchToHex(0.8, 0.08, 236));
     const dark: Rgb = bytes(oklchToHex(0.4, 0.1, 246));
-    const colors = themeColorsFromPixels(image([light, 500], [dark, 500]));
-    expect(colors).toHaveLength(1);
-    expect(hueGap(colors[0]!.h, 241)).toBeLessThan(6);
-    expect(depthOf(colors[0]!)).toBeGreaterThan(0.45);
-    expect(depthOf(colors[0]!)).toBeLessThan(0.75);
+    const colors = themeColorsFromPixels(image([light, 600], [dark, 400]));
+    expect(colors).toHaveLength(2);
+    expect(colors.every((c) => hueGap(c.h, 241) < 8)).toBe(true);
+    expect(depthOf(colors[0]!)).toBeCloseTo(0.8, 1);
+    expect(depthOf(colors[1]!)).toBeCloseTo(0.4, 1);
   });
 
-  it('two results are never closer than 35 degrees', () => {
+  it('shades too close to tell apart come out as one color', () => {
+    const a: Rgb = bytes(oklchToHex(0.7, 0.09, 238));
+    const b: Rgb = bytes(oklchToHex(0.62, 0.1, 244));
+    const colors = themeColorsFromPixels(image([a, 500], [b, 500]));
+    expect(colors).toHaveLength(1);
+    expect(hueGap(colors[0]!.h, 241)).toBeLessThan(6);
+    expect(depthOf(colors[0]!)).toBeGreaterThan(0.62);
+    expect(depthOf(colors[0]!)).toBeLessThan(0.7);
+  });
+
+  it('a second hue is taken before another shade of the first', () => {
+    const light: Rgb = bytes(oklchToHex(0.8, 0.09, 240));
+    const mid: Rgb = bytes(oklchToHex(0.58, 0.11, 240));
+    const dark: Rgb = bytes(oklchToHex(0.36, 0.09, 240));
+    const colors = themeColorsFromPixels(image([light, 400], [mid, 350], [dark, 300], [GOLD, 120]));
+    expect(colors).toHaveLength(3);
+    expect(hueGap(colors[0]!.h, 240)).toBeLessThan(5);
+    // Gold is the smallest area, but it is the only other hue.
+    expect(hueGap(colors[1]!.h, 90)).toBeLessThan(5);
+    expect(hueGap(colors[2]!.h, 240)).toBeLessThan(5);
+    expect(Math.abs(depthOf(colors[2]!) - depthOf(colors[0]!))).toBeGreaterThan(0.14);
+  });
+
+  it('a picture of one hue in three shades fills all three places', () => {
+    const light: Rgb = bytes(oklchToHex(0.82, 0.08, 150));
+    const mid: Rgb = bytes(oklchToHex(0.6, 0.12, 150));
+    const dark: Rgb = bytes(oklchToHex(0.36, 0.08, 150));
+    const colors = themeColorsFromPixels(image([light, 400], [mid, 350], [dark, 300]));
+    expect(colors).toHaveLength(3);
+    expect(colors.every((c) => hueGap(c.h, 150) < 6)).toBe(true);
+    expect(new Set(colors.map((c) => Math.round(depthOf(c) * 10))).size).toBe(3);
+  });
+
+  it('hues 25 degrees apart are two colors', () => {
     const a: Rgb = bytes(oklchToHex(0.6, 0.12, 200));
-    const b: Rgb = bytes(oklchToHex(0.6, 0.12, 225));
+    const b: Rgb = bytes(oklchToHex(0.6, 0.12, 226));
     const colors = themeColorsFromPixels(image([a, 500], [b, 400]));
-    for (let i = 0; i < colors.length; i++) {
-      for (let j = i + 1; j < colors.length; j++) {
-        expect(hueGap(colors[i]!.h, colors[j]!.h)).toBeGreaterThanOrEqual(30);
-      }
-    }
-    expect(colors.length).toBeLessThanOrEqual(2);
+    expect(colors).toHaveLength(2);
+    expect(hueGap(colors[0]!.h, 200)).toBeLessThan(3);
+    expect(hueGap(colors[1]!.h, 226)).toBeLessThan(3);
   });
 
   it('a hue that straddles 0 degrees is one color, not two', () => {
