@@ -31,7 +31,7 @@ for the parts that aren't.
 9. [Collaboration](#9-collaboration)
 10. [Live views and linked copies](#10-live-views-and-linked-copies)
 11. [Comments and notes](#11-comments-and-notes)
-12. [Learn: spaced-repetition flashcards](#12-learn-spaced-repetition-flashcards)
+12. [Study: spaced-repetition flashcards](#12-study-spaced-repetition-flashcards)
 13. [AI features](#13-ai-features)
 14. [Send to Verbatim Flow](#14-send-to-verbatim-flow)
 15. [Voice control](#15-voice-control)
@@ -228,7 +228,7 @@ covered in full in the section linked.
 - **[Collaboration](#9-collaboration)** — send cards to other people's
   machines, or co-edit a document in real time; end-to-end encrypted.
   *(Desktop only.)*
-- **[Spaced-repetition flashcards](#12-learn-spaced-repetition-flashcards)**
+- **[Spaced-repetition flashcards](#12-study-spaced-repetition-flashcards)**
   — study your own evidence; cards live on your machine and never travel
   with a shared file.
 - **[Private notes](#11-comments-and-notes)** — a personal annotation that,
@@ -2436,7 +2436,7 @@ sluggish, hiding it may help.
 | **Comment** | Yes (standard Word comment) | Feedback others should see |
 | **AI note** | No, unless you opt in | Answers from Ask AI |
 | **Private note** | No, unless you opt in | Your own annotations |
-| **Flashcard** | No, never | Study material (see [Learn](#12-learn-spaced-repetition-flashcards)) |
+| **Flashcard** | No, never | Study material (see [Study](#12-study-spaced-repetition-flashcards)) |
 
 - **Add a comment** to a selection from the comments cluster; comments
   are threads — others can reply.
@@ -2486,7 +2486,7 @@ to an **Unanchored** section at the bottom of the column, with a
 
 ---
 
-## 12. Learn: spaced-repetition flashcards
+## 12. Study: spaced-repetition flashcards
 
 CardMirror can turn your evidence into spaced-repetition flashcards, so
 you can study your files. 
@@ -2514,7 +2514,7 @@ comments column beside it.
 
 ### Reviewing
 
-The **Home screen's Learn section** shows what's due and runs your
+The **Home screen's Study section** shows what's due and runs your
 reviews. In a session, you see the front of each card, reveal the answer,
 and grade yourself **remembered** or **forgotten**. Remembered cards move
 out along an expanding schedule; a forgotten card is shown again later in

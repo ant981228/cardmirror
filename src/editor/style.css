@@ -4931,7 +4931,7 @@ html.pmd-home-active #speech-doc-banner {
 }
 /* Learn — a two-column-spanning group to the right of Quick Cards. Its
    two cards (Review all / Manage flashcards) sit side by side, each the
-   same size as a single utility card, under one "Learn" heading. */
+   same size as a single utility card, under one "Study" heading. */
 .pmd-home-labeled-learn {
   grid-column: span 2;
 }
@@ -4950,8 +4950,8 @@ html.pmd-home-active #speech-doc-banner {
   background: var(--pmd-c-surface-soft);
   border-color: var(--pmd-c-border-soft);
 }
-/* Per-file / per-deck review rows under the Learn cards (full width of
-   the Learn group, below its two cards). */
+/* Per-file / per-deck review rows under the Study cards (full width of
+   the Study group, below its two cards). */
 .pmd-home-learn-rows {
   display: flex;
   flex-direction: column;

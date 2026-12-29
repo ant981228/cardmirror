@@ -679,7 +679,11 @@ The desktop edition is the production surface for rounds:
   citations — trips a lot of false positives; opt-in, with right-click
   suggestions / add-to-dictionary / ignore.
 
-## 17. Learn (spaced repetition)
+## 17. Study (spaced repetition)
+
+The feature is named **Study** on screen. The modules, the store file
+and the identifiers keep the name `learn` (`learn-store.ts`,
+`learn-store.json`).
 
 Flashcards (and, later, Ask-AI threads) are a **per-user annotation layer
 that never enters the document.** This is the load-bearing decision: a

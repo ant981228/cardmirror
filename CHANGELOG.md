@@ -5,6 +5,14 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
+## Unreleased
+
+### Changed
+
+- **Learn is now called Study.** The flashcards group in the ribbon
+  and on the home screen is named Study. Nothing else about
+  flashcards changed, and your cards are untouched.
+
 ## 1.24.0 — 2026-12-26
 
 ### Added

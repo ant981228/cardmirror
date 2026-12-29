@@ -109,7 +109,7 @@ describe('home-screen shortcuts reflow around the gated Compress tile', () => {
 });
 
 describe('Settings tile (2026-09-21)', () => {
-  it('renders its own labeled group beside Learn and runs on key 9', () => {
+  it('renders its own labeled group beside Study and runs on key 9', () => {
     document.body.innerHTML = '';
     const openSettings = vi.fn();
     const cb: HomeScreenCallbacks = { newDoc: vi.fn(), newSpeechDoc: vi.fn(), open: vi.fn(), openRecent: vi.fn(), manageQuickCards: vi.fn(), clean: vi.fn(), bulkConvert: vi.fn(), openSettings };
@@ -118,7 +118,7 @@ describe('Settings tile (2026-09-21)', () => {
     try {
       const groups = Array.from(document.querySelectorAll('.pmd-home-labeled'));
       const titles = groups.map((g) => g.querySelector('.pmd-home-section-title')?.textContent);
-      expect(titles.slice(-2)).toEqual(['Learn', 'Settings']);
+      expect(titles.slice(-2)).toEqual(['Study', 'Settings']);
       const tile = groups[groups.length - 1]!.querySelector<HTMLButtonElement>('button.pmd-home-action')!;
       expect(tile.textContent).toContain('Settings');
       tile.click();

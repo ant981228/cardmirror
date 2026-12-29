@@ -417,7 +417,7 @@ class HomeScreen {
     // learn store (due counts per scope) on store changes + each show.
     this.learnEl = document.createElement('div');
     this.learnEl.className = 'pmd-home-learn';
-    const learnGroup = labeledGroup('Learn', this.learnEl);
+    const learnGroup = labeledGroup('Study', this.learnEl);
     learnGroup.classList.add('pmd-home-labeled-learn');
     qcGrid.appendChild(learnGroup);
     // Settings — its own labeled group in the third column of the Learn

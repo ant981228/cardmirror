@@ -328,7 +328,7 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
     commands: ['toggleReadingMarker'],
   },
   {
-    title: 'Learn',
+    title: 'Study',
     commands: ['createFlashcard', 'manageFlashcards'],
   },
   {

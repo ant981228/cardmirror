@@ -5844,7 +5844,7 @@ function makeStarterDoc(): PMNode {
     ),
     blank(),
     paraText(
-      'The Home screen\'s Learn section runs your due reviews. With AI features on, CardMirror can draft cards for you too.',
+      'The Home screen\'s Study section runs your due reviews. With AI features on, CardMirror can draft cards for you too.',
     ),
     blank(),
 
