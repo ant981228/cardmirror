@@ -4911,6 +4911,31 @@ describe('setNavDepth commands', () => {
   });
 });
 
+// ── Fold the navigation pane around the cursor ───────────────────────
+// The panel call is wired through RibbonContext in index.ts; the fold
+// itself is covered in nav-fold-caret-path.test.ts.
+describe('navigation pane fold-around-cursor commands', () => {
+  const ids = ['navExpandToCursor', 'navCollapseAroundCursor', 'navResetAroundCursor'] as const;
+
+  it('are registered with no default binding', () => {
+    for (const id of ids) {
+      expect(RIBBON_COMMAND_IDS).toContain(id);
+      expect(DEFAULT_RIBBON_KEYS[id]).toBe('');
+    }
+  });
+
+  it('pass their own action to ctx.foldNavAtCursor, only on dispatch', () => {
+    const seen: string[] = [];
+    const ctx = { foldNavAtCursor: (how: string) => { seen.push(how); } } as unknown as RibbonContext;
+    for (const id of ids) {
+      const cmd = getRibbonCommand(id, ctx);
+      expect(cmd(null as never, undefined)).toBe(true);
+      expect(cmd(null as never, () => {})).toBe(true);
+    }
+    expect(seen).toEqual(['expand', 'collapse', 'reset']);
+  });
+});
+
 // ── minimizeWindow command ───────────────────────────────────────────
 // Restores the stock macOS Cmd+M as a first-class, rebindable command
 // (field request 2026-07-24). The OS minimize itself is a host IPC wired

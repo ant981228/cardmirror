@@ -7,6 +7,22 @@ in each release, see `CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Open or fold the outline around the cursor.** `navExpandToCursor`,
+  `navCollapseAroundCursor` and `navResetAroundCursor` (View group, no
+  default keys) call `NavigationPanel.foldCaretPath` on the focused
+  document's pane. The path is the heading the caret is in or under
+  and each heading that one sits under, found by walking back through
+  the outline for each higher level in turn. Expand removes those
+  headings from the pane's folded set and scrolls the caret's row into
+  view; collapse adds them; reset folds each one at or below the
+  pane's current depth (the active 1–4 button) and opens the ones
+  above it. No other heading's state changes, so a pocket folded this
+  way reopens with its other hats and blocks as they were. The row the
+  highlight was on keeps its place on screen across the redraw.
+  Transient and per pane, like the level buttons and the chevrons.
+
 ### Changed
 
 - **Learn is now called Study.** The flashcards group in the ribbon

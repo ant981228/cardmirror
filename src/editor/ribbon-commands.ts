@@ -4892,6 +4892,12 @@ export type RibbonCommandId =
   | 'setNavDepth2'
   | 'setNavDepth3'
   | 'setNavDepth4'
+  // Fold or unfold the headings above the cursor in the navigation
+  // pane: its own heading and each one that heading sits under. No
+  // default bindings.
+  | 'navExpandToCursor'
+  | 'navCollapseAroundCursor'
+  | 'navResetAroundCursor'
   | 'alphabetizeSelectedHeadings'
   | 'aiCitePromptDefault'
   | 'aiCitePromptPreset1'
@@ -5173,6 +5179,9 @@ export const RIBBON_COMMAND_IDS: RibbonCommandId[] = [
   'setNavDepth2',
   'setNavDepth3',
   'setNavDepth4',
+  'navExpandToCursor',
+  'navCollapseAroundCursor',
+  'navResetAroundCursor',
   'alphabetizeSelectedHeadings',
   'aiCitePromptDefault',
   'aiCitePromptPreset1',
@@ -5411,6 +5420,9 @@ export const RIBBON_COMMAND_LABELS: Record<RibbonCommandId, string> = {
   setNavDepth2: 'Navigation Pane: Show Levels 1–2 (Hats)',
   setNavDepth3: 'Navigation Pane: Show Levels 1–3 (Blocks)',
   setNavDepth4: 'Navigation Pane: Show Levels 1–4 (Tags)',
+  navExpandToCursor: 'Navigation Pane: Expand to Cursor',
+  navCollapseAroundCursor: 'Navigation Pane: Collapse Around Cursor',
+  navResetAroundCursor: 'Navigation Pane: Reset Folding Around Cursor',
   alphabetizeSelectedHeadings: 'Navigation Pane: Alphabetize Selected Headings',
   aiCitePromptDefault: 'AI Cite Creator: Use Built-in Prompt',
   aiCitePromptPreset1: 'AI Cite Creator: Use Prompt Preset 1',
@@ -5515,6 +5527,9 @@ export const RIBBON_COMMAND_ALIASES: Partial<Record<RibbonCommandId, readonly st
   setNavDepth2: ['nav depth', 'navigation depth', 'outline level', 'level 2', 'hats'],
   setNavDepth3: ['nav depth', 'navigation depth', 'outline level', 'level 3', 'blocks'],
   setNavDepth4: ['nav depth', 'navigation depth', 'outline level', 'level 4', 'tags'],
+  navExpandToCursor: ['expand outline', 'unfold', 'open headings', 'show where i am', 'reveal cursor in outline', 'expand here'],
+  navCollapseAroundCursor: ['collapse outline', 'fold', 'close headings', 'collapse here'],
+  navResetAroundCursor: ['reset outline', 'default depth', 'refold', 'reset here', 'nav depth'],
   extractCard: ['extract selection', 'new card from selection', 'split out card', 'pull out card', 'copy to new card'],
   alphabetizeSelectedHeadings: ['alphabetize', 'sort headings', 'sort selected', 'sort cards', 'sort alphabetically', 'a to z'],
   aiCitePromptDefault: ['cite prompt', 'cite preset', 'prompt preset', 'default prompt', 'built-in prompt'],
@@ -5902,6 +5917,9 @@ export const DEFAULT_RIBBON_KEYS: Record<RibbonCommandId, string | string[]> = {
   setNavDepth2: '',
   setNavDepth3: '',
   setNavDepth4: '',
+  navExpandToCursor: '',
+  navCollapseAroundCursor: '',
+  navResetAroundCursor: '',
   alphabetizeSelectedHeadings: '',
   aiCitePromptDefault: '',
   aiCitePromptPreset1: '',
@@ -6200,6 +6218,10 @@ export interface RibbonContext {
    *  clicking its level button would (transient, per-panel — never
    *  written to settings). */
   setNavDepth: (level: 1 | 2 | 3 | 4) => void;
+  /** In the focused document's navigation pane, open, fold, or put back
+   *  to the pane's current depth the headings above the caret
+   *  (NavigationPanel.foldCaretPath). Transient and per-panel. */
+  foldNavAtCursor: (how: 'expand' | 'collapse' | 'reset') => void;
   /** Alphabetize the focused document's nav-pane multi-selection in
    *  place (NavigationPanel.alphabetizeSelection). False when fewer
    *  than two headings are selected or they are already in order. */
@@ -6361,6 +6383,7 @@ const DEFAULT_RIBBON_CONTEXT: RibbonContext = {
   openFindByProximity: () => {},
   toggleNavPane: () => {},
   setNavDepth: () => {},
+  foldNavAtCursor: () => {},
   alphabetizeSelectedHeadings: () => false,
   lastFontColor: () => null,
   openSettings: () => {},
@@ -7269,6 +7292,16 @@ function commandFor(id: RibbonCommandId, ctx: RibbonContext): Command {
       return (_state, dispatch) => {
         if (!dispatch) return true;
         ctx.setNavDepth(level);
+        return true;
+      };
+    }
+    case 'navExpandToCursor':
+    case 'navCollapseAroundCursor':
+    case 'navResetAroundCursor': {
+      const how = id === 'navExpandToCursor' ? 'expand' : id === 'navCollapseAroundCursor' ? 'collapse' : 'reset';
+      return (_state, dispatch) => {
+        if (!dispatch) return true;
+        ctx.foldNavAtCursor(how);
         return true;
       };
     }

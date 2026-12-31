@@ -2436,6 +2436,7 @@ const ribbonContext: RibbonContext = {
     else settings.set('navPaneVisible', !settings.get('navPaneVisible'));
   },
   setNavDepth: (level) => activeNavPanelResolver()?.setMaxLevel(level),
+  foldNavAtCursor: (how) => activeNavPanelResolver()?.foldCaretPath(how),
   alphabetizeSelectedHeadings: () => activeNavPanelResolver()?.alphabetizeSelection() ?? false,
   // ─── No-default-binding hooks ────────────────────────────────
   // Each routes through the same button's existing click handler

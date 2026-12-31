@@ -2906,6 +2906,59 @@ export class NavigationPanel {
     if (settings.get('navFollowCursor')) this.scrollCaretRowIntoView('top');
   }
 
+  /**
+   * Fold or unfold the path to the caret: the heading the caret is in
+   * or under, and each heading that one sits under, up to the top
+   * level. Every other heading keeps the state it has.
+   *
+   *   - `expand` opens each of them, so the caret's own heading has a
+   *     row, and that row is scrolled into view.
+   *   - `collapse` folds each of them, which leaves the top one's row.
+   *   - `reset` gives each the state the pane's current depth gives it:
+   *     folded at that level and deeper, open above it.
+   *
+   * Transient and per-panel, like the level buttons and the chevrons.
+   * Public for the `navExpandToCursor`, `navCollapseAroundCursor` and
+   * `navResetAroundCursor` commands.
+   */
+  foldCaretPath(how: 'expand' | 'collapse' | 'reset'): void {
+    const view = this.view;
+    if (!view) return;
+    const doc = view.state.doc;
+    const entries = collectHeadings(doc, { skipCite: true });
+    const caret = view.state.selection.from;
+    let at = -1;
+    for (let i = 0; i < entries.length && entries[i]!.pos <= caret; i++) at = i;
+    if (at < 0) return;
+    // Sections are implied by order: walking back from the caret's
+    // heading, each heading of a higher level than any met so far is
+    // the next one up.
+    let changed = false;
+    let above = Infinity;
+    for (let i = at; i >= 0 && above > 1; i--) {
+      const entry = entries[i]!;
+      if (entry.level >= above) continue;
+      above = entry.level;
+      const next = entries[i + 1];
+      if (entry.id == null || !next || next.level <= entry.level) continue;
+      const fold = how === 'collapse' || (how === 'reset' && entry.level >= this.maxLevel);
+      if (fold === this.collapsed.has(entry.id)) continue;
+      if (fold) this.collapsed.add(entry.id);
+      else this.collapsed.delete(entry.id);
+      changed = true;
+    }
+    if (changed) {
+      const anchor = this.captureScrollAnchor();
+      this.currentDoc = doc;
+      this.render(doc);
+      this.resyncCaretHighlight();
+      if (anchor) this.restoreScrollAnchor(anchor);
+    }
+    // The point of expanding is to see where the caret is, whether or
+    // not the pane otherwise follows it.
+    if (how === 'expand') this.scrollCaretRowIntoView('nearest');
+  }
+
   /** Re-resolve the caret highlight against the currently-rendered rows.
    *  Call after any `render()` that wasn't driven by a caret move. */
   private resyncCaretHighlight(): void {

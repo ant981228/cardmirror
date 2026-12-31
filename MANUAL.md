@@ -305,6 +305,15 @@ mirrors Word's Navigation Pane, but does more:
   Level 1** … **Show Levels 1–4** commands in Settings → Keyboard
   shortcuts (unbound by default); they act on the focused document's
   pane, exactly like the buttons.
+- **Around the cursor** — three commands open or fold only the
+  headings above the cursor: the heading it is in or under, and each
+  heading that one sits under (its block, hat and pocket). Every other
+  heading is left as it is. **Navigation Pane: Expand to Cursor** opens
+  them, so the cursor's own heading shows in the outline.
+  **Collapse Around Cursor** folds them up to the top one. **Reset
+  Folding Around Cursor** puts them back to the depth the pane is set
+  to. Run them from the command bar or bind them in Settings → Keyboard
+  shortcuts (unbound by default).
 - **Search** — click the magnifier at the top of the pane to open the
   search bar under the level buttons. As you type, headings that
   contain the search are highlighted right in the outline — even ones

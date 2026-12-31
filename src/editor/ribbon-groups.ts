@@ -190,6 +190,9 @@ export const RIBBON_GROUPS: RibbonGroup[] = [
       'setNavDepth2',
       'setNavDepth3',
       'setNavDepth4',
+      'navExpandToCursor',
+      'navCollapseAroundCursor',
+      'navResetAroundCursor',
 
       'alphabetizeSelectedHeadings',
 

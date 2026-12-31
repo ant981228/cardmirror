@@ -7,6 +7,16 @@ see `DETAILED_CHANGELOG.md`.
 
 ## Unreleased
 
+### Added
+
+- **Open or fold the outline around the cursor.** Three new commands
+  act only on the headings above the cursor in the navigation pane
+  (its block, hat and pocket) and leave the rest of the outline alone:
+  **Navigation Pane: Expand to Cursor**, **Collapse Around Cursor**,
+  and **Reset Folding Around Cursor**, which puts them back to the
+  depth the pane is set to. Find them in the command bar, or give them
+  keys in Settings → Keyboard shortcuts.
+
 ### Changed
 
 - **Learn is now called Study.** The flashcards group in the ribbon
