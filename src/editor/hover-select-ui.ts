@@ -31,6 +31,7 @@ import { TextSelection, type Command, type EditorState, type Transaction } from 
 import type { EditorView } from 'prosemirror-view';
 import { settings } from './settings.js';
 import { armingMode, registerArmedMode } from './armed-modes.js';
+import { noteHoverSelectArmed } from './text-width.js';
 import {
   DRAG_START_PX,
   SLOT_PRECISION,
@@ -306,6 +307,8 @@ export function setHoverSelectArmed(on: boolean): void {
     display?.show(false);
   }
   syncDisplay();
+  // Last, so that the mode is fully on or off before the text rewraps.
+  noteHoverSelectArmed(on);
 }
 
 registerArmedMode('hoverSelect', () => setHoverSelectArmed(false));

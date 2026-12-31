@@ -22,6 +22,39 @@ in each release, see `CHANGELOG.md`.
   way reopens with its other hats and blocks as they were. The row the
   highlight was on keeps its place on screen across the redraw.
   Transient and per pane, like the level buttons and the chevrons.
+- **Hover select narrows the text while it is on.** New setting
+  `hoverSelectLimitsTextWidth` (Accessibility → Selecting without
+  dragging, on by default). With **Maximum text width** off, arming
+  hover select applies the same column limit at the width in that
+  setting's box and disarming removes it; the column sits where
+  **Column position** puts it. The box's width used to exist only
+  while the setting was on (`maxTextWidthPx`, 0 = off). It is now kept
+  by itself as `maxTextWidthChosenPx` (default 800, no row of its
+  own), and the box and the position buttons stay editable while the
+  setting is off and hover select uses them. With Maximum text width
+  on, that width is in force the whole time and hover select changes
+  nothing; the stored box width always equals it. The width in force is
+  computed in one place (`text-width.ts`) and applied by the same
+  code as the setting, so every pane follows; a pane narrower than the
+  limit is unaffected. Because the text rewraps, the line at the top
+  of the focused document is held in place across the change, with the
+  anchoring zoom already uses. Reading view keeps following Maximum
+  text width alone: hover select does not act there.
+
+### Fixed
+
+- **Settings no longer blinks when menu fades are turned back on.**
+  The entrance fades are CSS animations gated on the root not carrying
+  `data-entrances="off"`. Unticking **Menus and dialogs appear
+  instantly** removes that attribute, at which point the rules begin
+  to match every surface already on screen, and a CSS animation starts
+  whenever its rule starts to apply: the open Settings dialog and its
+  backdrop replayed their entrance from zero opacity. The dialog was
+  never rebuilt. `applyInstantEntrances` now ends the `pmd-fade-in`
+  and `pmd-dialog-in` animations in the same task as the change,
+  before a frame of them is drawn, and only on the change from on to
+  off, so an entrance that is really under way at some other settings
+  change is not cut short.
 
 ### Changed
 

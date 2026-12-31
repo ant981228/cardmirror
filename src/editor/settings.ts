@@ -1135,6 +1135,10 @@ export interface Settings {
   hoverSelectCustomKeys: string[];
   /** Arm hover select when the app starts. */
   hoverSelectArmOnOpen: boolean;
+  /** While hover select is armed and `maxTextWidthPx` is off, limit the
+   *  text column as that setting would, to `maxTextWidthChosenPx`
+   *  (text-width.ts). */
+  hoverSelectLimitsTextWidth: boolean;
   /** Show the on-screen key caps while hover select or hat mode is on. */
   hoverSelectKeyDisplay: boolean;
   /** A key that, held during an ordinary mouse drag, forces character
@@ -1324,6 +1328,11 @@ export interface Settings {
    *  sweeping the eyes across a wide screen (accessibility).
    *  Display-only. */
   maxTextWidthPx: number;
+  /** The width in the Maximum text width box, in px, kept while that
+   *  setting is off: the width it turns on at, and the width hover
+   *  select limits the column to (`hoverSelectLimitsTextWidth`). It has
+   *  no row of its own; the Maximum text width editor writes it. */
+  maxTextWidthChosenPx: number;
   /** Where the capped column sits in the editor: centered (default),
    *  or pinned to the left / right edge. Inert while the cap is off. */
   maxTextWidthAlign: 'center' | 'left' | 'right';
@@ -2147,6 +2156,7 @@ const DEFAULTS: Settings = {
   hoverSelectHomeRowStart: 'a',
   hoverSelectCustomKeys: ['F8', 'F9', 'F10', 'F11'],
   hoverSelectArmOnOpen: false,
+  hoverSelectLimitsTextWidth: true,
   hoverSelectKeyDisplay: true,
   dragPrecisionKey: '',
   precisionKeyLatches: false,
@@ -2194,6 +2204,7 @@ const DEFAULTS: Settings = {
   underlineFollowsFontColor: false,
   styleAlignments: { ...DEFAULT_STYLE_ALIGNMENTS },
   maxTextWidthPx: 0,
+  maxTextWidthChosenPx: 800,
   maxTextWidthAlign: 'center',
   displayColors: { ...DEFAULT_DISPLAY_COLORS },
   bodyFont: 'Times New Roman',
@@ -3479,6 +3490,16 @@ export const SETTING_METADATA: SettingMeta[] = [
     category: 'accessibility',
     section: 'Selecting without dragging',
     aliases: ['hover select', 'arm', 'always on'],
+  },
+  {
+    key: 'hoverSelectLimitsTextWidth',
+    label: 'Limit text width while hover select is on',
+    description:
+      "While hover select is on, the document text's width is capped at a value set by the 'maximum text width' setting above, so each line is a shorter distance to cross with the pointer. On by default.",
+    kind: 'toggle',
+    category: 'accessibility',
+    section: 'Selecting without dragging',
+    aliases: ['hover select', 'text width', 'line length', 'narrow text', 'column width', 'maximum text width'],
   },
   {
     key: 'hoverSelectKeyDisplay',
@@ -5728,6 +5749,7 @@ function sanitize(s: Settings): Settings {
         ? s.hoverSelectCustomKeys.map((k) => (typeof k === 'string' ? k : ''))
         : ['F8', 'F9', 'F10', 'F11'],
     hoverSelectArmOnOpen: !!s.hoverSelectArmOnOpen,
+    hoverSelectLimitsTextWidth: s.hoverSelectLimitsTextWidth !== false,
     hoverSelectKeyDisplay: s.hoverSelectKeyDisplay !== false,
     dragPrecisionKey: typeof s.dragPrecisionKey === 'string' ? s.dragPrecisionKey : '',
     precisionKeyLatches: !!s.precisionKeyLatches,
@@ -5789,6 +5811,15 @@ function sanitize(s: Settings): Settings {
       Number.isFinite(s.maxTextWidthPx) && s.maxTextWidthPx > 0
         ? clamp(Math.round(s.maxTextWidthPx), 400, 3000)
         : 0,
+    // While the limit is on, the box holds the limit's own width. That
+    // also carries over settings saved before the box was kept by
+    // itself, which have the width only in `maxTextWidthPx`.
+    maxTextWidthChosenPx:
+      Number.isFinite(s.maxTextWidthPx) && s.maxTextWidthPx > 0
+        ? clamp(Math.round(s.maxTextWidthPx), 400, 3000)
+        : Number.isFinite(s.maxTextWidthChosenPx) && s.maxTextWidthChosenPx > 0
+          ? clamp(Math.round(s.maxTextWidthChosenPx), 400, 3000)
+          : DEFAULTS.maxTextWidthChosenPx,
     maxTextWidthAlign:
       s.maxTextWidthAlign === 'left' || s.maxTextWidthAlign === 'right'
         ? s.maxTextWidthAlign

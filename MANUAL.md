@@ -3882,6 +3882,9 @@ remove one, **↺** to restore its default. A few window-level shortcuts
   screen. Off by default; when on, choose whether the column sits
   centered or pinned to the left or right edge. In
   [reading view](#reading-view) it caps the column width instead.
+  While it is off, its width and position are still used by hover
+  select for as long as it is on (see **Limit text width while hover
+  select is on**, below), so both can be set without ticking the box.
 - **Reduce animations in reading view** — make
   [reading view's](#reading-view) page flips instant instead of
   animated. Off by default; the global reduce-motion preference also
@@ -3952,6 +3955,15 @@ See [Selecting and formatting without dragging](#selecting-and-formatting-withou
   unless you move them), or four keys you bind yourself. Home row by
   default.
 - **Turn hover select on when CardMirror starts** — off by default.
+- **Limit text width while hover select is on** — while hover select
+  is on, the document text's width is capped at the value set by
+  **Maximum text width**, so each line is a shorter distance to cross
+  with the pointer. Turning hover select off gives the text its full
+  width back. The width and the column position can be set under
+  Maximum text width without turning that setting on (800 pixels,
+  centered, unless you change them). It changes nothing when Maximum
+  text width is already on: the text is that width the whole time. On
+  by default.
 - **Show the keys on screen** — the bar of key caps at the bottom of
   the pane while hover select or hat mode is on. Off, the bar shrinks
   to the mode's name and its × so an armed mode is never invisible. On
@@ -4494,6 +4506,10 @@ Settings → Accessibility → **Selecting without dragging**:
   open, and underline, emphasis and highlight stay on F9, F10 and F11.
 - **You already know the keys.** Turn off **Show the keys on screen**.
   The bar shrinks to the mode's name and its ×.
+- **You want the text to keep its full width.** Hover select narrows
+  the text while it is on, so lines are shorter to cross. Turn off
+  **Limit text width while hover select is on** to stop that, or
+  change the width under **Maximum text width**.
 
 #### The bar
 

@@ -16,6 +16,23 @@ see `DETAILED_CHANGELOG.md`.
   and **Reset Folding Around Cursor**, which puts them back to the
   depth the pane is set to. Find them in the command bar, or give them
   keys in Settings → Keyboard shortcuts.
+- **Hover select narrows the text while it is on.** Turning hover
+  select on now caps the document text at the width set under
+  **Maximum text width** (800 pixels unless you change it), so each
+  line is a shorter distance to cross with the pointer, and turning it
+  off gives the text its full width back. The line at the top of the
+  window stays where it is either way. The width and column position
+  under Maximum text width can now be set without ticking that
+  setting. If Maximum text width is on, nothing changes: the text is
+  that width the whole time. Turn the new behavior off with **Limit
+  text width while hover select is on** under Settings →
+  Accessibility → Selecting without dragging.
+
+### Fixed
+
+- **Settings no longer blinks when menu fades are turned back on.**
+  Unticking **Menus and dialogs appear instantly** made the Settings
+  dialog you were in fade out and back in. It now stays as it is.
 
 ### Changed
 

@@ -7366,7 +7366,6 @@ function buildCondenseWarningDelimiterEditor(): HTMLElement {
 function buildMaxTextWidthEditor(): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'pmd-max-text-width-editor';
-  let lastOnValue = 800;
 
   const row = document.createElement('label');
   row.className = 'pmd-typography-flag-row';
@@ -7389,7 +7388,7 @@ function buildMaxTextWidthEditor(): HTMLElement {
   wrap.appendChild(row);
 
   cb.addEventListener('change', () => {
-    settings.set('maxTextWidthPx', cb.checked ? lastOnValue : 0);
+    settings.set('maxTextWidthPx', cb.checked ? settings.get('maxTextWidthChosenPx') : 0);
   });
 
   // Column position: centered, or pinned to an edge. Rendered under the
@@ -7421,25 +7420,30 @@ function buildMaxTextWidthEditor(): HTMLElement {
   input.addEventListener('change', () => {
     const n = Math.round(Number(input.value));
     if (Number.isFinite(n) && n >= 400 && n <= 3000) {
-      lastOnValue = n;
+      // Kept whether or not the limit is on: hover select uses it too.
+      settings.set('maxTextWidthChosenPx', n);
       if (cb.checked) settings.set('maxTextWidthPx', n);
     }
   });
 
+  // Shown while the limit is off but its width and position still
+  // matter, because hover select borrows them.
+  const hoverNote = document.createElement('div');
+  hoverNote.className = 'pmd-settings-row-desc';
+  hoverNote.textContent = 'Off, the width and position are still used while hover select is on.';
+  wrap.appendChild(hoverNote);
+
   function refresh(): void {
     const v = settings.get('maxTextWidthPx');
+    const usedByHover = v <= 0 && settings.get('hoverSelectLimitsTextWidth');
     cb.checked = v > 0;
-    input.disabled = v <= 0;
-    if (v > 0) {
-      lastOnValue = v;
-      input.value = String(v);
-    } else if (!input.value) {
-      input.value = String(lastOnValue);
-    }
+    input.disabled = v <= 0 && !usedByHover;
+    hoverNote.hidden = !usedByHover;
+    if (document.activeElement !== input) input.value = String(v > 0 ? v : settings.get('maxTextWidthChosenPx'));
     const align = settings.get('maxTextWidthAlign');
     for (const btn of posGroup.querySelectorAll<HTMLButtonElement>('.pmd-theme-editor-btn')) {
       btn.setAttribute('aria-pressed', btn.dataset['value'] === align ? 'true' : 'false');
-      btn.disabled = v <= 0;
+      btn.disabled = v <= 0 && !usedByHover;
     }
   }
   refresh();

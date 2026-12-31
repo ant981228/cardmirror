@@ -311,6 +311,7 @@ import { footnotePopoverPlugin } from './footnote-popover.js';
 import { readModeCopyPlugin } from './read-mode-copy.js';
 import { wordSelectionKeymap } from './word-selection-keymap.js';
 import { hoverSelectPlugin } from './hover-select-plugin.js';
+import { effectiveMaxTextWidthPx, onHoverSelectTextWidthChange } from './text-width.js';
 import { highlightRgbFor } from './color-palette.js';
 import { configureHoverSelect, setHoverSelectArmed, toggleHoverSelect } from './hover-select-ui.js';
 import { hatModePlugin } from './hat-mode-plugin.js';
@@ -3995,8 +3996,24 @@ function applyReduceMotion(pref: 'auto' | 'on' | 'off'): void {
  *  stand down for. Narrower than `data-motion`: nothing else that
  *  animates is touched. */
 function applyInstantEntrances(on: boolean): void {
-  if (on) document.documentElement.setAttribute('data-entrances', 'off');
-  else document.documentElement.removeAttribute('data-entrances');
+  const root = document.documentElement;
+  if (on) {
+    root.setAttribute('data-entrances', 'off');
+    return;
+  }
+  if (!root.hasAttribute('data-entrances')) return;
+  root.removeAttribute('data-entrances');
+  // The entrance rules now match everything already on screen, and a
+  // CSS animation starts when its rule starts to apply: the Settings
+  // dialog this was changed in would fade in a second time. Those
+  // surfaces have arrived already, so their entrances are ended before
+  // a frame of them is drawn. `getAnimations` brings styles up to date
+  // first, which is what creates the animations to end.
+  if (typeof document.getAnimations !== 'function') return;
+  for (const animation of document.getAnimations()) {
+    const name = (animation as Partial<CSSAnimation>).animationName;
+    if (name === 'pmd-fade-in' || name === 'pmd-dialog-in') animation.finish();
+  }
 }
 
 /** Color-vision preset: `data-cvd="friendly"` gates the Okabe-Ito
@@ -4412,7 +4429,7 @@ settings.subscribe((s) => {
   applyDisplayTypography(s.displayTypography);
   applyUnderlineFollowsFontColor(s.underlineFollowsFontColor);
   applyStyleAlignments(s.styleAlignments);
-  applyMaxTextWidth(s.maxTextWidthPx, s.maxTextWidthAlign);
+  applyMaxTextWidth(effectiveMaxTextWidthPx(), s.maxTextWidthAlign);
   applyDisplayColors(s.displayColors);
   applyHighlightShadingOverride(
     s.overrideHighlightColor,
@@ -4766,7 +4783,16 @@ applyDisplaySizes(settings.get('displaySizes'));
 applyDisplayTypography(settings.get('displayTypography'));
 applyUnderlineFollowsFontColor(settings.get('underlineFollowsFontColor'));
 applyStyleAlignments(settings.get('styleAlignments'));
-applyMaxTextWidth(settings.get('maxTextWidthPx'), settings.get('maxTextWidthAlign'));
+applyMaxTextWidth(effectiveMaxTextWidthPx(), settings.get('maxTextWidthAlign'));
+// Hover select borrows the limit while it is armed (text-width.ts). The
+// text rewraps when it is armed or disarmed, so the line at the top of
+// the focused document is held where it is.
+onHoverSelectTextWidthChange(() => {
+  const active = getActiveView();
+  const anchor = active ? captureViewportAnchor(active) : null;
+  applyMaxTextWidth(effectiveMaxTextWidthPx(), settings.get('maxTextWidthAlign'));
+  if (anchor) restoreViewportAnchor(anchor);
+});
 applyDisplayColors(settings.get('displayColors'));
 applyHighlightShadingOverride(
   settings.get('overrideHighlightColor'),
