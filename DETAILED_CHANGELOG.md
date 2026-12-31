@@ -5,7 +5,7 @@ behavior, rationale, and (where useful) the implementation context
 behind a change. For a shorter, jargon-free summary of what's new
 in each release, see `CHANGELOG.md`.
 
-## Unreleased
+## 1.24.1 — 2026-12-31
 
 ### Added
 
@@ -41,6 +41,14 @@ in each release, see `CHANGELOG.md`.
   anchoring zoom already uses. Reading view keeps following Maximum
   text width alone: hover select does not act there.
 
+### Changed
+
+- **Learn is now called Study.** The flashcards group in the ribbon
+  and the labeled group on the home screen are titled Study, and the
+  manual chapter, the tip and the welcome document say the same. The
+  name is the only change: commands, shortcuts, the stored cards and
+  the file they live in (`learn-store.json`) are as they were.
+
 ### Fixed
 
 - **Settings no longer blinks when menu fades are turned back on.**
@@ -55,14 +63,6 @@ in each release, see `CHANGELOG.md`.
   before a frame of them is drawn, and only on the change from on to
   off, so an entrance that is really under way at some other settings
   change is not cut short.
-
-### Changed
-
-- **Learn is now called Study.** The flashcards group in the ribbon
-  and the labeled group on the home screen are titled Study, and the
-  manual chapter, the tip and the welcome document say the same. The
-  name is the only change: commands, shortcuts, the stored cards and
-  the file they live in (`learn-store.json`) are as they were.
 
 ## 1.24.0 — 2026-12-26
 

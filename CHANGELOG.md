@@ -5,7 +5,7 @@ changes in each release, written for users of the editor. For
 in-depth rationale and implementation context behind each entry,
 see `DETAILED_CHANGELOG.md`.
 
-## Unreleased
+## 1.24.1 — 2026-12-31
 
 ### Added
 
@@ -28,17 +28,17 @@ see `DETAILED_CHANGELOG.md`.
   text width while hover select is on** under Settings →
   Accessibility → Selecting without dragging.
 
-### Fixed
-
-- **Settings no longer blinks when menu fades are turned back on.**
-  Unticking **Menus and dialogs appear instantly** made the Settings
-  dialog you were in fade out and back in. It now stays as it is.
-
 ### Changed
 
 - **Learn is now called Study.** The flashcards group in the ribbon
   and on the home screen is named Study. Nothing else about
   flashcards changed, and your cards are untouched.
+
+### Fixed
+
+- **Settings no longer blinks when menu fades are turned back on.**
+  Unticking **Menus and dialogs appear instantly** made the Settings
+  dialog you were in fade out and back in. It now stays as it is.
 
 ## 1.24.0 — 2026-12-26
 
